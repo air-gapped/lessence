@@ -25,42 +25,44 @@ for a specific count, or drill into specific patterns with default mode.
 ## The saved report (default runs)
 
 A default run (`lessence app.log`, no `--format` and none of `--summary`,
-`--top`, `--fit`, `--preflight`, `--explain`) writes the **complete** folded
-JSON of the run — the same schema-1 records `--format json` emits — to a file,
-and prints an **overview** of that file on stdout: every group, one line each.
-`--overview N` asks for a short view instead, which declares everything it
-leaves out.
+`--top`, `--fit`, `--preflight`, `--explain`) prints an **overview** on
+stdout: every group, one line each. It saves no file: the overview is read
+back from a temporary file in the system temp directory, removed before the
+run exits. `--report DIR` keeps the **complete** folded JSON of the run — the
+same schema-1 records `--format json` emits — as a file under DIR, and the
+overview then names it. `--overview N` asks for a short view instead, which
+declares everything it leaves out.
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--report-dir DIR` | `$LESSENCE_REPORT_DIR`, else `$XDG_STATE_HOME/lessence/reports`, else `~/.local/state/lessence/reports` | Where the run directory `run-<UTC date>-<8 hex>` is created (0700, report file 0600). Never the working directory. |
-| `--report-max-bytes N` | `1G` | Per-run cap on the report file. K/M/G suffixes. Nothing bounds accumulated disk use; **the directory grows until you delete it**. |
-| `--no-report` | off | Write no report: stream the folded text to stdout and the briefing to stderr, exactly as before this feature. Accepted in every other mode too, where it does nothing: they write no report already. |
+| `--report DIR` (alias `--report-dir`) | none: no report saved | Keep the report: the run directory `run-<UTC date>-<8 hex>` is created under DIR (0700, report file 0600). DIR on tmpfs needs `--report-max-bytes N` too. |
+| `--report-max-bytes N` | `1G` | Per-run cap on the report file. K/M/G suffixes. Nothing bounds accumulated disk use; **a `--report` directory grows until you delete it**. |
+| `--no-report` | off | Stream the folded text to stdout and the briefing to stderr instead of the overview. Accepted in every other mode too, where it does nothing: they stream already. |
 | `--overview N\|all` | `all` | Groups in the stdout overview. `all` prints every group, one line each, error/warn first, then rarest first, with no byte budget and the whole template. `N` prints a short view of N groups inside `--overview-bytes`; `0` prints none. Max 10000. |
 | `--overview-bytes B` | `16384` | Byte budget for the whole short view of `--overview N` — briefing, locators, entries and recipes together. Usage error without `--overview N`. |
 
-The four that shape a report (`--report-dir`, `--report-max-bytes`,
+The four that shape a report (`--report`, `--report-max-bytes`,
 `--overview`, `--overview-bytes`) apply to the default run only; with any
 other mode they are a usage error, never silently ignored, and the error names
 what to run instead. `--no-report` is accepted everywhere: no other mode
-writes a report, so there it does nothing.
-`LESSENCE_REPORT_DIR` is read only there too. **There is no report in
+prints an overview, so there it does nothing. **There is no report in
 `--format json`:** that mode streams every group to stdout already, so
 `--format json --overview all` is a usage error and plain `--format json` is
 the command that was meant.
 
-**Use `--no-report` for `tail -f` and any live source.** The report needs input
-EOF to write its summary record; a source that never ends never gets a report
-or an overview.
+**Use `--no-report` for `tail -f` and any live source.** The overview needs
+input EOF; a source that never ends never gets an overview or a report.
 
 How to read the overview:
 
 1. A **`map:` line** comes right after the briefing header (first line under
    `-q`): the event total (`<shown> of <total>` under `--overview N`), a warning
-   that a head-cut output is missing the rest, and the report path.
+   that a head-cut output is missing the rest, and the report path, or
+   `no report saved; --report DIR keeps one` without `--report`.
    The **head locator** follows the briefing and the
    **tail locator** follows the last entry, above the jq recipes, so
-   a truncated capture keeps one of them. It names the report path, whether the
+   a truncated capture keeps one of them. It names the report path (or says
+   none was saved), whether the
    file is complete, whether the input was complete or `degraded(<codes>)`, the
    run id, the report size, and `<total> total, <selected> selected, <printed>
    printed, <omitted> omitted`. By default every group prints and nothing is
@@ -90,12 +92,12 @@ How to read the overview:
    ["n1"×2|"n2"×2]`. A group whose entry reads
    `variation: not recorded` had no rollup computed, or nothing to vary — the
    record does not distinguish those, and neither does the overview.
-4. The **recipes** at the end are jq one-liners against the report by group
+4. With `--report`, the **recipes** at the end are jq one-liners against the report by group
    id — none of them prints the whole file, the two listing ones stop at 40
    rows and say so, and the path is shell-quoted. Reach for those instead of
    `cat`.
 
-The report directory is never pruned. Delete old `run-*` directories yourself.
+A `--report` directory is never pruned. Delete old `run-*` directories yourself.
 
 ## Pattern Control
 
@@ -269,9 +271,9 @@ sections above explain, this block is the authoritative list.
 --top <TOP>    Show only the N most frequent patterns, sorted by count (0 for all)
 --fit (alias: --human)    Quick human-readable overview that fits your screen — no scrolling [default: false]
 --preserve-color    Preserve ANSI color codes (stripped by default) [default: false]
---report-dir <DIR>    Where the default run saves its report (default: $LESSENCE_REPORT_DIR, else $XDG_STATE_HOME/lessence/reports, else ~/.local/state/lessence/reports). A fresh run-YYYYmmdd-HHMMSS-8hex directory per run; the directory grows until you delete it (default text run only)
+--report (alias: --report-dir) <DIR>    Save the complete folded JSON report under DIR, in a fresh run-YYYYmmdd-HHMMSS-8hex directory per run that stays until you delete it, and name its path in the map. Without it no report is saved (default text run only)
 --report-max-bytes <N>    Per-run cap on the report file (default 1G, supports K/M/G). Nothing bounds accumulated disk use across runs (default text run only)
---no-report    Do not save a report: stream today's folded text to stdout and the briefing to stderr. Use this for `tail -f` and any live source — a source that never reaches EOF never gets a report. Every other mode writes no report already; there it does nothing [default: false]
+--no-report    Stream the folded text to stdout and the briefing to stderr instead of the map. Use this for `tail -f` and any live source — the map needs EOF. No run saves a report without --report; every mode other than the default text run streams already, and there it does nothing [default: false]
 --overview <N|all>    Groups to show in the stdout overview: `all` (the default) prints every group, one line each, with no byte budget; N (max 10000) prints a short view of N groups inside --overview-bytes; 0 prints none (default text run only)
 --overview-bytes <B>    Byte budget for the short view of --overview N (default 16384); a usage error without --overview N (default text run only)
 --sanitize-pii    Enable PII sanitization (mask email addresses and sensitive data, default: disabled) [default: false]

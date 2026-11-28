@@ -32,7 +32,7 @@
 ##    template_present=T the first group's normalized template MUST contain T
 ##    out_absent=T       stdout must NOT contain T
 ##    out_present=T      stdout must contain T
-##    overview_present=T the default run's overview (report saved, stdout bounded) must contain T
+##    overview_present=T the default run's map (no report saved) must contain T
 ##    err_present=T      stderr must contain T
 ##    exit=N             the process must exit with status N
 ##  `\e` in an expectation or an input line means the escape byte.

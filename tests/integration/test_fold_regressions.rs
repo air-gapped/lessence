@@ -164,13 +164,9 @@ fn run(case: &Case, threads: &str) -> Run {
             "--format" | "--json" | "--summary" | "--top" | "--fit" | "--preflight" | "--explain"
         )
     }) || args.iter().any(|f| f == "text");
-    let report_dir = tempfile::tempdir().expect("a report directory for the case");
-    if matches!(case.expect, Expect::OverviewPresent(_)) {
-        args.push("--report-dir".into());
-        args.push(report_dir.path().display().to_string());
-        args.push("--report-max-bytes".into());
-        args.push("16777216".into());
-    } else if text_mode_asserts_folded_text_not_report_overview {
+    if text_mode_asserts_folded_text_not_report_overview
+        && !matches!(case.expect, Expect::OverviewPresent(_))
+    {
         args.push("--no-report".into());
     }
     feed(&args, case.lines.iter())

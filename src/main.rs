@@ -175,8 +175,8 @@ fn open_report_or_exit(plan: &cli::ReportPlan) -> Option<lessence::report::Spool
             Err(e) => {
                 eprintln!(
                     "lessence: report: not written ({e})\n\
-                     lessence: pass --report-dir DIR to choose another location, or --no-report to \
-                     fold without saving one"
+                     lessence: pass --report DIR to choose another location, or --no-report to \
+                     stream the folded text"
                 );
                 std::process::exit(1);
             }
@@ -518,7 +518,7 @@ fn main() -> Result<()> {
 fn open_spool(settings: &cli::ReportSettings) -> Result<lessence::report::Spool> {
     use lessence::report::{self, DEFAULT_PER_RUN_MAX_BYTES};
 
-    let (dir, placement) = report::resolve_dir(settings.dir.as_deref())?;
+    let (dir, placement) = report::resolve_dir(settings.dir.as_deref());
     let explicit_positive_quota_given = settings.max_bytes.is_some_and(|n| n > 0);
     report::check_filesystem(&dir, placement.policy(explicit_positive_quota_given))?;
     let max_bytes = settings
@@ -554,6 +554,7 @@ fn finish_report(
             let partial = spool.flushed_partial()?.to_path_buf();
             let locator = lessence::overview::Locator {
                 path: spool.final_path(),
+                saved: settings.dir.is_some(),
                 file: lessence::report::Finished::Durable,
                 input: lessence::overview::InputState::from_degraded_codes(
                     folder.input_degraded_codes(),
@@ -599,8 +600,10 @@ fn finish_report(
 
     let index = spool.take_index();
     let failed = already_failing || durability.is_durability_unconfirmed();
+    let saved = settings.dir.is_some();
     let locator = lessence::overview::Locator {
         path: spool.final_path(),
+        saved,
         file: durability,
         input: lessence::overview::InputState::from_degraded_codes(folder.input_degraded_codes()),
         run_id: spool.run_id(),
@@ -625,6 +628,9 @@ fn finish_report(
         index,
         overview_plan,
     );
+    if !saved {
+        spool.remove();
+    }
     match result {
         Ok(()) => {
             stdout.flush()?;

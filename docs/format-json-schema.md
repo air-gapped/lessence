@@ -7,15 +7,16 @@ summary record. This is the canonical format for programmatic
 consumption — agents, automation, CI pipelines — and is the reason
 the structured-folding-output feature exists.
 
-This same schema-1 stream is what a **default run saves to
-`report.jsonl`** (see `src/report.rs`): the report is produced by this
+This same schema-1 stream is what a **default run with `--report DIR`
+saves to `report.jsonl`** (see `src/report.rs`): the report is produced by this
 renderer with the same options, so the report's records and its summary
 are the records `--format json` would have printed, byte for byte, except
 `elapsed_ms`. `tests/integration/test_report.rs` asserts that equality on
 every distilled corpus. Nothing here changes when a run saves a report —
 the schema, the record order and the version are the same.
 
-The overview a default run prints is read back from the finished report in
+The overview a default run prints is read back from the finished report (a
+temporary file, removed before exit, when no `--report` was given) in
 two passes (`src/overview.rs`): the first keeps only id, count and byte offset
 per record in two bounded heaps (the rarest and the most frequent), the second
 seeks to the chosen offsets in id order and renders one record at a time;
@@ -299,8 +300,8 @@ Every omission count is an object with `value` and `kind`, with one exception,
 `input` reports exact overlong-line skips, an unknown remainder after
 `--max-lines`, and failed input sources. `groups` reports exact omissions from
 `--top`, the 30-pattern JSON `--summary` cap, and `--fit`; `omitted_error_warn` is how
-many of those omitted groups hold a fatal, error or warn member, and in a saved
-report how many such groups the `--overview N` view left out (0 by default,
+many of those omitted groups hold a fatal, error or warn member, and in a
+default run's report how many such groups the `--overview N` view left out (0 by default,
 where every group prints). `variation_values`
 aggregates bounded samples and rollup caps; groups below `--min-collapse` have
 no computed rollup and therefore make the omitted-value count unknown.

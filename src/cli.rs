@@ -95,24 +95,24 @@ Are you an AI agent? Use these ONLY IF your task specifically asks you to.
   Flag reference for agents:   lessence --skill flags
   Machine-readable output:     --format json (or --json); --explain says why lines fold or split
   Orientation before folding:  --preflight
-  The default run saves the complete folded JSON report to a file and prints every group,
-  one line each, with that path; --no-report for `tail -f` or any source without an EOF
+  The default run prints every group, one line each, and saves no file; --report DIR also
+  saves the complete folded JSON report there; --no-report for `tail -f` or any source without an EOF
 Humans: lessence --help-human";
 
 pub const HELP_HUMAN: &str = "\
 lessence folds a repetitive log into its distinct events with counts, and keeps every unique line.
 
-  lessence app.log                   fold a file; the overview of the saved report goes to stdout,
+  lessence app.log                   fold a file; the map of every event goes to stdout,
                                      the briefing of the log to stdout with it (stderr with --no-report)
   kubectl logs pod-x | lessence      fold anything on stdin
   lessence --fit app.log             one-screen overview, no scrolling
   lessence -q app.log                fold without the briefing
 
-A run saves its full report to a file and prints every group, one line each, naming that path; the
-report directory grows until you delete it, and `--no-report` turns the whole thing off.
+A run prints every group, one line each, and saves nothing; `--report DIR` also keeps the full
+JSON report in DIR until you delete it, and `--no-report` streams the folded text instead.
 
-Nothing is dropped silently: the report holds every group, and everything the overview
-leaves off the screen is declared in its own output.
+Nothing is dropped silently: everything the map leaves off the screen is declared in its own
+output.
 
 README and examples:  https://github.com/air-gapped/lessence
 Full reference:       lessence --help   (written for coding agents; its option list is complete
@@ -198,23 +198,27 @@ pub struct Cli {
     #[arg(long, help_heading = "Output")]
     pub preserve_color: bool,
 
-    /// Where the default run saves its report (default:
-    /// $LESSENCE_REPORT_DIR, else $XDG_STATE_HOME/lessence/reports, else
-    /// ~/.local/state/lessence/reports). A fresh run-YYYYmmdd-HHMMSS-8hex
-    /// directory per run; the directory grows until you delete it (default
-    /// text run only)
-    #[arg(long, value_name = "DIR", help_heading = "Output")]
-    pub report_dir: Option<PathBuf>,
+    /// Save the complete folded JSON report under DIR, in a fresh
+    /// run-YYYYmmdd-HHMMSS-8hex directory per run that stays until you delete
+    /// it, and name its path in the map. Without it no report is saved
+    /// (default text run only)
+    #[arg(
+        long = "report",
+        visible_alias = "report-dir",
+        value_name = "DIR",
+        help_heading = "Output"
+    )]
+    pub report: Option<PathBuf>,
 
     /// Per-run cap on the report file (default 1G, supports K/M/G). Nothing
     /// bounds accumulated disk use across runs (default text run only)
     #[arg(long, value_name = "N", value_parser = validate_report_max_bytes, help_heading = "Output")]
     pub report_max_bytes: Option<usize>,
 
-    /// Do not save a report: stream today's folded text to stdout and the
-    /// briefing to stderr. Use this for `tail -f` and any live source — a
-    /// source that never reaches EOF never gets a report. Every other mode
-    /// writes no report already; there it does nothing
+    /// Stream the folded text to stdout and the briefing to stderr instead of
+    /// the map. Use this for `tail -f` and any live source — the map needs
+    /// EOF. No run saves a report without --report; every mode other than
+    /// the default text run streams already, and there it does nothing
     #[arg(long, help_heading = "Output")]
     pub no_report: bool,
 
@@ -331,7 +335,7 @@ impl Cli {
         use crate::overview::{DEFAULT_BYTES, Entries, MAX_ENTRIES};
 
         let named: Vec<&str> = [
-            (self.report_dir.is_some(), "--report-dir"),
+            (self.report.is_some(), "--report"),
             (self.report_max_bytes.is_some(), "--report-max-bytes"),
             (self.overview.is_some(), "--overview"),
             (self.overview_bytes.is_some(), "--overview-bytes"),
@@ -354,9 +358,9 @@ impl Cli {
         if self.no_report {
             if let Some(flag) = named.first() {
                 return Err(format!(
-                    "--no-report writes no report, so {flag} has nothing to act on; drop \
-                     --no-report to keep the report and the overview, or drop {flag} to stream \
-                     today's folded text"
+                    "--no-report streams the folded text and prints no map, so {flag} has \
+                     nothing to act on; drop --no-report to keep the map, or drop {flag} to \
+                     stream the folded text"
                 ));
             }
             return Ok(ReportPlan::Off);
@@ -387,7 +391,7 @@ impl Cli {
         }
 
         Ok(ReportPlan::On(ReportSettings {
-            dir: self.report_dir.clone(),
+            dir: self.report.clone(),
             max_bytes: self.report_max_bytes,
             entries,
             budget: self.overview_bytes.unwrap_or(DEFAULT_BYTES),

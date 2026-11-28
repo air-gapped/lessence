@@ -59,8 +59,11 @@ impl std::fmt::Display for InputState {
     }
 }
 
+pub const NOT_SAVED: &str = "no report saved; --report DIR keeps one";
+
 pub struct Locator<'a> {
     pub path: &'a Path,
+    pub saved: bool,
     pub file: crate::report::Finished,
     pub input: InputState,
     pub run_id: &'a str,
@@ -68,6 +71,14 @@ pub struct Locator<'a> {
 }
 
 impl Locator<'_> {
+    fn shown(&self) -> String {
+        if self.saved {
+            self.path.display().to_string()
+        } else {
+            NOT_SAVED.to_string()
+        }
+    }
+
     fn line(&self, counts: GroupCounts) -> String {
         let groups = match counts {
             GroupCounts::Known(c) if c.omitted_error_warn > 0 => format!(
@@ -82,9 +93,15 @@ impl Locator<'_> {
                 "unknown (the overview pass could not read the report)".to_string()
             }
         };
+        if !self.saved {
+            return format!(
+                "report: {NOT_SAVED}  input: {}  groups: {groups}\n",
+                self.input
+            );
+        }
         format!(
             "report: {}  file: {}  input: {}  run: {}  size: {} bytes  groups: {groups}\n",
-            self.path.display(),
+            self.shown(),
             self.file,
             self.input,
             self.run_id,
@@ -820,8 +837,11 @@ fn sh_quote(path: &Path) -> String {
     format!("'{}'", path.display().to_string().replace('\'', r"'\''"))
 }
 
-fn recipes(path: &Path) -> String {
-    let p = sh_quote(path);
+fn recipes(locator: &Locator<'_>) -> String {
+    if !locator.saved {
+        return String::new();
+    }
+    let p = sh_quote(locator.path);
     format!(
         "recipes (the report is JSONL; none of these prints the whole file):\n  \
          top {RECIPE_ROWS} by count:   jq -r 'select(.type==\"group\")|\"\\(.count)\\t\\(.id)\\t\\(.normalized[0:120])\"' -- {p} | sort -rn | head -{RECIPE_ROWS}\n  \
@@ -832,7 +852,7 @@ fn recipes(path: &Path) -> String {
     )
 }
 
-fn map_line(path: &Path, total: usize, printed: usize) -> String {
+fn map_line(locator: &Locator<'_>, total: usize, printed: usize) -> String {
     let events = if printed < total {
         format!("{printed} of {total}")
     } else {
@@ -840,7 +860,7 @@ fn map_line(path: &Path, total: usize, printed: usize) -> String {
     };
     format!(
         "map: {events} events below, every one on its own line (errors and warnings first); if you cut this output with head, the rest is missing — read it all, or read the raw log at the L<n> line numbers; report: {}\n",
-        path.display()
+        locator.shown()
     )
 }
 
@@ -889,7 +909,7 @@ pub fn render_planned(
     index: Option<Index>,
     cached: Option<Plan>,
 ) -> Result<()> {
-    let tail = recipes(path);
+    let tail = recipes(locator);
     let brief = briefing.unwrap_or("");
 
     if entries == Entries::All {
@@ -936,7 +956,7 @@ pub fn render_planned(
         Err(mandatory) => {
             let message = over_budget_message(mandatory, budget);
             let head = locator.render(pass.total, selected, 0, pass.severe_total);
-            out.write_all(with_map(brief, &map_line(path, pass.total, 0)).as_bytes())?;
+            out.write_all(with_map(brief, &map_line(locator, pass.total, 0)).as_bytes())?;
             out.write_all(message.as_bytes())?;
             out.write_all(head.as_bytes())?;
             out.write_all(head.as_bytes())?;
@@ -950,7 +970,7 @@ pub fn render_planned(
         fitted.printed,
         pass.severe_total - fitted.printed_error_warn,
     );
-    out.write_all(with_map(brief, &map_line(path, pass.total, fitted.printed)).as_bytes())?;
+    out.write_all(with_map(brief, &map_line(locator, pass.total, fitted.printed)).as_bytes())?;
     out.write_all(head.as_bytes())?;
     out.write_all(fitted.body.as_bytes())?;
     out.write_all(head.as_bytes())?;
@@ -992,15 +1012,13 @@ fn plan(
     let chosen = select(pass, n.min(pass.total));
     let selected = chosen.len();
     let longest_map = format!("{} of {}", pass.total, pass.total).len()
-        + map_line(locator.path, pass.total, pass.total).len()
+        + map_line(locator, pass.total, pass.total).len()
         - pass.total.to_string().len();
     let reserved =
         brief.len() + longest_map + 2 * locator.max_rendered_len(pass.total) + tail.len();
     let head_zero = locator.render(pass.total, selected, 0, pass.severe_total);
-    let mandatory = brief.len()
-        + map_line(locator.path, pass.total, 0).len()
-        + 2 * head_zero.len()
-        + tail.len();
+    let mandatory =
+        brief.len() + map_line(locator, pass.total, 0).len() + 2 * head_zero.len() + tail.len();
     let planned = if mandatory > budget {
         Planned::OverBudget {
             selected,
@@ -1041,7 +1059,7 @@ pub fn plan_overview(
         return Ok(None);
     };
     let pass = index.heaps.clone().into_pass();
-    let tail = recipes(locator.path);
+    let tail = recipes(locator);
     plan(
         read_from,
         locator,
@@ -1110,7 +1128,7 @@ fn render_all(
     })?;
     entries.sort_unstable_by(|a, b| severe_first(&a.0, &b.0));
     let head = locator.render(total, total, total, 0);
-    out.write_all(with_map(brief, &map_line(path, total, total)).as_bytes())?;
+    out.write_all(with_map(brief, &map_line(locator, total, total)).as_bytes())?;
     out.write_all(head.as_bytes())?;
     for (_, range) in &entries {
         out.write_all(&lines[range.clone()])?;
@@ -1124,7 +1142,7 @@ pub fn unavailable(locator: &Locator<'_>, error: &str) -> String {
     let head = locator.line(GroupCounts::UnknownPassFailed);
     format!(
         "{head}overview: unavailable ({error})\n{head}{}",
-        recipes(locator.path)
+        recipes(locator)
     )
 }
 
@@ -1177,6 +1195,7 @@ mod tests {
     fn locator(path: &Path) -> Locator<'_> {
         Locator {
             path,
+            saved: true,
             file: crate::report::Finished::Durable,
             input: InputState::Complete,
             run_id: "run-x",
@@ -1515,7 +1534,7 @@ mod tests {
         let records: Vec<(usize, usize)> = (0..120).map(|i| (i, i % 9 + 1)).collect();
         let (_d, path) = corpus(&records);
         let loc = locator(&path);
-        let tail = recipes(&path).len();
+        let tail = recipes(&loc).len();
         let exact = 2 * loc.max_rendered_len(120) + tail;
         for budget in [
             1,
@@ -2132,12 +2151,45 @@ mod tests {
     #[test]
     fn a_path_with_shell_metacharacters_is_quoted_in_every_recipe() {
         let path = Path::new("/tmp/re port$(x)/it's/report.jsonl");
-        let text = recipes(path);
+        let text = recipes(&locator(path));
         assert!(
             text.contains(r"'/tmp/re port$(x)/it'\''s/report.jsonl'"),
             "{text}"
         );
         assert_eq!(text.matches("jq").count(), 4, "four recipes: {text}");
         assert_eq!(text.matches(" -- ").count(), 4, "jq -- before the file");
+    }
+
+    #[test]
+    fn an_unsaved_map_names_no_path_and_offers_no_recipe() {
+        let (_d, path) = corpus(&[(0, 3), (1, 1)]);
+        let mut loc = locator(&path);
+        loc.saved = false;
+        let mut out = Vec::new();
+        render(
+            &mut out,
+            &path,
+            &loc,
+            Entries::All,
+            DEFAULT_BYTES,
+            None,
+            None,
+        )
+        .unwrap();
+        let text = String::from_utf8(out).unwrap();
+        let shown = path.display().to_string();
+        assert!(!text.contains(&shown), "{text}");
+        assert!(!text.contains("jq"), "{text}");
+        assert!(
+            text.lines()
+                .next()
+                .unwrap()
+                .ends_with(&format!("report: {NOT_SAVED}")),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!("report: {NOT_SAVED}  input: complete  groups: ")),
+            "{text}"
+        );
     }
 }

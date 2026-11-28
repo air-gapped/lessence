@@ -176,12 +176,7 @@ fn readme_pattern_names() {
 #[test]
 fn readme_headline_example() {
     let fixture = repo_path("tests/fixtures/kubelet_2k.log");
-    let reports = repo_path("target/doc-contract-reports");
-    let _ = std::fs::remove_dir_all(&reports);
-    std::fs::create_dir_all(&reports).expect("scratch report dir");
     let output = crate::common::lessence()
-        .arg("--report-dir")
-        .arg(&reports)
         .arg(&fixture)
         .output()
         .expect("failed to run lessence");
@@ -191,23 +186,13 @@ fn readme_headline_example() {
         fixture.display(),
         String::from_utf8_lossy(&output.stderr)
     );
-    let path_re = regex::Regex::new(&format!(
-        // A Windows build prints `\` separators.
-        "{}[/\\\\]run-[0-9]{{8}}-[0-9]{{6}}-[0-9a-f]{{8}}[/\\\\]report\\.jsonl",
-        regex::escape(&reports.to_string_lossy())
-    ))
-    .unwrap();
     let run_re = regex::Regex::new(r"run: run-\S+").unwrap();
     let size_re = regex::Regex::new(r"size: \d+ bytes").unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
     let lines: Vec<String> = stdout
         .lines()
         .map(|l| {
-            let l = path_re.replace_all(
-                l,
-                "~/.local/state/lessence/reports/run-<date>-<id>/report.jsonl",
-            );
-            let l = run_re.replace(&l, "run: run-<date>-<id>");
+            let l = run_re.replace(l, "run: run-<date>-<id>");
             size_re.replace(&l, "size: <n> bytes").into_owned()
         })
         .collect();
@@ -222,7 +207,10 @@ fn readme_headline_example() {
         .nth(2)
         .map(|(i, _)| i)
         .expect("at least three groups");
-    let recipes = at(&|l| l.starts_with("recipes"));
+    let last_locator = lines
+        .iter()
+        .rposition(|l| l.starts_with("report: "))
+        .expect("a closing locator");
 
     let mut block = String::from("$ lessence kubelet.log\n");
     let show = |block: &mut String, range: std::ops::Range<usize>| {
@@ -233,13 +221,13 @@ fn readme_headline_example() {
     };
     let briefing_head_and_three_top_templates = 0..top + 4;
     let locator_and_first_two_groups = locator..third_group;
-    let locator_again_and_first_recipe = recipes - 1..recipes + 2;
+    let locator_again = last_locator..last_locator + 1;
     show(&mut block, briefing_head_and_three_top_templates);
     block.push_str("...\n");
     show(&mut block, locator_and_first_two_groups);
     block.push_str("...\n");
-    show(&mut block, locator_again_and_first_recipe);
-    block.push_str("  ...");
+    show(&mut block, locator_again);
+    block.pop();
     let want = format!("```\n{block}\n```");
     assert_generated_region("README.md", "example", &want, None);
 }

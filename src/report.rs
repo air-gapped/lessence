@@ -24,43 +24,33 @@ const NAMED_MEMORY_BACKED_REJECTS: &[(u64, &str)] =
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Placement {
     FromFlag,
-    FromEnvOrXdg,
+    TemporaryForTheMap,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FilesystemPolicy {
     Applies,
     WaivedForExplicitDirAndPositiveQuota,
+    WaivedForTemporaryFile,
 }
 
 impl Placement {
     pub fn policy(self, positive_quota_given: bool) -> FilesystemPolicy {
-        if self == Self::FromFlag && positive_quota_given {
-            FilesystemPolicy::WaivedForExplicitDirAndPositiveQuota
-        } else {
-            FilesystemPolicy::Applies
+        match self {
+            Self::TemporaryForTheMap => FilesystemPolicy::WaivedForTemporaryFile,
+            Self::FromFlag if positive_quota_given => {
+                FilesystemPolicy::WaivedForExplicitDirAndPositiveQuota
+            }
+            Self::FromFlag => FilesystemPolicy::Applies,
         }
     }
 }
 
-pub fn resolve_dir(explicit: Option<&Path>) -> Result<(PathBuf, Placement)> {
-    if let Some(dir) = explicit {
-        return Ok((dir.to_path_buf(), Placement::FromFlag));
+pub fn resolve_dir(explicit: Option<&Path>) -> (PathBuf, Placement) {
+    match explicit {
+        Some(dir) => (dir.to_path_buf(), Placement::FromFlag),
+        None => (std::env::temp_dir(), Placement::TemporaryForTheMap),
     }
-    if let Some(dir) = std::env::var_os("LESSENCE_REPORT_DIR").filter(|d| !d.is_empty()) {
-        return Ok((PathBuf::from(dir), Placement::FromEnvOrXdg));
-    }
-    let state = if let Some(state) = std::env::var_os("XDG_STATE_HOME").filter(|d| !d.is_empty()) {
-        PathBuf::from(state)
-    } else {
-        let home = std::env::var_os("HOME")
-            .filter(|h| !h.is_empty())
-            .ok_or_else(|| {
-                anyhow!("no $XDG_STATE_HOME and no $HOME to derive a report directory from")
-            })?;
-        PathBuf::from(home).join(".local/state")
-    };
-    Ok((state.join("lessence/reports"), Placement::FromEnvOrXdg))
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -117,7 +107,7 @@ fn make_rename_durable(dir: &Path) -> std::io::Result<()> {
 }
 
 pub fn check_filesystem(dir: &Path, policy: FilesystemPolicy) -> Result<()> {
-    if policy == FilesystemPolicy::WaivedForExplicitDirAndPositiveQuota {
+    if policy != FilesystemPolicy::Applies {
         return Ok(());
     }
     if cfg!(not(any(target_os = "linux", target_os = "android"))) {
@@ -137,15 +127,15 @@ fn accept_backing(dir: &Path, magic: u64, name: &str) -> Result<()> {
     }
     if NAMED_MEMORY_BACKED_REJECTS.iter().any(|(m, _)| *m == magic) {
         bail!(
-            "{} is on {name}, which is memory, not storage; pass --report-dir DIR on a disk-backed \
-             filesystem, or --report-dir DIR --report-max-bytes N to accept it, or --no-report",
+            "{} is on {name}, which is memory, not storage; pass --report DIR on a disk-backed \
+             filesystem, or --report DIR --report-max-bytes N to accept it, or drop --report",
             dir.display()
         );
     }
     bail!(
-        "backing filesystem unknown (statfs magic {magic:#x}) for {}; pass --report-dir DIR on a \
-         known disk-backed filesystem, or --report-dir DIR --report-max-bytes N to accept it, or \
-         --no-report",
+        "backing filesystem unknown (statfs magic {magic:#x}) for {}; pass --report DIR on a \
+         known disk-backed filesystem, or --report DIR --report-max-bytes N to accept it, or \
+         drop --report",
         dir.display()
     );
 }
@@ -462,6 +452,10 @@ impl Spool {
         }
     }
 
+    pub fn remove(&self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+
     pub fn discard_partial(&mut self) {
         self.writer.take();
         let _ = fs::remove_file(&self.partial);
@@ -511,10 +505,27 @@ mod tests {
     }
 
     #[test]
-    fn explicit_dir_wins_over_environment_and_default() {
-        let (dir, placement) = resolve_dir(Some(Path::new("/tmp/x"))).unwrap();
+    fn only_an_explicit_dir_keeps_a_report_and_the_map_file_goes_to_the_temp_dir() {
+        let (dir, placement) = resolve_dir(Some(Path::new("/tmp/x")));
         assert_eq!(dir, PathBuf::from("/tmp/x"));
         assert_eq!(placement, Placement::FromFlag);
+        let (dir, placement) = resolve_dir(None);
+        assert_eq!(dir, std::env::temp_dir());
+        assert_eq!(placement, Placement::TemporaryForTheMap);
+        assert_eq!(
+            placement.policy(false),
+            FilesystemPolicy::WaivedForTemporaryFile
+        );
+    }
+
+    #[test]
+    fn removing_a_spool_leaves_nothing_behind() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut spool = Spool::create(tmp.path(), DEFAULT_PER_RUN_MAX_BYTES).unwrap();
+        spool.write_record("{}").unwrap();
+        let _ = spool.finish().unwrap();
+        spool.remove();
+        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 0);
     }
 
     #[test]
@@ -635,21 +646,19 @@ mod tests {
 
     #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
-    fn tmpfs_is_rejected_by_name_for_automatic_placement_and_accepted_for_the_bounded_pair() {
+    fn tmpfs_is_rejected_by_name_for_an_explicit_dir_and_accepted_for_the_bounded_pair() {
         let shm = Path::new("/dev/shm");
         if !shm.is_dir() {
             eprintln!("skipping: no /dev/shm on this machine");
             return;
         }
-        let err = check_filesystem(shm, Placement::FromEnvOrXdg.policy(false))
-            .expect_err("tmpfs must be rejected for automatic placement");
+        let err = check_filesystem(shm, Placement::FromFlag.policy(false))
+            .expect_err("an explicit dir alone on tmpfs is rejected");
         assert!(err.to_string().contains("tmpfs"), "{err}");
         check_filesystem(shm, Placement::FromFlag.policy(true))
             .expect("the explicit dir + explicit quota pair accepts any filesystem");
-        assert!(
-            check_filesystem(shm, Placement::FromFlag.policy(false)).is_err(),
-            "an explicit dir alone is not the exception"
-        );
+        check_filesystem(shm, Placement::TemporaryForTheMap.policy(false))
+            .expect("the temporary map file accepts any filesystem");
     }
 
     #[test]

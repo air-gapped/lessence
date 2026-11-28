@@ -37,7 +37,7 @@ fn distilled_corpora() -> Vec<PathBuf> {
 
 fn run_default(dir: &Path, args: &[&str]) -> Output {
     bin()
-        .args(["--report-dir", dir.to_str().unwrap()])
+        .args(["--report", dir.to_str().unwrap()])
         .args(args)
         .output()
         .expect("failed to run lessence")
@@ -272,32 +272,29 @@ fn overview_all_prints_every_group_the_report_holds() {
 
 #[test]
 fn no_report_writes_nothing_and_streams_the_folded_text() {
+    let home = disk_backed_tmpdir();
     let tmp = disk_backed_tmpdir();
     let run = bin()
-        .env("LESSENCE_REPORT_DIR", tmp.path())
+        .env("HOME", home.path())
+        .env("TMPDIR", tmp.path())
         .args(["--no-report", "-q", fixture()])
         .output()
         .unwrap();
     assert!(run.status.success());
     let stdout = String::from_utf8(run.stdout).unwrap();
-    assert!(
-        !stdout.starts_with("report: "),
-        "no overview: {stdout:.200}"
-    );
+    assert!(!stdout.starts_with("map: "), "no map: {stdout:.200}");
     assert!(!stdout.contains("\"type\":\"group\""), "text, not JSON");
-    assert_eq!(
-        std::fs::read_dir(tmp.path()).unwrap().count(),
-        0,
-        "--no-report must not create anything"
-    );
+    assert!(walk(home.path()).is_empty() && walk(tmp.path()).is_empty());
 }
 
 #[test]
-fn a_non_empty_xdg_state_home_carries_the_default_report_directory() {
+fn a_default_run_saves_no_report_and_its_map_names_no_path() {
+    let home = disk_backed_tmpdir();
     let tmp = disk_backed_tmpdir();
     let run = bin()
-        .env_remove("LESSENCE_REPORT_DIR")
-        .env("XDG_STATE_HOME", tmp.path())
+        .env("HOME", home.path())
+        .env_remove("XDG_STATE_HOME")
+        .env("TMPDIR", tmp.path())
         .args(["-q", fixture()])
         .output()
         .unwrap();
@@ -306,20 +303,61 @@ fn a_non_empty_xdg_state_home_carries_the_default_report_directory() {
         "{}",
         String::from_utf8_lossy(&run.stderr)
     );
-    let reports = tmp.path().join("lessence/reports");
+    let stdout = String::from_utf8(run.stdout).unwrap();
+    let saved = "report: no report saved; --report DIR keeps one";
     assert!(
-        report_file(&reports).is_file(),
-        "the default lands under $XDG_STATE_HOME/lessence/reports"
+        stdout.lines().next().unwrap().ends_with(saved),
+        "the map line says no report was saved: {stdout:.400}"
     );
+    assert!(
+        stdout.contains(&format!("{saved}  input: complete  groups: ")),
+        "{stdout:.400}"
+    );
+    assert!(
+        !stdout.contains("report.jsonl"),
+        "no path to a file that is gone"
+    );
+    assert!(!stdout.contains("jq "), "no recipe for a file that is gone");
+    assert!(stdout.contains("x] id="), "the map still lists the groups");
+    assert!(walk(home.path()).is_empty(), "nothing under HOME");
+    assert!(walk(tmp.path()).is_empty(), "the temporary file is removed");
 }
 
 #[test]
-fn the_environment_directory_is_used_when_no_flag_gives_one() {
+fn a_default_run_works_with_home_and_the_temp_dir_on_tmpfs_or_unwritable() {
+    let shm = Path::new("/dev/shm");
+    let tmpfs_tmp = shm
+        .is_dir()
+        .then(|| tempfile::TempDir::new_in(shm).unwrap());
+    let home = disk_backed_tmpdir();
+    let writable = std::fs::metadata(home.path()).unwrap().permissions();
+    let mut perms = writable.clone();
+    perms.set_readonly(true);
+    std::fs::set_permissions(home.path(), perms).unwrap();
+    let mut cmd = bin();
+    cmd.env("HOME", home.path()).env_remove("XDG_STATE_HOME");
+    if let Some(t) = &tmpfs_tmp {
+        cmd.env("TMPDIR", t.path());
+    }
+    let run = cmd.args(["-q", fixture()]).output().unwrap();
+    std::fs::set_permissions(home.path(), writable).unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert!(String::from_utf8_lossy(&run.stdout).contains("x] id="));
+    if let Some(t) = &tmpfs_tmp {
+        assert!(walk(t.path()).is_empty(), "the temporary file is removed");
+    }
+}
+
+#[test]
+fn the_report_flag_keeps_the_report_and_creates_missing_parents() {
     let tmp = disk_backed_tmpdir();
     let nested = tmp.path().join("a/b");
     let run = bin()
-        .env("LESSENCE_REPORT_DIR", &nested)
-        .args(["-q", fixture()])
+        .args(["--report", nested.to_str().unwrap(), "-q", fixture()])
         .output()
         .unwrap();
     assert!(
@@ -327,10 +365,40 @@ fn the_environment_directory_is_used_when_no_flag_gives_one() {
         "{}",
         String::from_utf8_lossy(&run.stderr)
     );
+    let path = report_file(&nested);
+    assert!(path.is_file(), "missing parents are created");
     assert!(
-        report_file(&nested).is_file(),
-        "missing parents are created"
+        String::from_utf8_lossy(&run.stdout).contains(&path.display().to_string()),
+        "the map names the kept report"
     );
+}
+
+#[test]
+fn report_dir_is_still_accepted_as_an_alias_of_report() {
+    let tmp = disk_backed_tmpdir();
+    let run = bin()
+        .args([
+            "--report-dir",
+            tmp.path().to_str().unwrap(),
+            "-q",
+            fixture(),
+        ])
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    assert!(report_file(tmp.path()).is_file());
+}
+
+#[test]
+fn the_report_environment_variable_no_longer_saves_a_report() {
+    let tmp = disk_backed_tmpdir();
+    let run = bin()
+        .env("LESSENCE_REPORT_DIR", tmp.path())
+        .args(["-q", fixture()])
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    assert!(walk(tmp.path()).is_empty());
 }
 
 fn usage_error(args: &[&str]) -> String {
@@ -360,7 +428,7 @@ const NO_REPORT_MODES: [&str; 8] = [
 fn every_report_flag_is_a_usage_error_outside_the_default_text_run() {
     for mode in NO_REPORT_MODES {
         for flag in [
-            "--report-dir=/tmp/x",
+            "--report=/tmp/x",
             "--report-max-bytes=4096",
             "--overview=5",
             "--overview-bytes=999",
@@ -414,7 +482,7 @@ fn no_report_is_accepted_and_changes_nothing_in_a_mode_that_writes_no_report() {
 #[test]
 fn no_report_cannot_be_combined_with_a_report_flag() {
     for flag in [
-        "--report-dir=/tmp/x",
+        "--report=/tmp/x",
         "--report-max-bytes=4096",
         "--overview=5",
         "--overview-bytes=999",
@@ -498,7 +566,7 @@ fn an_unwritable_directory_fails_before_any_input_is_read() {
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).unwrap();
     }
     let run = bin()
-        .args(["--report-dir", locked.to_str().unwrap(), "-q", fixture()])
+        .args(["--report", locked.to_str().unwrap(), "-q", fixture()])
         .output()
         .unwrap();
     assert_eq!(run.status.code(), Some(1));
@@ -508,7 +576,7 @@ fn an_unwritable_directory_fails_before_any_input_is_read() {
         err.contains("--no-report"),
         "the error names the way out: {err}"
     );
-    assert!(err.contains("--report-dir"), "{err}");
+    assert!(err.contains("--report"), "{err}");
     assert!(
         !err.contains("lessence briefing"),
         "nothing was folded, so there is no briefing: {err}"
@@ -522,7 +590,7 @@ fn an_unwritable_directory_fails_before_any_input_is_read() {
 
 #[cfg(unix)]
 #[test]
-fn tmpfs_is_rejected_for_automatic_placement_and_accepted_by_the_explicit_pair() {
+fn tmpfs_is_rejected_for_an_explicit_dir_and_accepted_by_the_explicit_pair() {
     let shm = Path::new("/dev/shm");
     if !shm.is_dir() {
         eprintln!("Skipping: no /dev/shm on this machine");
@@ -532,20 +600,7 @@ fn tmpfs_is_rejected_for_automatic_placement_and_accepted_by_the_explicit_pair()
     std::fs::create_dir_all(&dir).unwrap();
 
     let run = bin()
-        .env("LESSENCE_REPORT_DIR", &dir)
-        .args(["-q", fixture()])
-        .output()
-        .unwrap();
-    assert_eq!(run.status.code(), Some(1));
-    let err = String::from_utf8(run.stderr).unwrap();
-    assert!(
-        err.contains("tmpfs"),
-        "automatic placement through the environment is rejected by name: {err}"
-    );
-    assert!(walk(&dir).is_empty(), "nothing is written to a rejected fs");
-
-    let run = bin()
-        .args(["--report-dir", dir.to_str().unwrap(), "-q", fixture()])
+        .args(["--report", dir.to_str().unwrap(), "-q", fixture()])
         .output()
         .unwrap();
     assert_eq!(
@@ -553,10 +608,13 @@ fn tmpfs_is_rejected_for_automatic_placement_and_accepted_by_the_explicit_pair()
         Some(1),
         "an explicit dir alone is refused"
     );
+    let err = String::from_utf8(run.stderr).unwrap();
+    assert!(err.contains("tmpfs"), "rejected by name: {err}");
+    assert!(walk(&dir).is_empty(), "nothing is written to a rejected fs");
 
     let run = bin()
         .args([
-            "--report-dir",
+            "--report",
             dir.to_str().unwrap(),
             "--report-max-bytes",
             "10M",
@@ -582,7 +640,7 @@ fn a_failure_writing_the_first_record_removes_the_partial_and_says_the_input_is_
         .args([
             "--threads",
             "1",
-            "--report-dir",
+            "--report",
             tmp.path().to_str().unwrap(),
             "-q",
             fixture(),
@@ -619,12 +677,7 @@ fn a_failure_writing_the_summary_record_never_claims_a_complete_report() {
             "LESSENCE_TEST_FAIL_WRITE",
             summary_record_number.to_string(),
         )
-        .args([
-            "--report-dir",
-            tmp.path().to_str().unwrap(),
-            "-q",
-            fixture(),
-        ])
+        .args(["--report", tmp.path().to_str().unwrap(), "-q", fixture()])
         .output()
         .unwrap();
     assert_eq!(run.status.code(), Some(1));
@@ -647,12 +700,7 @@ fn a_directory_fsync_failure_after_the_rename_keeps_the_complete_report() {
     let tmp = disk_backed_tmpdir();
     let run = bin()
         .env("LESSENCE_TEST_FAIL_DIR_FSYNC", "1")
-        .args([
-            "--report-dir",
-            tmp.path().to_str().unwrap(),
-            "-q",
-            fixture(),
-        ])
+        .args(["--report", tmp.path().to_str().unwrap(), "-q", fixture()])
         .output()
         .unwrap();
     assert_eq!(
@@ -684,7 +732,7 @@ fn a_fatal_utf8_error_removes_the_report_and_says_the_input_was_incomplete() {
     std::fs::write(&bad, b"fine line one\nfine line two\n\xff\xfe not utf8\n").unwrap();
     let run = bin()
         .args([
-            "--report-dir",
+            "--report",
             tmp.path().to_str().unwrap(),
             bad.to_str().unwrap(),
         ])
@@ -711,12 +759,7 @@ fn a_damaged_report_leaves_the_file_in_place_and_says_the_overview_is_unavailabl
     let tmp = disk_backed_tmpdir();
     let run = bin()
         .env("LESSENCE_TEST_TRUNCATE_REPORT", "200")
-        .args([
-            "--report-dir",
-            tmp.path().to_str().unwrap(),
-            "-q",
-            fixture(),
-        ])
+        .args(["--report", tmp.path().to_str().unwrap(), "-q", fixture()])
         .output()
         .unwrap();
     assert_eq!(run.status.code(), Some(1));
@@ -852,7 +895,7 @@ fn the_report_matches_format_json_under_the_transforming_options_too() {
 // Rust ignores SIGPIPE, so a closed reader surfaces as EPIPE on write.
 fn with_closed_reader(dir: &Path, env: &[(&str, &str)], args: &[&str]) -> Option<i32> {
     let mut cmd = bin();
-    cmd.args(["--report-dir", dir.to_str().unwrap()]).args(args);
+    cmd.args(["--report", dir.to_str().unwrap()]).args(args);
     for (k, v) in env {
         cmd.env(k, v);
     }
@@ -911,9 +954,9 @@ fn a_closed_reader_never_turns_a_determined_failure_into_a_success() {
 #[test]
 fn diff_and_the_other_early_modes_reject_a_report_flag_instead_of_ignoring_it() {
     for args in [
-        vec!["--diff", "/bin/true", "--report-dir", "/tmp/x", fixture()],
+        vec!["--diff", "/bin/true", "--report", "/tmp/x", fixture()],
         vec!["--diff", "/bin/true", "--overview", "5", fixture()],
-        vec!["--skill", "--report-dir", "/tmp/x"],
+        vec!["--skill", "--report", "/tmp/x"],
         vec!["--help-human", "--overview-bytes", "100"],
         vec!["--completions", "bash", "--report-max-bytes", "1M"],
     ] {
@@ -975,6 +1018,7 @@ fn overview_all_streams_two_hundred_thousand_groups_without_collecting_them() {
 
     let locator = lessence::overview::Locator {
         path: &path,
+        saved: true,
         file: lessence::report::Finished::Durable,
         input: lessence::overview::InputState::Complete,
         run_id: "run-test",

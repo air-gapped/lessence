@@ -45,8 +45,9 @@ cargo test 2>&1 | lessence             # stderr too
 ```
 
 stdout: the briefing, a `map:` line with the event total, every event on
-one line (errors, then warnings, then the rest, rarest first), jq recipes.
-The complete folded JSON is saved to the `report.jsonl` the `report:` line names.
+one line (errors, then warnings, then the rest, rarest first). No file is
+saved; `--report DIR` also keeps the complete folded JSON in a `report.jsonl`
+under DIR, names it on the `report:` line and adds jq recipes.
 
 ```
 [1x] id=93 error L263 E0909 20:00:10.852784 → E0909 20:00:10.852784  <TIMESTAMP>    <PID> controller.go:195] "Failed to update lease" err="Put \"<PATH>\": unexpected EOF"  variation: not recorded (not computed for this group, or none)
@@ -72,7 +73,13 @@ A big count over the whole span is usually routine. Judge by span, not count.
 sed -n '263p' app.log                    # the event's first line (L263)
 sed -n '255,270p' app.log                # what happened around it
 grep -nF 'Failed to update lease' app.log   # its lines, and look-alikes: the template's literal words
-jq 'select(.type=="group" and .id==93)' -- '<report path>'   # its values: pods, IPs, users
+```
+
+With a report (`lessence --report DIR app.log`, the path is on the `report:`
+line), jq gives one event's values: pods, IPs, users.
+
+```bash
+jq 'select(.type=="group" and .id==93)' -- '<report path>'
 ```
 
 `grep -F` takes literal words between the placeholders (`<PATH>`, `<PID>`);
@@ -122,18 +129,18 @@ many hosts is one event; the hosts are in its `HOST` values.
 - **Counts on the `variation:` line**: `ip=9` is exact, `ip>=64` a lower
   bound. `report-sampled` means the report itself holds only a sample.
 - **Nothing is dropped.** The `report:` line says `groups: N total, N
-  printed, 0 omitted` and whether input and file are complete. When it says
-  otherwise, the report still has every group.
+  printed, 0 omitted` and whether the input was complete. When it says
+  otherwise, `--report DIR` keeps every group in a file.
 
 Field by field, the `--no-report` text form, and jq recipes:
 `references/reading.md`.
 
 ## When the run fails
 
-- Exit 1, empty stdout, `report: not written (…)` on stderr: the report
-  dir is on tmpfs or the report passed `--report-max-bytes`. Rerun with
-  `--report-dir DIR` on disk, or `--no-report`.
-- The report directory is never pruned; delete old `run-*` directories.
+- Exit 1, empty stdout, `report: not written (…)` on stderr: the
+  `--report` dir is on tmpfs or the report passed `--report-max-bytes`.
+  Rerun with `--report DIR` on disk, or without `--report`.
+- A `--report` directory is never pruned; delete old `run-*` directories.
 
 ## This skill and the binary
 

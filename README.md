@@ -7,7 +7,7 @@ Your pod is crash-looping. `kubectl logs` dumps 70,000 lines. What's actually br
 $ lessence kubelet.log
 
 --- lessence briefing: kubelet_2k.log (2,000 lines)
-map: 64 events below, every one on its own line (errors and warnings first); if you cut this output with head, the rest is missing — read it all, or read the raw log at the L<n> line numbers; report: ~/.local/state/lessence/reports/run-<date>-<id>/report.jsonl
+map: 64 events below, every one on its own line (errors and warnings first); if you cut this output with head, the rest is missing — read it all, or read the raw log at the L<n> line numbers; report: no report saved; --report DIR keeps one
 span:    E0909 13:07:09.181236 → E0909 13:21:46.847407  (14m 37s, 2.281 lines/s)
 shape:   █▇▇▆▆▆▆▅▇▆█▅▇▅▇▆▆▇▅▇▆▇▅▅  busiest 09-09 13:07 +37s holds 70 (5.8%)
 format:  plain 2,000 (100%)
@@ -17,14 +17,11 @@ top templates (10 of 64, 67.2% of all lines):
    13.1%  261                	rpc error: code = Unknown desc = failed to setup network for sandbox "<HASH>": plugin type=<QUOTED_…
     8.7%  174                 > pod="<NAMESPACE>/<POD_NAME>"
 ...
-report: ~/.local/state/lessence/reports/run-<date>-<id>/report.jsonl  file: complete  input: complete  run: run-<date>-<id>  size: <n> bytes  groups: 64 total, 64 selected, 64 printed, 0 omitted
+report: no report saved; --report DIR keeps one  input: complete  groups: 64 total, 64 selected, 64 printed, 0 omitted
 [1x] id=47 error L401 E0909 13:09:50.908718 → E0909 13:09:50.908718  <TIMESTAMP>    <PID> event.go:307] "Unable to write event (retry limit exceeded!)" event=<  variation: not recorded (not computed for this group, or none)
 [1x] id=56 error L837 E0909 13:13:19.169101 → E0909 13:13:19.169101  <TIMESTAMP>    <PID> event.go:307] "Unable to write event (retry limit exceeded!)" event="<EVENT_OBJECT>,InvolvedObject:ObjectReference{Kind:Pod,Namespace:<NAMESPACE>,Name:<POD_NAME>,UID:<UUID>,APIVersion:v1,ResourceVersion:<NUMBER>,FieldPath:spec.initContainers{config},},Reason:BackOff,Message:Back-off restarting failed container config in pod cilium-kh8lj_kube-system(<UUID>),Source:EventSource{Component:kubelet,Host:epyc,},FirstTimestamp:<TIMESTAMP> UTC m=+<DECIMAL>,LastTimestamp:<TIMESTAMP> UTC m=+<DECIMAL>,Count:1,Type:Warning,EventTime:<TIMESTAMP> UTC,Series:nil,Action:,Related:nil,ReportingController:kubelet,ReportingInstance:epyc,}"  variation: not recorded (not computed for this group, or none)
 ...
-report: ~/.local/state/lessence/reports/run-<date>-<id>/report.jsonl  file: complete  input: complete  run: run-<date>-<id>  size: <n> bytes  groups: 64 total, 64 selected, 64 printed, 0 omitted
-recipes (the report is JSONL; none of these prints the whole file):
-  top 40 by count:   jq -r 'select(.type=="group")|"\(.count)\t\(.id)\t\(.normalized[0:120])"' -- '~/.local/state/lessence/reports/run-<date>-<id>/report.jsonl' | sort -rn | head -40
-  ...
+report: no report saved; --report DIR keeps one  input: complete  groups: 64 total, 64 selected, 64 printed, 0 omitted
 ```
 <!-- gen:example:end -->
 
@@ -33,33 +30,34 @@ every CI build so the example is always real output.
 
 ## What a run gives you
 
-`lessence app.log` does two things. It writes the **report**, the complete
-folded JSON of the run (one record per distinct event, with its count, its
-first and last raw lines and the values that varied), to
-`~/.local/state/lessence/reports/<run>/report.jsonl`. And it prints an
-**overview** on stdout, the complete map of the log: the **briefing** (the
-summary block at the top), the **locator** (the line naming the report file and
-counting its groups), every **group** (one distinct event) on one line, and
-four `jq` recipes that query the report by group id. Error and warn groups come
-first, then the rarest, then the rest. Each line carries the count, the level,
-the first source line (`L1234`, ready for `sed -n 1234p`), the time span, the
-whole template and the top values of each varying slot. Folding makes it
-short; nothing is left out.
+`lessence app.log` prints an **overview** on stdout, the complete map of the
+log: the **briefing** (the summary block at the top), the **locator** (the line
+counting the groups), and every **group** (one distinct event) on one line.
+Error and warn groups come first, then the rarest, then the rest. Each line
+carries the count, the level, the first source line (`L1234`, ready for
+`sed -n 1234p`), the time span, the whole template and the top values of each
+varying slot. Folding makes it short; nothing is left out. A default run saves
+no file.
+
+`--report DIR` also keeps the **report**, the complete folded JSON of the run
+(one record per distinct event, with its count, its first and last raw lines
+and the values that varied), at `DIR/<run>/report.jsonl`; the locator then
+names that file and the overview ends with four `jq` recipes that query it by
+group id. `--report-max-bytes` caps one run (default 1G). lessence never
+deletes a report; `rm -r DIR` when you want the space.
 
 `--overview N` prints a short view of N groups inside `--overview-bytes`
-(default 16 KiB), and the locator counts what it left out. `--report-dir` moves the
-reports, `--report-max-bytes` caps one run (default 1G). lessence never deletes
-a report; `rm -r ~/.local/state/lessence/reports` when you want the space.
+(default 16 KiB), and the locator counts what it left out.
 
-`lessence --no-report app.log` skips the file and streams the folded text
-instead. **Use `--no-report` for `tail -f` or any source that never ends**: the
-report is written at end of input. The other modes (`--format json`,
-`--summary`, `--top`, `--preflight`) save no report, so `--no-report` changes
-nothing there.
+`lessence --no-report app.log` streams the folded text instead of the
+overview. **Use `--no-report` for `tail -f` or any source that never ends**:
+the overview is printed at end of input. The other modes (`--format json`,
+`--summary`, `--top`, `--preflight`) stream already, so `--no-report`
+changes nothing there.
 
 ## For Coding Agents & LLMs
 
-70,000 log lines burn context and bury the signal. Pipe through lessence first: the agent sees each distinct event once, with its count, and can query the report for anything the overview left out.
+70,000 log lines burn context and bury the signal. Pipe through lessence first: the agent sees each distinct event once, with its count, and can keep a queryable report with `--report DIR`.
 
 ```bash
 kubectl logs pod/api | lessence | claude -p "what's wrong?"
@@ -68,7 +66,7 @@ kubectl logs pod/api | lessence --preflight | claude -p "analyze this log report
 
 Which output for which need:
 
-- the default run for orientation plus a queryable report file;
+- the default run for orientation, plus a queryable report file with `--report DIR`;
 - `--format json` for the whole fold as JSONL on stdout, nothing saved;
 - `--preflight` for a one-object health summary of the log;
 - `--explain` is a developer mode that says why lines folded or split.
@@ -197,9 +195,9 @@ the release check refuses a table generated on older folding code.
 --top <TOP>    Show only the N most frequent patterns, sorted by count (0 for all)
 --fit (alias: --human)    Quick human-readable overview that fits your screen — no scrolling [default: false]
 --preserve-color    Preserve ANSI color codes (stripped by default) [default: false]
---report-dir <DIR>    Where the default run saves its report (default: $LESSENCE_REPORT_DIR, else $XDG_STATE_HOME/lessence/reports, else ~/.local/state/lessence/reports). A fresh run-YYYYmmdd-HHMMSS-8hex directory per run; the directory grows until you delete it (default text run only)
+--report (alias: --report-dir) <DIR>    Save the complete folded JSON report under DIR, in a fresh run-YYYYmmdd-HHMMSS-8hex directory per run that stays until you delete it, and name its path in the map. Without it no report is saved (default text run only)
 --report-max-bytes <N>    Per-run cap on the report file (default 1G, supports K/M/G). Nothing bounds accumulated disk use across runs (default text run only)
---no-report    Do not save a report: stream today's folded text to stdout and the briefing to stderr. Use this for `tail -f` and any live source — a source that never reaches EOF never gets a report. Every other mode writes no report already; there it does nothing [default: false]
+--no-report    Stream the folded text to stdout and the briefing to stderr instead of the map. Use this for `tail -f` and any live source — the map needs EOF. No run saves a report without --report; every mode other than the default text run streams already, and there it does nothing [default: false]
 --overview <N|all>    Groups to show in the stdout overview: `all` (the default) prints every group, one line each, with no byte budget; N (max 10000) prints a short view of N groups inside --overview-bytes; 0 prints none (default text run only)
 --overview-bytes <B>    Byte budget for the short view of --overview N (default 16384); a usage error without --overview N (default text run only)
 --sanitize-pii    Enable PII sanitization (mask email addresses and sensitive data, default: disabled) [default: false]
