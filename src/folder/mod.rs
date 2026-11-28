@@ -2711,8 +2711,10 @@ fn joins_through_slots(
 }
 
 pub(super) fn plain_word_diffs(a: &str, b: &str) -> Option<usize> {
-    let differs =
-        |x: &str, y: &str| !(letters(x).eq(letters(y)) || (data_shaped(x) && data_shaped(y)));
+    let mark = |w: &str| !w.bytes().any(|b| b.is_ascii_alphanumeric());
+    let differs = |x: &str, y: &str| {
+        (mark(x) && mark(y)) || !(letters(x).eq(letters(y)) || (data_shaped(x) && data_shaped(y)))
+    };
     let lone = |x: &str| letters(x).next().is_some() && !data_shaped(x);
     let ua: Vec<&str> = word_unit_spans(a)
         .into_iter()

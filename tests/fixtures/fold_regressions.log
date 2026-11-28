@@ -5493,3 +5493,12 @@ ERROR replica quorum lost on shard
 ##FROM invented; k8s_tetragon and k8s_apiserver_audit events differ late in a wide line
 {"level":"warn","source":"agent","kind":"policy","verdict":"deny","alpha":"delta","bravo":"kilo","charlie":"romeo","delta":"yankee","echo":"foxtrot","foxtrot":"mike","golf":"tango","hotel":"alpha","india":"hotel","juliet":"oscar","kilo":"victor","lima":"charlie","mike":"juliet","november":"quebec","oscar":"xray","papa":"echo","quebec":"lima","romeo":"sierra","sierra":"zulu","tango":"golf","event":"socket_connect_blocked","outcome":"logged"}
 {"level":"warn","source":"agent","kind":"policy","verdict":"deny","alpha":"delta","bravo":"kilo","charlie":"romeo","delta":"yankee","echo":"foxtrot","foxtrot":"mike","golf":"tango","hotel":"alpha","india":"hotel","juliet":"oscar","kilo":"victor","lima":"charlie","mike":"juliet","november":"quebec","oscar":"xray","papa":"echo","quebec":"lima","romeo":"sierra","sierra":"zulu","tango":"golf","event":"file_open_blocked","outcome":"logged"}
+
+##CASE lessence-prbk groups=2
+##WHY a level mark and a signed event word that both differ make another event:
+##WHY two such lines must not fold into one line whose slots replaced both
+##FROM invented; k8s_redis_sentinel folded "# +sdown" lines with "* +reboot" lines
+[pod/quorum-keeper-node-0/watch] 1:X 12 Mar 2031 04:05:06.111 # +wane peer quorum-keeper-node-1.keeper-headless.orbit-lab.svc.cluster.local:7400 quorum-keeper-node-1.keeper-headless.orbit-lab.svc.cluster.local 7400 @ primary quorum-keeper-node-2.keeper-headless.orbit-lab.svc.cluster.local 7400
+[pod/quorum-keeper-node-1/watch] 1:X 12 Mar 2031 04:05:09.222 # +wane peer quorum-keeper-node-0.keeper-headless.orbit-lab.svc.cluster.local:7400 quorum-keeper-node-0.keeper-headless.orbit-lab.svc.cluster.local 7400 @ primary quorum-keeper-node-2.keeper-headless.orbit-lab.svc.cluster.local 7400
+[pod/quorum-keeper-node-0/watch] 1:X 12 Mar 2031 04:05:30.333 * +renew peer quorum-keeper-node-0.keeper-headless.orbit-lab.svc.cluster.local:7400 quorum-keeper-node-0.keeper-headless.orbit-lab.svc.cluster.local 7400 @ primary quorum-keeper-node-2.keeper-headless.orbit-lab.svc.cluster.local 7400
+[pod/quorum-keeper-node-1/watch] 1:X 12 Mar 2031 04:05:31.444 * +renew peer quorum-keeper-node-0.keeper-headless.orbit-lab.svc.cluster.local:7400 quorum-keeper-node-0.keeper-headless.orbit-lab.svc.cluster.local 7400 @ primary quorum-keeper-node-2.keeper-headless.orbit-lab.svc.cluster.local 7400

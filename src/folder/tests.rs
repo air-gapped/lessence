@@ -5223,6 +5223,27 @@ fn two_sentence_words_apart_is_another_event() {
         Some(0)
     );
     assert_eq!(
+        plain_word_diffs(
+            "<TIMESTAMP> # +wane peer <FQDN>",
+            "<TIMESTAMP> * +renew peer <FQDN>"
+        ),
+        Some(2),
+        "two different marks are two words apart, like two different words"
+    );
+    assert_eq!(
+        plain_word_diffs(
+            "<TIMESTAMP> # +wane peer <FQDN>",
+            "<TIMESTAMP> # +renew peer <FQDN>"
+        ),
+        Some(1),
+        "the same mark on both sides is no difference"
+    );
+    assert_eq!(
+        plain_word_diffs("slot * held by <NUMBER>", "slot <NUMBER> held by <NUMBER>"),
+        Some(0),
+        "a mark against a value is a value, not a second mark"
+    );
+    assert_eq!(
         plain_word_diffs("x k8s:app=virt-handler y", "x k8s:app=traefik y"),
         Some(0)
     );
