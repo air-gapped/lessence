@@ -166,28 +166,11 @@ case "${1:-}" in
         ;;
     --outgoing)
         # stdin: the lines git gives a pre-push hook; $2: the destination
-        # remote's name. A new ref is read back to what that remote's
-        # tracking refs already hold when the remote fetches from where it
-        # pushes; otherwise, or with no named remote, all of it.
-        remote="${2:-}"
-        zero=0000000000000000000000000000000000000000
-        while read -r _ local_sha _ remote_sha; do
-            [ "$local_sha" = "$zero" ] && continue
-            if [ "$remote_sha" = "$zero" ]; then
-                if [ -n "$remote" ] && git remote | grep -xF -- "$remote" >/dev/null &&
-                    [ "$(git remote get-url -- "$remote")" = "$(git remote get-url --push -- "$remote")" ]; then
-                    revs=$(git rev-list "$local_sha" --not --remotes="$remote/*")
-                else
-                    revs=$(git rev-list "$local_sha")
-                fi
-            else
-                revs=$(git rev-list "$remote_sha..$local_sha")
+        # remote's name.
+        for rev in $("$ROOT/scripts/outgoing-commits.sh" "${2:-}"); do
+            if ! "$0" --commit "$rev"; then
+                complain "commit $(git log -1 --format='%h %s' "$rev" | cut -c1-70) must not be pushed"
             fi
-            for rev in $revs; do
-                if ! "$0" --commit "$rev"; then
-                    complain "commit $(git log -1 --format='%h %s' "$rev" | cut -c1-70) must not be pushed"
-                fi
-            done
         done
         ;;
     --commit)

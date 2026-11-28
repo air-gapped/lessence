@@ -156,6 +156,7 @@ pt_git() { git -C "$pt_dir" -c core.hooksPath=/dev/null -c commit.gpgsign=false 
 pt_git init -q -b main
 mkdir -p "$pt_dir/scripts"
 cp "$public_text_script" "$pt_dir/scripts/check-public-text.sh"
+cp "$ROOT/scripts/outgoing-commits.sh" "$pt_dir/scripts/outgoing-commits.sh"
 printf 'placeholder-name-q7\n' > "$pt_dir/.private-names"
 printf 'listed-host-q7\n' > "$pt_dir/.blocklist"
 printf '/.private-names\n/.blocklist\n/scripts/\n' > "$pt_dir/.git/info/exclude"
@@ -222,6 +223,24 @@ pt_stdin="$pt_dir/push" public_text_case "history the destination already holds 
 pt_git remote set-url --push public /nonexistent-push-target
 pt_stdin="$pt_dir/push" public_text_case "a remote that pushes elsewhere than it fetches is read whole" fail --outgoing public
 pt_git remote set-url --push --delete public /nonexistent-push-target
+
+ci_case() { # path expect(run|skip)
+    mkdir -p "$pt_dir/$(dirname "$1")"; echo x >> "$pt_dir/$1"
+    pt_git add -f -- "$1"; OWNER_APPROVED_PUBLIC_SECURITY_TEXT=1 pt_git commit -qm "touch $1"
+    cases=$((cases + 1))
+    local got=skip
+    if pt_git rev-parse HEAD | (cd "$pt_dir" && "$ROOT/scripts/push-needs-ci.sh"); then got=run; fi
+    if [ "$got" != "$2" ]; then
+        echo "hooks selftest: FAIL pre-push should $2 make ci for a push touching $1" >&2; exit 1
+    fi
+}
+for p in src/a.rs tests/b.rs Cargo.toml Cargo.lock build.rs scripts/c.sh .githooks/pre-push Makefile \
+    .claude/skills/lessence/SKILL.md .claude/skills/lessence/references/flags.md; do
+    ci_case "$p" run
+done
+for p in docs/ROADMAP.md README.md .claude/settings.json .beads/issues.jsonl .claude/skills/lessence/references/reading.md; do
+    ci_case "$p" skip
+done
 rm -rf "$pt_dir"
 
 if command -v gitleaks >/dev/null 2>&1; then

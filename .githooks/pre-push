@@ -19,7 +19,13 @@ fi
 
 # Commits made in a linked worktree and merged by fast-forward never met
 # the commit hooks of this checkout, so every outgoing commit is read here.
-scripts/check-public-text.sh --outgoing "$1"
+refs=$(cat)
+printf '%s\n' "$refs" | scripts/check-public-text.sh --outgoing "$1"
 
-printf "%spre-push:%s running make ci...\n" "$BLUE" "$NC"
-make ci
+# A push of docs, settings or beads alone has nothing for make ci to check.
+if printf '%s\n' "$refs" | scripts/outgoing-commits.sh "$1" | scripts/push-needs-ci.sh; then
+    printf "%spre-push:%s running make ci...\n" "$BLUE" "$NC"
+    make ci
+else
+    printf "%spre-push:%s no outgoing commit touches what make ci checks; skipped\n" "$BLUE" "$NC"
+fi
