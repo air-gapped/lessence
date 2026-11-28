@@ -8,19 +8,24 @@ agent knows what is in a log before it searches it. It is the start of an
 investigation, never the end. Folding makes the map short; omission never
 does.
 
-## Stage 1 (current): the map is complete and true
+## Stage 1 (current): the map tells the truth
 
-An agent running lessence first and then searching the raw log learns more
-than an agent that only searches. Check: make value-eval, group S (lessence
-plus skill plus grep) beats group R (grep alone) on score and has no more
-false claims (2026-11-28, 65e8664: S 20.34 of 24 to R's 19.34, false claims
-per run S 1.58 to R's 1.83).
+Every line of the map is one event, every word of it holds for every
+member, and its count is that event's count. A map that lies is worth less
+than no map, so this comes before speed and before usefulness. Check: an
+over-fold hunt on examples/originals, with ground truth by shell, finds no
+line that holds two events; value-eval false counts that equal one group's
+count are 0. (2026-11-28: one over-fold found by the eval and fixed in
+b26ddbd, also present in v0.9.0; the hunt has not run yet.)
 
-## Stage 2: templates are claims
+## Stage 2: the map helps
 
-Every word of every shown line holds for every member. Check:
-assert_claim_holds on all corpora, and value-eval false claims from a
-misread template are 0.
+An agent that runs lessence first and then searches the raw log answers
+better than one that only searches, or as well at clearly lower cost.
+Check: make value-eval on the ten-log bank, S beats R and C on score with no
+more false claims (2026-11-28, 65e8664: a tie inside the noise, S 5.25 to
+R 5.42 of 6, with about 40% fewer tool calls; R already scores full marks on
+86% of the questions, so the bank needs harder questions).
 
 ## Stage 3: right by default
 
