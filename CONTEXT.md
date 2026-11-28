@@ -11,6 +11,8 @@ with a shelf life — re-measure rather than cite.
 
 ## Vocabulary
 
+**Event**: one kind of thing that happened, usually every line one log statement writes, where only the values differ (user names, IPs, times). The map shows one line per event, with the event's real count. Two lines that look alike but report different happenings ("+sdown" and "+reboot") are two events. An over-fold shows two events as one line. An under-fold splits one event over several lines, so each line's count is smaller than the event's.
+
 Three words that are easy to blur, and are not the same property:
 
 **Distilled** — a *coverage* property, and what `--distill` produces. The
