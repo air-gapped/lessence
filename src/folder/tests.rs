@@ -9078,3 +9078,148 @@ fn the_overview_count_set_before_the_summary_is_the_one_the_summary_states() {
         "{v}"
     );
 }
+
+#[test]
+fn differs_only_in_numbers_reads_bare_numbers_and_nothing_else() {
+    use super::differs_only_in_numbers as d;
+    assert!(d(r#"{"size":89,"n":0}"#, r#"{"size":95,"n":0}"#));
+    assert!(d(r#"{"size":<NUMBER>,"n":0}"#, r#"{"size":41,"n":7}"#));
+    assert!(d("took 5 ms", "took 12 ms"));
+    assert!(!d("took 5 ms", "took 5 sec"), "a word differs");
+    assert!(!d("worker onStartup 1", "worker onShutdown 1"));
+    assert!(
+        !d("disk sda1 full", "disk sda2 full"),
+        "a digit glued to a letter is a word"
+    );
+    assert!(
+        !d("version 1.2 up", "version 1.3 up"),
+        "a dotted run is not a bare number"
+    );
+    assert!(!d("id x_1 up", "id x_2 up"));
+    assert!(
+        !d("id 1-a up", "id 2-a up"),
+        "a dash glued after is not bare"
+    );
+    assert!(!d("size -1 n", "size 41 n"), "a sign is a word difference");
+    assert!(
+        !d("took 5 ms", "took 5 ms extra"),
+        "both lines must end together"
+    );
+    assert!(!d("took 5 ms extra", "took 5 ms"));
+    assert!(!d("<NUMBER>x", "5x"), "a glued placeholder is not a number");
+    assert!(d("5", "<NUMBER>"), "a number at either end of the line");
+    assert!(!d("x < y", "x 5 y"), "a lone < is text, not a number");
+}
+
+#[test]
+fn a_refused_line_joins_a_refugee_that_differs_from_it_only_in_a_number() {
+    let mut f = make_folder();
+    for l in [
+        "job alpha finished in zone east size 41",
+        "job alpha finished in zone east, west size 89",
+        "job alpha finished in zone east, west size 95",
+    ] {
+        f.process_line(l).unwrap();
+    }
+    assert_eq!(f.buffer.len(), 2, "the second refused line joins the first");
+    assert!(f.buffer[1].refugee, "the twin group stays a refugee");
+    assert_eq!(f.buffer[1].count(), 2);
+    assert!(
+        f.buffer[1].template().contains(VARIES_MARK),
+        "{}",
+        f.buffer[1].template()
+    );
+    f.process_line("job alpha finished in zone east, south size 95")
+        .unwrap();
+    assert_eq!(f.buffer.len(), 3, "a word difference never joins a refugee");
+    f.process_line("job alpha finished in zone east, west size 7")
+        .unwrap();
+    assert_eq!(f.buffer[1].count(), 3);
+}
+
+#[test]
+fn a_line_no_group_refused_never_joins_a_numeric_twin_refugee() {
+    let mut f = make_folder();
+    f.process_line("zebra herd 41 crossed the quokka ford")
+        .unwrap();
+    f.buffer[0].refugee = true;
+    let founder = f.buffer[0].first();
+    let (skeleton, hash) = (number_skeleton(founder.normalized()), founder.hash);
+    f.refugee_twins.entry(skeleton).or_default().push(hash);
+    f.process_line("zebra herd 95 crossed the quokka ford")
+        .unwrap();
+    assert_eq!(
+        f.buffer.len(),
+        2,
+        "only a line a group refused as a false claim looks for a twin refugee"
+    );
+}
+
+#[test]
+fn number_skeleton_is_shared_by_lines_that_differ_only_in_numbers() {
+    assert_eq!(number_skeleton("size 89 ok"), number_skeleton("size 5 ok"));
+    assert_eq!(
+        number_skeleton("size 89 ok"),
+        number_skeleton("size <NUMBER> ok")
+    );
+    assert_ne!(number_skeleton("size 89 ok"), number_skeleton("size 89 no"));
+    assert_ne!(number_skeleton("disk sda1"), number_skeleton("disk sda2"));
+    assert_eq!(number_skeleton("a <b> 5 c"), number_skeleton("a <b> 61 c"));
+    assert_ne!(
+        number_skeleton("x < y"),
+        number_skeleton("x 5 y"),
+        "a lone < is text, not a number"
+    );
+    assert_eq!(
+        number_skeleton("t 12,34 u"),
+        number_skeleton("t 7,8 u"),
+        "two numbers in a row"
+    );
+    assert_ne!(number_skeleton("t 12,34 u"), number_skeleton("t 7,8x u"));
+    assert_ne!(
+        number_skeleton("t 5x u"),
+        number_skeleton("t 6x u"),
+        "a glued number is a word"
+    );
+    assert_ne!(number_skeleton("a <b> 5 c"), number_skeleton("a <d> 5 c"));
+    assert_eq!(
+        number_skeleton("size 89 ok"),
+        number_skeleton("size \u{0} ok"),
+        "a number reads as one mark, the same byte whatever its digits"
+    );
+}
+
+#[test]
+fn a_twin_edit_covers_the_number_and_nothing_glued_after_it() {
+    let template = r"in <PATH>:36\nStack trace";
+    let at = template.find("36").unwrap();
+    let number = [Edit::Vary { at, len: 2 }];
+    assert!(edits_vary_only_numbers(template, &number));
+    let word = [Edit::Vary {
+        at,
+        len: r"36\nStack".len(),
+    }];
+    assert!(
+        !edits_vary_only_numbers(template, &word),
+        "a slot over the number and the word after it is refused"
+    );
+    let short = [Edit::Vary { at: at + 1, len: 1 }];
+    assert!(
+        !edits_vary_only_numbers(template, &short),
+        "half a number is not a number"
+    );
+    let marked = "size <VARIES> ok";
+    let slot = [Edit::Vary {
+        at: 5,
+        len: VARIES_MARK.len(),
+    }];
+    assert!(
+        edits_vary_only_numbers(marked, &slot),
+        "a slot already there stays"
+    );
+    let open = [Edit::Open {
+        at: 0,
+        unit_with_separator: "x ".into(),
+    }];
+    assert!(!edits_vary_only_numbers(marked, &open));
+}

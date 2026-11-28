@@ -70,8 +70,9 @@ struct PatternGroup {
     slot_units: Option<Vec<(usize, usize)>>,
     timeline: timeline::Timeline,
     /// Founded by a line an earlier group fit but could not show truly.
-    /// Such a group takes only exact copies of its founder: any other line
-    /// it took would be a join the line's first fitting group never made.
+    /// Such a group takes exact copies of its founder and lines that differ
+    /// from it only in bare numbers (`differs_only_in_numbers`): any other
+    /// line it took would be a join the line's first fitting group never made.
     refugee: bool,
     level: Option<crate::briefing::Level>,
 }
@@ -393,6 +394,10 @@ pub struct PatternFolder {
     detection: LineDetection,
     buffer: Vec<PatternGroup>,
     group_index: ahash::AHashMap<u64, usize>,
+    /// Refugee groups by `number_skeleton` of their founder, as founder
+    /// hashes resolved through `group_index`, which stays in step with the
+    /// buffer.
+    refugee_twins: ahash::AHashMap<u64, Vec<u64>>,
     stats: FoldingStats,
     position_counter: usize,
     batch_buffer: Vec<(String, Option<LineLocation>)>,
@@ -2800,6 +2805,84 @@ fn component_names_differ(a: &str, b: &str) -> bool {
     }
 }
 
+/// Whether two lines read the same but for number-shaped tokens: a run of
+/// ASCII digits, or `<NUMBER>`, with no letter, digit, `.`, `_` or `-`
+/// glued to either side (`v1`, `1.2`, `sda1` are words, not numbers). A
+/// word that differs, however short, makes them differ.
+fn differs_only_in_numbers(ours: &str, theirs: &str) -> bool {
+    let (mut ours, mut theirs) = (ours.as_bytes(), theirs.as_bytes());
+    let (mut before_ours, mut before_theirs) = (None, None);
+    loop {
+        let (Some(&our_byte), Some(&their_byte)) = (ours.first(), theirs.first()) else {
+            return ours.is_empty() && theirs.is_empty();
+        };
+        let (our_len, their_len) = match (
+            number_len(before_ours, ours),
+            number_len(before_theirs, theirs),
+        ) {
+            (Some(our_len), Some(their_len)) => (our_len.max(1), their_len.max(1)),
+            _ if our_byte == their_byte => (1, 1),
+            _ => return false,
+        };
+        let (our_taken, our_rest) = ours.split_at(our_len);
+        let (their_taken, their_rest) = theirs.split_at(their_len);
+        (before_ours, before_theirs) = (our_taken.last().copied(), their_taken.last().copied());
+        (ours, theirs) = (our_rest, their_rest);
+    }
+}
+
+/// The length of the number-shaped token that `rest` opens with, if it
+/// opens with one, `before` being the byte ahead of it
+/// (`differs_only_in_numbers`).
+fn number_len(before: Option<u8>, rest: &[u8]) -> Option<usize> {
+    const MARK: &[u8] = b"<NUMBER>";
+    fn glued(c: u8) -> bool {
+        c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-')
+    }
+    if before.is_some_and(glued) {
+        return None;
+    }
+    let len = if rest.starts_with(MARK) {
+        MARK.len()
+    } else {
+        rest.iter().take_while(|c| c.is_ascii_digit()).count()
+    };
+    (len > 0 && rest.get(len).is_none_or(|&c| !glued(c))).then_some(len)
+}
+
+/// A hash of the line with every number-shaped token read as one mark:
+/// lines that `differs_only_in_numbers` reads as twins share it.
+fn number_skeleton(line: &str) -> u64 {
+    let mut rest = line.as_bytes();
+    let mut before = None;
+    let mut hash = FNV_OFFSET;
+    while let Some(plain_len) = rest.iter().position(|&c| c.is_ascii_digit() || c == b'<') {
+        let (plain, from) = rest.split_at(plain_len);
+        let number = number_len(plain.last().copied().or(before), from);
+        let (taken, after) = from.split_at(number.unwrap_or(1).max(1));
+        fnv1a_fold(&mut hash, plain);
+        fnv1a_fold(&mut hash, if number.is_some() { &[0] } else { taken });
+        before = taken.last().copied();
+        rest = after;
+    }
+    fnv1a_fold(&mut hash, rest);
+    hash
+}
+
+/// Whether every edit opens a slot over exactly one number-shaped token of
+/// the template (or keeps a slot already there): a twin join may never
+/// widen a slot over the text beside the number.
+fn edits_vary_only_numbers(template: &str, edits: &[Edit]) -> bool {
+    let bytes = template.as_bytes();
+    edits.iter().all(|edit| match *edit {
+        Edit::Vary { at, len } => {
+            template.get(at..at + len) == Some(VARIES_MARK)
+                || number_len(bytes[..at].last().copied(), &bytes[at..]) == Some(len)
+        }
+        _ => false,
+    })
+}
+
 fn within_plain_word_allowance(a: &str, b: &str) -> bool {
     plain_word_diffs(a, b).is_some_and(|diffs| diffs <= MAX_PLAIN_WORD_DIFFS)
 }
@@ -3276,6 +3359,7 @@ impl PatternFolder {
             detection,
             buffer: Vec::new(),
             group_index: ahash::AHashMap::new(),
+            refugee_twins: ahash::AHashMap::new(),
             stats: FoldingStats::default(),
             position_counter: 0,
             batch_buffer: Vec::new(),
@@ -3399,6 +3483,27 @@ impl PatternFolder {
         })
     }
 
+    /// The refugee group whose founder differs from `line` only in bare
+    /// numbers, with the edits that let the line join it. Asked only for a
+    /// line a group refused, so it costs nothing on the common path.
+    fn numeric_twin_refugee(&self, line: &LogLine) -> Option<(usize, Vec<Edit>)> {
+        if self.refugee_twins.is_empty() {
+            return None;
+        }
+        let founders = self
+            .refugee_twins
+            .get(&number_skeleton(line.normalized()))?;
+        founders.iter().find_map(|hash| {
+            let at = *self.group_index.get(hash)?;
+            let group = &self.buffer[at];
+            differs_only_in_numbers(line.normalized(), group.first().normalized())
+                .then(|| group.edits_for(line, &mut None, &mut None).ok())
+                .flatten()
+                .filter(|edits| edits_vary_only_numbers(group.template(), edits))
+                .map(|edits| (at, edits))
+        })
+    }
+
     fn cluster_line_timed(
         &mut self,
         normalized_line: LogLine,
@@ -3437,7 +3542,16 @@ impl PatternFolder {
                     }
             });
             refused_by = found.filter(|_| false_claim);
-            found.filter(|_| !false_claim)
+            match found.filter(|_| !false_claim) {
+                None if false_claim => {
+                    self.numeric_twin_refugee(&normalized_line).map(|(at, e)| {
+                        edits = e;
+                        false_claim = false;
+                        at
+                    })
+                }
+                host => host,
+            }
         };
 
         let distill_line_no = self
@@ -3472,6 +3586,12 @@ impl PatternFolder {
                 .flatten();
 
             let rep_hash = normalized_line.hash;
+            if false_claim {
+                self.refugee_twins
+                    .entry(number_skeleton(normalized_line.normalized()))
+                    .or_default()
+                    .push(rep_hash);
+            }
             let mut group = if let Some(location) = location {
                 PatternGroup::new_at(normalized_line, self.position_counter, location)
             } else {
@@ -3698,6 +3818,7 @@ impl PatternFolder {
         self.fix_timeline_grid();
 
         self.group_index.clear();
+        self.refugee_twins.clear();
         let mut groups: Vec<PatternGroup> = std::mem::take(&mut self.buffer);
         groups.sort_by_key(|group| group.position);
         let groups = self.merge_converged(groups);
@@ -3749,6 +3870,7 @@ impl PatternFolder {
         let previously_formatted = self.next_json_id;
 
         self.group_index.clear();
+        self.refugee_twins.clear();
         let mut all_groups: Vec<PatternGroup> = std::mem::take(&mut self.buffer);
         all_groups.sort_by_key(|group| group.position);
         let all_groups = self.merge_converged(all_groups);

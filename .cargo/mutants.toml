@@ -66,10 +66,10 @@ exclude_re = [
 
     # lessence-e8v: at a mismatch the current LCS cell is max(down, right).
     # down >= max(down, right) and down >= right choose the same branch.
-    '^src/folder/mod\.rs:1110:54: replace \+ with \* in align_exact$',
+    '^src/folder/mod\.rs:1115:54: replace \+ with \* in align_exact$',
     # An opening quote and an option's leading dash cannot occupy the same
     # byte, so option.start() == opening_quote is impossible.
-    '^src/folder/mod\.rs:2514:85: replace < with <= in cli_option_units$',
+    '^src/folder/mod\.rs:2519:85: replace < with <= in cli_option_units$',
 
     # --- lessence-e8v: non-folder equivalents, measured MISSED on 4029625
     # (evidence: /var/tmp/lessence-claude-nonfolder/mutants.out) and excluded
@@ -136,5 +136,5 @@ exclude_re = [
     # group's newest member; every placed line takes the next position and
     # joins one group only, so two groups never hold the same last_position
     # and `>` and `>=` decide alike.
-    '^src/folder/mod\.rs:288:50: replace > with >= in PatternGroup::absorb$',
+    '^src/folder/mod\.rs:289:50: replace > with >= in PatternGroup::absorb$',
 ]
