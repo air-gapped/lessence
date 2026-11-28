@@ -37,17 +37,6 @@
           }
         ]
       }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$(git rev-parse --show-toplevel)/.claude/hooks/stop-guard.sh\"",
-            "timeout": 10
-          }
-        ]
-      }
     ]
   }
 }
