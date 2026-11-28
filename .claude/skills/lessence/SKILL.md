@@ -88,6 +88,12 @@ those words (here, the same call with a different `err=`): add a second
 `grep -F` on more literal words to keep only this event. The report record holds `first.line_no`,
 `last.line_no`, `time_range` and `variation` with sample values.
 
+**Confirm every count and every absence in the raw log before you state
+it.** One event can sit in several map lines (a variant, a different
+field), so a count read off one line can be too low. `grep -c` (or
+`grep -cF` on the literal words) gives the number you report; "never",
+"none" and "no X" are stated only after a `grep -F` for X finds nothing.
+
 Then go back to the map for the next event, or grep the raw log for an id,
 pod or IP you found. Search the log, not lessence's output: the output has
 placeholders where the values were.

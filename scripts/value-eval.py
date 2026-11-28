@@ -53,7 +53,8 @@ ARMS = {
     "D": {"lessence": True, "forced": "The command `lessence` is installed on PATH."},
     "S-json": {"lessence": True, "skill": True,
                "forced": "For your first look at the log run `lessence --format json ./{log}.log`, "
-                         "not the default text map."},
+                         "not the default text map. Read its stdout directly: no redirect to a file and no "
+                         "pipe (the sandbox refuses them)."},
     "S-page": {"lessence": True, "skill": True, "wrapper": "lessence-page",
                "forced": "For your first look at the log run `lessence-page ./{log}.log` (a bounded "
                          "page of new, stopped, steady and rare events, built from lessence's JSON), "
