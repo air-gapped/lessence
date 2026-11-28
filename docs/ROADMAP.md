@@ -3,10 +3,10 @@
 Each stage ends on what an agent can do, with the check that decides it.
 The product-manager skill keeps this file true.
 
-lessence is the map of a log: every distinct event with its count, so an
-agent knows what is in a log before it searches it. It is the start of an
-investigation, never the end. Folding makes the map short; omission never
-does.
+lessence filters a log down to its distinct messages, so an agent knows
+what to search for. Every feature is judged by one test: does it help the
+agent choose its next search? A line never hides a second kind of message,
+and lessence never interprets.
 
 ## Stage 1 (current): the map tells the truth
 
