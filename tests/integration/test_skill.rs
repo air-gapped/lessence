@@ -34,7 +34,7 @@ fn skill_prints_the_frontmatter_first_and_the_provenance_after_it() {
         "{}",
         &note[..120]
     );
-    assert!(out.contains("## Core Commands"));
+    assert!(out.contains("## The workflow"));
     assert!(
         out.contains("lessence --skill"),
         "the skill tells the agent how to reinstall itself"
