@@ -6,12 +6,12 @@ use std::path::Path;
 
 pub const RECORD_GUARD: usize = 16 * 1024 * 1024;
 pub const DEFAULT_BYTES: usize = 16384;
-pub const DEFAULT_ENTRIES: usize = 40;
 pub const MAX_ENTRIES: usize = 10_000;
 const TEMPLATE_PREVIEW: usize = 1024;
 const SAMPLE_PREVIEW: usize = 80;
 const SAMPLES_SHOWN: usize = 3;
 const RECIPE_ROWS: usize = 40;
+const COMPACT_TEMPLATE: usize = 64;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Entries {
@@ -31,6 +31,7 @@ struct Counts {
     selected: usize,
     printed: usize,
     omitted: usize,
+    omitted_error_warn: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,6 +70,10 @@ pub struct Locator<'a> {
 impl Locator<'_> {
     fn line(&self, counts: GroupCounts) -> String {
         let groups = match counts {
+            GroupCounts::Known(c) if c.omitted_error_warn > 0 => format!(
+                "{} total, {} selected, {} printed, {} omitted ({} of them error/warn; --overview all prints every group)",
+                c.total, c.selected, c.printed, c.omitted, c.omitted_error_warn
+            ),
             GroupCounts::Known(c) => format!(
                 "{} total, {} selected, {} printed, {} omitted",
                 c.total, c.selected, c.printed, c.omitted
@@ -87,12 +92,19 @@ impl Locator<'_> {
         )
     }
 
-    fn render(&self, total: usize, selected: usize, printed: usize) -> String {
+    fn render(
+        &self,
+        total: usize,
+        selected: usize,
+        printed: usize,
+        omitted_error_warn: usize,
+    ) -> String {
         self.line(GroupCounts::Known(Counts {
             total,
             selected,
             printed,
             omitted: total - printed,
+            omitted_error_warn,
         }))
     }
 
@@ -102,8 +114,13 @@ impl Locator<'_> {
             selected: total,
             printed: total,
             omitted: total,
+            omitted_error_warn: total,
         }))
         .len()
+            + u64::MAX
+                .to_string()
+                .len()
+                .saturating_sub(self.size_bytes.to_string().len())
     }
 }
 
@@ -115,6 +132,8 @@ struct ValidatedRecordHead {
     id: usize,
     #[serde(default)]
     count: usize,
+    #[serde(default)]
+    level: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -133,9 +152,18 @@ struct Bunched {
 }
 
 #[derive(Deserialize)]
+struct FirstLine {
+    line_no: usize,
+}
+
+#[derive(Deserialize)]
 struct Record {
     id: usize,
     count: usize,
+    #[serde(default)]
+    level: Option<String>,
+    #[serde(default)]
+    first: Option<FirstLine>,
     normalized: String,
     #[serde(default)]
     time_range: TimeRange,
@@ -194,6 +222,37 @@ struct Entry {
     count: usize,
     id: usize,
     offset: u64,
+    tier: u8,
+}
+
+const ERROR_TIER: u8 = 0;
+const WARN_TIER: u8 = 1;
+const OTHER_TIER: u8 = 2;
+
+fn tier(level: Option<&str>) -> u8 {
+    match level {
+        Some("fatal" | "error") => ERROR_TIER,
+        Some("warn") => WARN_TIER,
+        _ => OTHER_TIER,
+    }
+}
+
+fn severe_first(a: &Entry, b: &Entry) -> std::cmp::Ordering {
+    a.tier.cmp(&b.tier).then(rarest_first(a, b))
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+struct SevereHeapWorstFirst(Entry);
+
+impl Ord for SevereHeapWorstFirst {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        severe_first(&self.0, &other.0)
+    }
+}
+impl PartialOrd for SevereHeapWorstFirst {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
 }
 
 fn rarest_first(a: &Entry, b: &Entry) -> std::cmp::Ordering {
@@ -270,13 +329,15 @@ fn open(path: &Path) -> Result<BufReader<std::fs::File>> {
 #[derive(Debug)]
 struct Pass1 {
     total: usize,
+    severe_total: usize,
+    severe: Vec<Entry>,
     rarest: Vec<Entry>,
     frequent: Vec<Entry>,
 }
 
 fn scan(
     path: &Path,
-    mut visit: impl FnMut(&[u8], usize, usize, u64) -> Result<()>,
+    mut visit: impl FnMut(&[u8], usize, usize, u64, Option<&str>) -> Result<()>,
 ) -> Result<usize> {
     let mut reader = open(path)?;
     let mut buf = Vec::new();
@@ -301,7 +362,7 @@ fn scan(
         match meta.record_type.as_str() {
             "group" => {
                 total += 1;
-                visit(&buf, meta.id, meta.count, start)?;
+                visit(&buf, meta.id, meta.count, start, meta.level.as_deref())?;
             }
             "summary" => saw_summary = true,
             other => {
@@ -315,10 +376,12 @@ fn scan(
     Ok(total)
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Heaps {
     want: usize,
     total: usize,
+    severe_total: usize,
+    severe: BinaryHeap<SevereHeapWorstFirst>,
     rare: BinaryHeap<Entry>,
     freq: BinaryHeap<FrequentHeapWorstFirst>,
 }
@@ -328,6 +391,8 @@ impl Heaps {
         Heaps {
             want,
             total: 0,
+            severe_total: 0,
+            severe: BinaryHeap::new(),
             rare: BinaryHeap::new(),
             freq: BinaryHeap::new(),
         }
@@ -335,6 +400,16 @@ impl Heaps {
 
     fn push(&mut self, entry: Entry) {
         self.total += 1;
+        if entry.tier < OTHER_TIER {
+            self.severe_total += 1;
+            if self.want > 0 {
+                self.severe.push(SevereHeapWorstFirst(entry));
+                if self.severe.len() > MAX_ENTRIES {
+                    self.severe.pop();
+                }
+            }
+            return;
+        }
         let rare_quota = rare_quota(self.want);
         if rare_quota > 0 {
             self.rare.push(entry.clone());
@@ -355,8 +430,12 @@ impl Heaps {
         rarest.sort_unstable();
         let mut frequent: Vec<Entry> = self.freq.into_vec().into_iter().map(|w| w.0).collect();
         frequent.sort_unstable_by(most_frequent_first);
+        let mut severe: Vec<Entry> = self.severe.into_vec().into_iter().map(|w| w.0).collect();
+        severe.sort_unstable_by(severe_first);
         Pass1 {
             total: self.total,
+            severe_total: self.severe_total,
+            severe,
             rarest,
             frequent,
         }
@@ -365,8 +444,13 @@ impl Heaps {
 
 fn pass1(path: &Path, want: usize) -> Result<Pass1> {
     let mut heaps = Heaps::new(want);
-    scan(path, |_, id, count, offset| {
-        heaps.push(Entry { count, id, offset });
+    scan(path, |_, id, count, offset, level| {
+        heaps.push(Entry {
+            count,
+            id,
+            offset,
+            tier: tier(level),
+        });
         Ok(())
     })?;
     Ok(heaps.into_pass())
@@ -387,14 +471,14 @@ impl Index {
     }
 
     pub fn record(&mut self, record: &str, offset: u64) -> Result<()> {
-        let (kind, id, count) = if let Some((id, count)) = writer_group_head(record) {
-            ("group", id, count)
+        let (kind, id, count, tier) = if let Some((id, count)) = writer_group_head(record) {
+            ("group", id, count, tier(writer_group_level(record)))
         } else {
             let meta: ValidatedRecordHead = serde_json::from_str(record)
                 .map_err(|e| anyhow::anyhow!("parse failed at byte offset {offset}: {e}"))?;
             match meta.record_type.as_str() {
-                "group" => ("group", meta.id, meta.count),
-                "summary" => ("summary", 0, 0),
+                "group" => ("group", meta.id, meta.count, tier(meta.level.as_deref())),
+                "summary" => ("summary", 0, 0, OTHER_TIER),
                 other => bail!("unknown record type {other:?} at byte offset {offset}"),
             }
         };
@@ -404,7 +488,12 @@ impl Index {
         if kind == "summary" {
             self.saw_summary = true;
         } else {
-            self.heaps.push(Entry { count, id, offset });
+            self.heaps.push(Entry {
+                count,
+                id,
+                offset,
+                tier,
+            });
         }
         Ok(())
     }
@@ -417,19 +506,136 @@ pub(crate) fn writer_group_head(record: &str) -> Option<(usize, usize)> {
     Some((id.parse().ok()?, count.parse().ok()?))
 }
 
+pub(crate) fn writer_group_level(record: &str) -> Option<&str> {
+    let rest = record.strip_prefix(r#"{"type":"group","id":"#)?;
+    let (_, rest) = rest.split_once(',')?;
+    let (_, rest) = rest.strip_prefix(r#""count":"#)?.split_once(',')?;
+    let (level, _) = rest.strip_prefix(r#""level":""#)?.split_once('"')?;
+    Some(level)
+}
+
 fn select(pass: &Pass1, n: usize) -> Vec<Entry> {
-    let mut chosen: Vec<Entry> = pass.rarest.iter().take(rare_quota(n)).cloned().collect();
-    let taken: HashSet<usize> = chosen.iter().map(|e| e.id).collect();
+    let mut chosen: Vec<Entry> = if n == 0 {
+        Vec::new()
+    } else {
+        pass.severe.clone()
+    };
+    let mut others: Vec<Entry> = pass.rarest.iter().take(rare_quota(n)).cloned().collect();
+    let taken: HashSet<usize> = others.iter().map(|e| e.id).collect();
     for entry in &pass.frequent {
-        if chosen.len() >= n {
+        if others.len() >= n {
             break;
         }
         if !taken.contains(&entry.id) {
-            chosen.push(entry.clone());
+            others.push(entry.clone());
         }
     }
-    chosen.sort_unstable_by_key(|e| e.id);
+    chosen.extend(others);
     chosen
+}
+
+#[derive(Deserialize)]
+struct CompactRecord {
+    id: usize,
+    count: usize,
+    #[serde(default)]
+    level: Option<String>,
+    normalized: String,
+}
+
+fn read_compact_at(
+    reader: &mut BufReader<std::fs::File>,
+    buf: &mut Vec<u8>,
+    offset: u64,
+) -> Result<CompactRecord> {
+    reader.seek(SeekFrom::Start(offset))?;
+    if read_bounded(reader, buf, offset)? == 0 {
+        bail!("record at byte offset {offset} disappeared between passes");
+    }
+    serde_json::from_slice(buf)
+        .map_err(|e| anyhow::anyhow!("parse failed at byte offset {offset}: {e}"))
+}
+
+fn render_compact(record: &CompactRecord) -> String {
+    let flat = record
+        .normalized
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let (head, was_cut) = cut_at_char_boundary(&flat, COMPACT_TEMPLATE);
+    format!(
+        "[{}x] id={} {} {head}{}\n",
+        record.count,
+        record.id,
+        record.level.as_deref().unwrap_or("-"),
+        if was_cut { "…" } else { "" },
+    )
+}
+
+struct Fitted {
+    body: String,
+    printed: usize,
+    printed_error_warn: usize,
+}
+
+fn fit_entries(
+    reader: &mut BufReader<std::fs::File>,
+    chosen: &[Entry],
+    room: usize,
+) -> Result<Fitted> {
+    let mut buf = Vec::new();
+    let severe = chosen.iter().take_while(|e| e.tier < OTHER_TIER).count();
+    let mut compact = Vec::with_capacity(severe);
+    for entry in &chosen[..severe] {
+        compact.push(render_compact(&read_compact_at(
+            reader,
+            &mut buf,
+            entry.offset,
+        )?));
+    }
+    let mut after: Vec<usize> = vec![0; severe + 1];
+    for i in (0..severe).rev() {
+        after[i] = after[i + 1] + compact[i].len();
+    }
+    let mut pieces: Vec<(usize, String)> = Vec::new();
+    let mut used = 0usize;
+    let mut printed_error_warn = 0usize;
+    let mut error_warn_left_out = false;
+    let mut full_may_fit = true;
+    for (i, entry) in chosen.iter().enumerate() {
+        let piece = if i < severe {
+            if used + compact[i].len() > room {
+                error_warn_left_out = true;
+                continue;
+            }
+            let full = if full_may_fit && used + compact[i].len() + after[i + 1] < room {
+                let rendered = render_entry(&read_at(reader, &mut buf, entry.offset)?);
+                full_may_fit = used + rendered.len() + after[i + 1] <= room;
+                full_may_fit.then_some(rendered)
+            } else {
+                None
+            };
+            full.unwrap_or_else(|| std::mem::take(&mut compact[i]))
+        } else {
+            if error_warn_left_out {
+                break;
+            }
+            let rendered = render_entry(&read_at(reader, &mut buf, entry.offset)?);
+            if used + rendered.len() > room {
+                break;
+            }
+            rendered
+        };
+        used += piece.len();
+        printed_error_warn += usize::from(i < severe);
+        pieces.push((entry.id, piece));
+    }
+    pieces.sort_unstable_by_key(|(id, _)| *id);
+    Ok(Fitted {
+        printed: pieces.len(),
+        printed_error_warn,
+        body: pieces.into_iter().map(|(_, piece)| piece).collect(),
+    })
 }
 
 fn cut_at_char_boundary(s: &str, max: usize) -> (&str, bool) {
@@ -446,31 +652,22 @@ fn cut_at_char_boundary(s: &str, max: usize) -> (&str, bool) {
 fn variation_fact(
     name: &str,
     v: &Variation,
-    bounded: bool,
     counted: bool,
     cut_samples: &mut bool,
     sampled_in_report: &mut Vec<String>,
 ) -> String {
-    let shown = if bounded {
-        v.samples.len().min(SAMPLES_SHOWN)
-    } else {
-        v.samples.len()
-    };
+    let shown = v.samples.len().min(SAMPLES_SHOWN);
     let counts = (counted
         && v.sample_counts.len() == v.samples.len()
         && v.sample_counts.iter().any(|&n| n > 1))
     .then_some(&v.sample_counts);
     let mut rendered: Vec<String> = Vec::with_capacity(shown);
     for (i, sample) in v.samples.iter().take(shown).enumerate() {
-        let mut text = if bounded {
-            let (head, was_cut) = cut_at_char_boundary(sample, SAMPLE_PREVIEW);
-            if was_cut {
-                *cut_samples = true;
-            }
-            head.to_string()
-        } else {
-            sample.clone()
-        };
+        let (head, was_cut) = cut_at_char_boundary(sample, SAMPLE_PREVIEW);
+        if was_cut {
+            *cut_samples = true;
+        }
+        let mut text = head.to_string();
         if let Some(counts) = counts {
             text.push_str(&format!("×{}", counts[i]));
         }
@@ -491,7 +688,9 @@ fn variation_fact(
     fact
 }
 
-fn render_entry(record: &Record, bounded: bool) -> String {
+const NOT_RECORDED: &str = "variation: not recorded (not computed for this group, or none)";
+
+fn span(record: &Record) -> String {
     let stamp = |t: &Option<String>| t.clone().unwrap_or_else(|| "-".to_string());
     let bunched = record
         .time_range
@@ -504,73 +703,80 @@ fn render_entry(record: &Record, bounded: bool) -> String {
             )
         })
         .unwrap_or_default();
-    let mut out = format!(
-        "[{}x] id={} {} → {}{bunched}{}\n",
-        record.count,
-        record.id,
+    format!(
+        "{} → {}{bunched}",
         stamp(&record.time_range.first_seen),
         stamp(&record.time_range.last_seen),
-        if record.variation.is_empty() {
-            "  variation: not recorded (not computed for this group, or none)"
+    )
+}
+
+fn variation_text(record: &Record, cut_samples: &mut bool) -> Option<String> {
+    if record.variation.is_empty() {
+        return None;
+    }
+    let mut sampled_in_report: Vec<String> = Vec::new();
+    let mut facts = Vec::new();
+    for (name, v) in &record.variation {
+        match v.slots.as_deref() {
+            Some(slots) if slots.len() >= 2 => {
+                for (i, slot) in slots.iter().enumerate() {
+                    let slot_name = format!("{name}#{}", i + 1);
+                    facts.push(variation_fact(
+                        &slot_name,
+                        slot,
+                        true,
+                        cut_samples,
+                        &mut sampled_in_report,
+                    ));
+                }
+            }
+            _ => facts.push(variation_fact(
+                name,
+                v,
+                false,
+                cut_samples,
+                &mut sampled_in_report,
+            )),
+        }
+    }
+    let sampled = if sampled_in_report.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "  (report-sampled: {} — the report itself holds fewer values than the group had)",
+            sampled_in_report.join(", ")
+        )
+    };
+    Some(format!("variation: {}{sampled}", facts.join("  ")))
+}
+
+fn render_entry(record: &Record) -> String {
+    let mut cut_samples = false;
+    let variation = variation_text(record, &mut cut_samples);
+    let mut out = format!(
+        "[{}x] id={} {}{}\n",
+        record.count,
+        record.id,
+        span(record),
+        if variation.is_none() {
+            format!("  {NOT_RECORDED}")
         } else {
-            ""
+            String::new()
         },
     );
-    let mut cut_template = false;
-    if bounded {
-        let (head, was_cut) = cut_at_char_boundary(&record.normalized, TEMPLATE_PREVIEW);
-        cut_template = was_cut;
-        out.push_str(head);
-        if was_cut {
-            out.push_str(&format!(
-                " …[template {} bytes; id={} in report]",
-                record.normalized.len(),
-                record.id
-            ));
-        }
-    } else {
-        out.push_str(&record.normalized);
+    let (head, cut_template) = cut_at_char_boundary(&record.normalized, TEMPLATE_PREVIEW);
+    out.push_str(head);
+    if cut_template {
+        out.push_str(&format!(
+            " …[template {} bytes; id={} in report]",
+            record.normalized.len(),
+            record.id
+        ));
     }
     out.push('\n');
-
-    let mut cut_samples = false;
-    let mut sampled_in_report: Vec<String> = Vec::new();
-    if !record.variation.is_empty() {
-        let mut facts = Vec::new();
-        for (name, v) in &record.variation {
-            match v.slots.as_deref() {
-                Some(slots) if slots.len() >= 2 => {
-                    for (i, slot) in slots.iter().enumerate() {
-                        let slot_name = format!("{name}#{}", i + 1);
-                        facts.push(variation_fact(
-                            &slot_name,
-                            slot,
-                            bounded,
-                            true,
-                            &mut cut_samples,
-                            &mut sampled_in_report,
-                        ));
-                    }
-                }
-                _ => facts.push(variation_fact(
-                    name,
-                    v,
-                    bounded,
-                    false,
-                    &mut cut_samples,
-                    &mut sampled_in_report,
-                )),
-            }
-        }
-        let sampled = if sampled_in_report.is_empty() {
-            String::new()
-        } else {
-            format!(
-                "  (report-sampled: {} — the report itself holds fewer values than the group had)",
-                sampled_in_report.join(", ")
-            )
-        };
-        out.push_str(&format!("variation: {}{sampled}\n", facts.join("  ")));
+    if let Some(text) = variation {
+        out.push_str(&text);
+        out.push('\n');
     }
     let previewed: Vec<&str> = [(cut_template, "template"), (cut_samples, "samples")]
         .into_iter()
@@ -580,6 +786,34 @@ fn render_entry(record: &Record, bounded: bool) -> String {
         out.push_str(&format!("previewed here: {}\n", previewed.join(", ")));
     }
     out
+}
+
+#[cfg(test)]
+fn render_line(record: &Record) -> String {
+    let mut out = Vec::new();
+    write_line(&mut out, record).unwrap();
+    String::from_utf8(out).unwrap()
+}
+
+fn write_line(out: &mut Vec<u8>, record: &Record) -> std::io::Result<()> {
+    write!(
+        out,
+        "[{}x] id={} {} L",
+        record.count,
+        record.id,
+        record.level.as_deref().unwrap_or("-"),
+    )?;
+    match &record.first {
+        Some(first) => write!(out, "{}", first.line_no)?,
+        None => out.push(b'-'),
+    }
+    write!(out, " {}  {}  ", span(record), record.normalized)?;
+    match variation_text(record, &mut false) {
+        Some(text) => out.extend_from_slice(text.as_bytes()),
+        None => out.extend_from_slice(NOT_RECORDED.as_bytes()),
+    }
+    out.push(b'\n');
+    Ok(())
 }
 
 fn sh_quote(path: &Path) -> String {
@@ -619,10 +853,31 @@ pub fn render(
     briefing: Option<&str>,
     index: Option<Index>,
 ) -> Result<()> {
+    render_planned(out, path, locator, entries, budget, briefing, index, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_planned(
+    out: &mut impl Write,
+    path: &Path,
+    locator: &Locator<'_>,
+    entries: Entries,
+    budget: usize,
+    briefing: Option<&str>,
+    index: Option<Index>,
+    cached: Option<Plan>,
+) -> Result<()> {
     let tail = recipes(path);
     let brief = briefing.unwrap_or("");
 
     if entries == Entries::All {
+        let on_disk = std::fs::metadata(path)?.len();
+        if on_disk != locator.size_bytes {
+            bail!(
+                "report is damaged: {on_disk} bytes on disk, {} written",
+                locator.size_bytes
+            );
+        }
         return render_all(out, path, locator, brief, &tail);
     }
 
@@ -646,44 +901,143 @@ pub fn render(
         }
         None => pass1(path, n)?,
     };
-    let chosen = select(&pass, n.min(pass.total));
-    let selected = chosen.len();
-
-    let reserved = brief.len() + 2 * locator.max_rendered_len(pass.total) + tail.len();
-    let head_zero = locator.render(pass.total, selected, 0);
-    let mandatory = brief.len() + 2 * head_zero.len() + tail.len();
-    if mandatory > budget {
-        let message = over_budget_message(mandatory, budget);
-        let head = head_zero;
-        out.write_all(brief.as_bytes())?;
-        out.write_all(message.as_bytes())?;
-        out.write_all(head.as_bytes())?;
-        out.write_all(head.as_bytes())?;
-        out.write_all(tail.as_bytes())?;
-        return Ok(());
-    }
-    let room = budget.saturating_sub(reserved);
-
-    let mut reader = open(path)?;
-    let mut buf = Vec::new();
-    let mut body = String::new();
-    let mut printed = 0usize;
-    for entry in &chosen {
-        let record = read_at(&mut reader, &mut buf, entry.offset)?;
-        let rendered = render_entry(&record, true);
-        if body.len() + rendered.len() > room {
-            break;
+    let (selected, fitted) =
+        match plan(path, locator, n, budget, brief, &tail, &pass, cached)?.planned {
+            Planned::OverBudget {
+                selected,
+                mandatory,
+            } => (selected, Err(mandatory)),
+            Planned::Fitted { selected, fitted } => (selected, Ok(fitted)),
+        };
+    let fitted = match fitted {
+        Ok(fitted) => fitted,
+        Err(mandatory) => {
+            let message = over_budget_message(mandatory, budget);
+            let head = locator.render(pass.total, selected, 0, pass.severe_total);
+            out.write_all(brief.as_bytes())?;
+            out.write_all(message.as_bytes())?;
+            out.write_all(head.as_bytes())?;
+            out.write_all(head.as_bytes())?;
+            out.write_all(tail.as_bytes())?;
+            return Ok(());
         }
-        body.push_str(&rendered);
-        printed += 1;
-    }
-    let head = locator.render(pass.total, selected, printed);
+    };
+    let head = locator.render(
+        pass.total,
+        selected,
+        fitted.printed,
+        pass.severe_total - fitted.printed_error_warn,
+    );
     out.write_all(brief.as_bytes())?;
     out.write_all(head.as_bytes())?;
-    out.write_all(body.as_bytes())?;
+    out.write_all(fitted.body.as_bytes())?;
     out.write_all(head.as_bytes())?;
     out.write_all(tail.as_bytes())?;
     Ok(())
+}
+
+enum Planned {
+    OverBudget { selected: usize, mandatory: usize },
+    Fitted { selected: usize, fitted: Fitted },
+}
+
+pub struct Plan {
+    reserved: usize,
+    severe_total: usize,
+    planned: Planned,
+}
+
+impl Plan {
+    pub fn omitted_error_warn(&self) -> usize {
+        match &self.planned {
+            Planned::OverBudget { .. } => self.severe_total,
+            Planned::Fitted { fitted, .. } => self.severe_total - fitted.printed_error_warn,
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn plan(
+    read_from: &Path,
+    locator: &Locator<'_>,
+    n: usize,
+    budget: usize,
+    brief: &str,
+    tail: &str,
+    pass: &Pass1,
+    cached: Option<Plan>,
+) -> Result<Plan> {
+    let chosen = select(pass, n.min(pass.total));
+    let selected = chosen.len();
+    let reserved = brief.len() + 2 * locator.max_rendered_len(pass.total) + tail.len();
+    let head_zero = locator.render(pass.total, selected, 0, pass.severe_total);
+    let mandatory = brief.len() + 2 * head_zero.len() + tail.len();
+    let planned = if mandatory > budget {
+        Planned::OverBudget {
+            selected,
+            mandatory,
+        }
+    } else {
+        match cached {
+            Some(Plan {
+                reserved: planned_reserved,
+                planned: Planned::Fitted { fitted, .. },
+                ..
+            }) if planned_reserved == reserved => Planned::Fitted { selected, fitted },
+            _ => {
+                let mut reader = open(read_from)?;
+                Planned::Fitted {
+                    selected,
+                    fitted: fit_entries(&mut reader, &chosen, budget.saturating_sub(reserved))?,
+                }
+            }
+        }
+    };
+    Ok(Plan {
+        reserved,
+        severe_total: pass.severe_total,
+        planned,
+    })
+}
+
+pub fn plan_overview(
+    read_from: &Path,
+    locator: &Locator<'_>,
+    entries: Entries,
+    budget: usize,
+    briefing: Option<&str>,
+    index: &Index,
+) -> Result<Option<Plan>> {
+    let Entries::Count(n) = entries else {
+        return Ok(None);
+    };
+    let pass = index.heaps.clone().into_pass();
+    let tail = recipes(locator.path);
+    plan(
+        read_from,
+        locator,
+        n,
+        budget,
+        briefing.unwrap_or(""),
+        &tail,
+        &pass,
+        None,
+    )
+    .map(Some)
+}
+
+pub fn omitted_error_warn(
+    read_from: &Path,
+    locator: &Locator<'_>,
+    entries: Entries,
+    budget: usize,
+    briefing: Option<&str>,
+    index: &Index,
+) -> Result<usize> {
+    Ok(
+        plan_overview(read_from, locator, entries, budget, briefing, index)?
+            .map_or(0, |plan| plan.omitted_error_warn()),
+    )
 }
 
 fn read_at(
@@ -707,43 +1061,34 @@ fn render_all(
     brief: &str,
     tail: &str,
 ) -> Result<()> {
-    let total = scan(path, |bytes, _, _, offset| {
-        serde_json::from_slice::<Record>(bytes)
-            .map(|_| ())
-            .map_err(|e| anyhow::anyhow!("parse failed at byte offset {offset}: {e}"))
+    let mut lines: Vec<u8> = Vec::new();
+    let mut entries: Vec<(Entry, std::ops::Range<usize>)> = Vec::new();
+    let total = scan(path, |bytes, id, count, offset, level| {
+        let record = serde_json::from_slice::<Record>(bytes)
+            .map_err(|e| anyhow::anyhow!("parse failed at byte offset {offset}: {e}"))?;
+        let start = lines.len();
+        write_line(&mut lines, &record)?;
+        entries.push((
+            Entry {
+                count,
+                id,
+                offset,
+                tier: tier(level),
+            },
+            start..lines.len(),
+        ));
+        Ok(())
     })?;
-    let head = locator.render(total, total, total);
+    entries.sort_unstable_by(|a, b| severe_first(&a.0, &b.0));
+    let head = locator.render(total, total, total, 0);
     out.write_all(brief.as_bytes())?;
     out.write_all(head.as_bytes())?;
-
-    let mut reader = open(path)?;
-    let mut buf = Vec::new();
-    let mut offset = 0u64;
-    loop {
-        let start = offset;
-        let n = read_bounded(&mut reader, &mut buf, start)?;
-        if n == 0 {
-            break;
-        }
-        offset += n as u64;
-        if buf.is_empty() {
-            continue;
-        }
-        let record: Record = match serde_json::from_slice(&buf) {
-            Ok(record) => record,
-            Err(_) if is_summary(&buf) => continue,
-            Err(e) => bail!("parse failed at byte offset {start}: {e}"),
-        };
-        out.write_all(render_entry(&record, false).as_bytes())?;
+    for (_, range) in &entries {
+        out.write_all(&lines[range.clone()])?;
     }
     out.write_all(head.as_bytes())?;
     out.write_all(tail.as_bytes())?;
     Ok(())
-}
-
-fn is_summary(record: &[u8]) -> bool {
-    serde_json::from_slice::<ValidatedRecordHead>(record)
-        .is_ok_and(|head| head.record_type == "summary")
 }
 
 pub fn unavailable(locator: &Locator<'_>, error: &str) -> String {
@@ -779,12 +1124,13 @@ mod tests {
             file: crate::report::Finished::Durable,
             input: InputState::Complete,
             run_id: "run-x",
-            size_bytes: 0,
+            size_bytes: std::fs::metadata(path).map_or(0, |m| m.len()),
         }
     }
 
     fn rendered(path: &Path, entries: Entries, budget: usize) -> String {
-        let loc = locator(path);
+        let mut loc = locator(path);
+        loc.size_bytes = std::fs::metadata(path).unwrap().len();
         let mut out = Vec::new();
         render(&mut out, path, &loc, entries, budget, None, None).unwrap();
         String::from_utf8(out).unwrap()
@@ -897,7 +1243,8 @@ mod tests {
             vec![Entry {
                 count: 9,
                 id: 4,
-                offset: 0
+                offset: 0,
+                tier: OTHER_TIER,
             }]
         );
     }
@@ -955,11 +1302,12 @@ mod tests {
         let pass = pass1(&path, 4).unwrap();
         assert_eq!(pass.total, 5, "the summary record is not a group");
         let chosen = select(&pass, 4);
-        let ids: Vec<usize> = chosen.iter().map(|e| e.id).collect();
+        let mut ids: Vec<usize> = chosen.iter().map(|e| e.id).collect();
+        ids.sort_unstable();
         assert_eq!(
             ids,
             vec![0, 1, 3, 4],
-            "rarest 2 are ids 1,3; most frequent 2 are ids 0,4; shown in id order"
+            "rarest 2 are ids 1,3; most frequent 2 are ids 0,4"
         );
     }
 
@@ -967,7 +1315,8 @@ mod tests {
     fn ties_are_broken_by_ascending_id_and_the_quotas_still_fill() {
         let (_d, path) = corpus(&[(0, 7), (1, 7), (2, 7), (3, 7)]);
         let pass = pass1(&path, 3).unwrap();
-        let ids: Vec<usize> = select(&pass, 3).iter().map(|e| e.id).collect();
+        let mut ids: Vec<usize> = select(&pass, 3).iter().map(|e| e.id).collect();
+        ids.sort_unstable();
         assert_eq!(ids.len(), 3, "all-equal counts must not underfill");
         assert_eq!(ids, vec![0, 1, 2]);
     }
@@ -981,7 +1330,8 @@ mod tests {
             vec![0, 1],
             "the frequent heap must retain the smallest ids at a tied cutoff"
         );
-        let ids: Vec<usize> = select(&pass, 2).iter().map(|e| e.id).collect();
+        let mut ids: Vec<usize> = select(&pass, 2).iter().map(|e| e.id).collect();
+        ids.sort_unstable();
         assert_eq!(
             ids,
             vec![0, 1],
@@ -1151,8 +1501,226 @@ mod tests {
         assert!(!out.contains("[1x] id=0"), "no entries follow: {out}");
     }
 
+    fn leveled_corpus(
+        records: &[(usize, usize, Option<&str>, usize)],
+    ) -> (tempfile::TempDir, std::path::PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("report.jsonl");
+        let mut f = std::fs::File::create(&path).unwrap();
+        for &(id, count, level, width) in records {
+            let level = level.map_or(String::new(), |l| format!(r#""level":"{l}","#));
+            let template = format!("t{id} {}", "w".repeat(width));
+            writeln!(
+                f,
+                r#"{{"type":"group","id":{id},"count":{count},{level}"normalized":"{template}","time_range":{{"first_seen":null,"last_seen":null}},"variation":{{}}}}"#
+            )
+            .unwrap();
+        }
+        writeln!(f, r#"{{"type":"summary","complete":true}}"#).unwrap();
+        (dir, path)
+    }
+
     #[test]
-    fn overview_all_prints_every_group_in_report_order_with_no_budget() {
+    fn the_index_reads_the_level_the_writer_puts_after_the_count() {
+        assert_eq!(
+            writer_group_level(r#"{"type":"group","id":3,"count":9,"level":"warn","x":0}"#),
+            Some("warn")
+        );
+        assert_eq!(
+            writer_group_level(r#"{"type":"group","id":3,"count":9,"token_types":[]}"#),
+            None
+        );
+    }
+
+    #[test]
+    fn error_and_warn_groups_are_selected_before_busier_and_rarer_info_groups() {
+        let mut records: Vec<(usize, usize, Option<&str>, usize)> = (0..60)
+            .map(|id| (id, if id % 2 == 0 { 1 } else { 500 + id }, Some("info"), 4))
+            .collect();
+        records.push((60, 50, Some("warn"), 4));
+        records.push((61, 50, Some("error"), 4));
+        records.push((62, 70, Some("fatal"), 4));
+        let (_d, path) = leveled_corpus(&records);
+        for index in [None, Some(index_of(&path, 4))] {
+            let pass = match index {
+                Some(index) => index.heaps.into_pass(),
+                None => pass1(&path, 4).unwrap(),
+            };
+            let ids: Vec<usize> = select(&pass, 4).iter().map(|e| e.id).collect();
+            assert_eq!(
+                &ids[..3],
+                &[61, 62, 60],
+                "error tier rarest first, then warn"
+            );
+            assert_eq!(ids.len(), 7, "the info quota of 4 is still filled");
+        }
+        let out = rendered(&path, Entries::Count(4), DEFAULT_BYTES);
+        let error = out.find("id=61 ").unwrap();
+        let info = out.find("id=0 ").unwrap();
+        assert!(
+            info < error,
+            "printed in report order, not by severity: {out}"
+        );
+        assert!(
+            out.contains("63 total, 7 selected, 7 printed, 56 omitted\n"),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn error_groups_that_do_not_fit_in_full_print_one_line_each_until_the_bound() {
+        let mut records: Vec<(usize, usize, Option<&str>, usize)> =
+            (0..20).map(|id| (id, 900, Some("info"), 600)).collect();
+        records.extend((20..400).map(|id| (id, 2, Some("error"), 300)));
+        let (_d, path) = leveled_corpus(&records);
+        let out = rendered(&path, Entries::Count(40), DEFAULT_BYTES);
+        assert!(out.len() <= DEFAULT_BYTES, "{} bytes", out.len());
+        let compact = out
+            .lines()
+            .filter(|l| l.starts_with("[2x] id=") && l.contains(" error t") && l.ends_with('…'))
+            .count();
+        assert!(compact > 20, "{compact} one-line error groups: {out}");
+        assert!(
+            !out.contains("[900x]"),
+            "no info group takes room an error group needs: {out}"
+        );
+        let printed: usize = out
+            .split(" selected, ")
+            .nth(1)
+            .unwrap()
+            .split(' ')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(
+            out.contains(&format!(
+                "{} omitted ({} of them error/warn; --overview all prints every group)",
+                400 - printed,
+                380 - printed
+            )),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn the_count_planned_before_the_summary_is_the_count_the_overview_prints() {
+        let mut records: Vec<(usize, usize, Option<&str>, usize)> =
+            (0..30).map(|id| (id, 900, Some("info"), 600)).collect();
+        records.extend(
+            (30..400).map(|id| (id, 2, Some(if id % 3 == 0 { "warn" } else { "error" }), 200)),
+        );
+        let (_d, path) = leveled_corpus(&records);
+        let loc = locator(&path);
+        for (want, budget) in [
+            (40, DEFAULT_BYTES),
+            (40, 4096),
+            (0, DEFAULT_BYTES),
+            (40, 10),
+        ] {
+            let planned = omitted_error_warn(
+                &path,
+                &loc,
+                Entries::Count(want),
+                budget,
+                None,
+                &index_of(&path, want),
+            )
+            .unwrap();
+            let out = rendered(&path, Entries::Count(want), budget);
+            assert!(
+                out.contains(&format!("({planned} of them error/warn;")),
+                "want={want} budget={budget} planned={planned}: {out}"
+            );
+        }
+        assert_eq!(
+            omitted_error_warn(
+                &path,
+                &loc,
+                Entries::All,
+                DEFAULT_BYTES,
+                None,
+                &index_of(&path, 40)
+            )
+            .unwrap(),
+            0
+        );
+    }
+
+    #[test]
+    fn a_plan_is_reused_only_for_the_room_it_was_made_for() {
+        let mut records: Vec<(usize, usize, Option<&str>, usize)> = vec![(0, 1, Some("info"), 4)];
+        records.extend((1..600).map(|id| (id, 2, Some("error"), 200)));
+        let (_d, path) = leveled_corpus(&records);
+        let loc = locator(&path);
+        let fresh = rendered(&path, Entries::Count(40), DEFAULT_BYTES);
+        let with = |briefing: Option<&str>| {
+            let plan = plan_overview(
+                &path,
+                &loc,
+                Entries::Count(40),
+                DEFAULT_BYTES,
+                briefing,
+                &index_of(&path, 40),
+            )
+            .unwrap();
+            let mut out = Vec::new();
+            render_planned(
+                &mut out,
+                &path,
+                &loc,
+                Entries::Count(40),
+                DEFAULT_BYTES,
+                None,
+                None,
+                plan,
+            )
+            .unwrap();
+            String::from_utf8(out).unwrap()
+        };
+        assert_eq!(
+            with(None),
+            fresh,
+            "a plan for the same room renders the same view"
+        );
+        let stale = "b".repeat(4000);
+        assert_eq!(
+            with(Some(&stale)),
+            fresh,
+            "a plan made for a smaller room is not reused"
+        );
+    }
+
+    #[test]
+    fn no_info_group_is_printed_while_an_error_group_is_left_out() {
+        let mut records: Vec<(usize, usize, Option<&str>, usize)> = vec![(0, 1, Some("info"), 4)];
+        records.extend((1..600).map(|id| (id, 2, Some("error"), 200)));
+        let (_d, path) = leveled_corpus(&records);
+        let out = rendered(&path, Entries::Count(40), DEFAULT_BYTES);
+        assert!(out.contains("of them error/warn;"), "{out}");
+        assert!(
+            !out.contains("[1x]"),
+            "the info singleton waits for every error group: {out}"
+        );
+    }
+
+    #[test]
+    fn every_error_group_prints_in_full_when_the_bound_has_room() {
+        let mut records: Vec<(usize, usize, Option<&str>, usize)> = (0..100)
+            .map(|id| (id, 1000 + id, Some("info"), 300))
+            .collect();
+        records.push((100, 3, Some("error"), 4));
+        let (_d, path) = leveled_corpus(&records);
+        let out = rendered(&path, Entries::Count(40), DEFAULT_BYTES);
+        assert!(out.contains("[3x] id=100 - → -"), "{out}");
+        assert!(
+            !out.contains("error/warn;"),
+            "no error group is left out: {out}"
+        );
+    }
+
+    #[test]
+    fn overview_all_prints_every_group_rarest_first_with_no_budget() {
         let records: Vec<(usize, usize)> = (0..300).map(|i| (i, i + 1)).collect();
         let (_d, path) = corpus(&records);
         let out = rendered(&path, Entries::All, 1);
@@ -1172,19 +1740,21 @@ mod tests {
         }
         let first = out.find("id=0 ").unwrap();
         let last = out.find("id=299 ").unwrap();
-        assert!(first < last, "report order");
+        assert!(first < last, "the rarer group first");
     }
 
     #[test]
     fn a_long_template_is_cut_on_a_boundary_and_the_cut_is_declared() {
         let record = Record {
+            level: None,
+            first: None,
             id: 7,
             count: 3,
             normalized: "é".repeat(2000),
             time_range: TimeRange::default(),
             variation: BTreeMap::new(),
         };
-        let out = render_entry(&record, true);
+        let out = render_entry(&record);
         assert!(
             out.contains("…[template 4000 bytes; id=7 in report]"),
             "{out}"
@@ -1233,13 +1803,15 @@ mod tests {
             ),
         );
         let record = Record {
+            level: None,
+            first: None,
             id: 1,
             count: 9,
             normalized: "t".into(),
             time_range: TimeRange::default(),
             variation: vars,
         };
-        let out = render_entry(&record, true);
+        let out = render_entry(&record);
         assert!(out.contains("ip=9"), "{out}");
         assert!(out.contains("…[showing 3 of 4]"), "{out}");
         assert!(!out.contains("|d"), "the fourth sample is cut: {out}");
@@ -1262,14 +1834,15 @@ mod tests {
             ),
         );
         let record = Record {
+            level: None,
+            first: None,
             id: 4,
             count: 900,
             normalized: "t".into(),
             time_range: TimeRange::default(),
             variation: vars,
         };
-        for bounded in [true, false] {
-            let out = render_entry(&record, bounded);
+        for (bounded, out) in [(true, render_entry(&record)), (false, render_line(&record))] {
             assert!(out.contains("name>=64"), "bounded={bounded}: {out}");
             assert!(!out.contains("name=64"), "bounded={bounded}: {out}");
             assert!(
@@ -1286,6 +1859,8 @@ mod tests {
     #[test]
     fn a_record_without_a_variation_map_says_so_instead_of_staying_silent() {
         let record = Record {
+            level: None,
+            first: None,
             id: 2,
             count: 1,
             normalized: "t".into(),
@@ -1293,7 +1868,7 @@ mod tests {
             variation: BTreeMap::new(),
         };
         assert!(
-            render_entry(&record, true)
+            render_entry(&record)
                 .lines()
                 .next()
                 .unwrap()
@@ -1310,13 +1885,15 @@ mod tests {
             variation(5, None, vec!["a".into()], None, false),
         );
         let record = Record {
+            level: None,
+            first: None,
             id: 0,
             count: 5,
             normalized: "t".into(),
             time_range: TimeRange::default(),
             variation: vars,
         };
-        let out = render_entry(&record, true);
+        let out = render_entry(&record);
         assert!(out.contains("ip~5 (kind unstated)"), "{out}");
         assert!(out.contains("report-sampled: ip"), "1 of 5 kept: {out}");
     }
@@ -1337,6 +1914,8 @@ mod tests {
         let mut vars = BTreeMap::new();
         vars.insert("VARIES".to_string(), entry);
         Record {
+            level: None,
+            first: None,
             id: 0,
             count: 4,
             normalized: "failed to start <VARIES> on node <VARIES>".into(),
@@ -1358,14 +1937,11 @@ mod tests {
             counted(&[("\"n1\"", 2), ("\"n2\"", 2)]),
         ]);
         let record = varies_record(pooled);
-        for bounded in [true, false] {
-            let out = render_entry(&record, bounded);
-            assert_eq!(
-                out.lines().nth(2),
-                Some(r#"variation: VARIES#1=2 ["cache"×2|"db"×2]  VARIES#2=2 ["n1"×2|"n2"×2]"#),
-                "bounded={bounded}: {out}"
-            );
-        }
+        let slots = r#"variation: VARIES#1=2 ["cache"×2|"db"×2]  VARIES#2=2 ["n1"×2|"n2"×2]"#;
+        let out = render_entry(&record);
+        assert_eq!(out.lines().nth(2), Some(slots), "{out}");
+        let line = render_line(&record);
+        assert!(line.ends_with(&format!("  {slots}\n")), "{line}");
     }
 
     #[test]
@@ -1375,7 +1951,7 @@ mod tests {
         first.samples_complete = Some(false);
         let mut pooled = counted(&[("a", 5)]);
         pooled.slots = Some(vec![first, counted(&[("x", 11)])]);
-        let out = render_entry(&varies_record(pooled), true);
+        let out = render_entry(&varies_record(pooled));
         assert!(
             out.contains(
                 r"VARIES#1=9 [a×5|b×3|c×2] …[showing 3 of 4] …[report kept 4]  VARIES#2=1 [x×11]"
@@ -1393,7 +1969,7 @@ mod tests {
             counted(&[("down", 1), ("up", 1)]),
             counted(&[("n1", 1), ("n2", 3)]),
         ]);
-        let out = render_entry(&varies_record(pooled), true);
+        let out = render_entry(&varies_record(pooled));
         assert_eq!(
             out.lines().nth(2),
             Some("variation: VARIES#1=2 [down|up]  VARIES#2=2 [n1×1|n2×3]"),
@@ -1405,7 +1981,7 @@ mod tests {
     fn a_one_slot_group_renders_as_before_without_counts() {
         let record = varies_record(counted(&[("\"cache\"", 2), ("\"db\"", 2)]));
         assert_eq!(
-            render_entry(&record, true),
+            render_entry(&record),
             "[4x] id=0 - → -\nfailed to start <VARIES> on node <VARIES>\nvariation: VARIES=2 [\"cache\"|\"db\"]\n"
         );
     }
@@ -1413,6 +1989,8 @@ mod tests {
     #[test]
     fn a_missing_timestamp_prints_a_dash() {
         let record = Record {
+            level: None,
+            first: None,
             id: 1,
             count: 2,
             normalized: "t".into(),
@@ -1423,9 +2001,59 @@ mod tests {
             },
             variation: BTreeMap::new(),
         };
+        assert!(render_entry(&record).starts_with("[2x] id=1 12:00 → -  variation: not recorded"));
+    }
+
+    #[test]
+    fn the_map_prints_error_then_warn_then_the_rest_rarest_first() {
+        let (_d, path) = leveled_corpus(&[
+            (0, 1, Some("info"), 4),
+            (1, 9, Some("warn"), 4),
+            (2, 5, Some("error"), 4),
+            (3, 2, None, 4),
+            (4, 7, Some("fatal"), 4),
+            (5, 3, Some("warn"), 4),
+        ]);
+        let out = rendered(&path, Entries::All, 1);
+        let order: Vec<&str> = out
+            .lines()
+            .filter_map(|l| l.split_once("x] id=").map(|(_, rest)| rest))
+            .map(|rest| rest.split(' ').next().unwrap())
+            .collect();
+        assert_eq!(order, ["2", "4", "5", "1", "0", "3"], "{out}");
         assert!(
-            render_entry(&record, true).starts_with("[2x] id=1 12:00 → -  variation: not recorded")
+            out.contains("6 total, 6 selected, 6 printed, 0 omitted\n"),
+            "{out}"
         );
+        assert!(!out.contains("error/warn;"), "{out}");
+    }
+
+    #[test]
+    fn a_map_line_holds_count_level_first_line_span_template_and_values() {
+        let mut record = varies_record(counted(&[("\"cache\"", 3), ("\"db\"", 1)]));
+        record.level = Some("warn".into());
+        record.first = Some(FirstLine { line_no: 1234 });
+        assert_eq!(
+            render_line(&record),
+            "[4x] id=0 warn L1234 - → -  failed to start <VARIES> on node <VARIES>  variation: VARIES=2 [\"cache\"|\"db\"]\n"
+        );
+        record.level = None;
+        record.first = None;
+        record.variation.clear();
+        assert_eq!(
+            render_line(&record),
+            "[4x] id=0 - L- - → -  failed to start <VARIES> on node <VARIES>  variation: not recorded (not computed for this group, or none)\n"
+        );
+    }
+
+    #[test]
+    fn a_map_line_keeps_the_whole_template_however_wide() {
+        let wide = format!("{}<VARIES> denied", "a".repeat(3000));
+        let mut record = varies_record(counted(&[("open", 1), ("connect", 1)]));
+        record.normalized.clone_from(&wide);
+        let line = render_line(&record);
+        assert!(line.contains(&format!("  {wide}  variation: ")), "{line}");
+        assert_eq!(line.lines().count(), 1, "{line}");
     }
 
     #[test]

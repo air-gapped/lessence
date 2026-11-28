@@ -400,6 +400,31 @@ pub enum Level {
     Trace,
 }
 
+impl Level {
+    pub fn name(self) -> &'static str {
+        match self {
+            Level::Fatal => "fatal",
+            Level::Error => "error",
+            Level::Warn => "warn",
+            Level::Info => "info",
+            Level::Debug => "debug",
+            Level::Trace => "trace",
+        }
+    }
+
+    pub fn is_error_or_warn(self) -> bool {
+        matches!(self, Level::Fatal | Level::Error | Level::Warn)
+    }
+
+    pub fn most_severe(a: Option<Level>, b: Option<Level>) -> Option<Level> {
+        match (a, b) {
+            (Some(x), Some(y)) => Some(if (x as u8) <= (y as u8) { x } else { y }),
+            (x, None) => x,
+            (None, y) => y,
+        }
+    }
+}
+
 pub fn classify_level(line: &str) -> Option<Level> {
     let bytes = line.as_bytes();
     let window = &bytes[..bytes.len().min(LEVEL_FALLBACK_SCAN_BYTES)];

@@ -16,16 +16,11 @@ top templates (10 of 64, 67.2% of all lines):
    13.1%  261                	rpc error: code = Unknown desc = failed to setup network for sandbox "<HASH>": plugin type=<QUOTED_…
     8.7%  174                 > pod="<NAMESPACE>/<POD_NAME>"
 ...
-report: ~/.local/state/lessence/reports/run-<date>-<id>/report.jsonl  file: complete  input: complete  run: run-<date>-<id>  size: <n> bytes  groups: 64 total, 40 selected, 18 printed, 46 omitted
-[73x] id=0 E0909 13:07:09.181236 → E0909 13:21:02.461198
-<TIMESTAMP>    <PID> nestedpendingoperations.go:348] Operation for "{volumeName:<K8S_NAME> podName:<UUID> nodeName:}" failed. No retries permitted until <TIMESTAMP> UTC m=+<DECIMAL> (durationBeforeRetry <DURATION>). Error: MountVolume.SetUp failed for volume <VARIES> (UniqueName: "<K8S_NAME>") pod <VARIES> (UID: "<UUID>") : failed to fetch token: Post "<PATH>": read tcp <IP>:<PORT>-><IP>:<PORT>: read: connection reset by peer
-variation: DURATION>=64 …[report kept 0]  IPV4=1 [127.0.0.1]  K8S_NAME=16 [kubernetes.io/projected/<UUID>-kube-api-access-bv6ln|kubernetes.io/projected/<UUID>-kube-api-access-gv7vf|kubernetes.io/projected/<UUID>-kube-api-access-jwjsk] …[showing 3 of 7] …[report kept 7]  K8S_VOLUME=1 [oidc-token]  NAME=29 [cilium-envoy-jt466|host-netns-2x5fz|kube-api-access-cmzsb] …[showing 3 of 7] …[report kept 7]  PATH=15 [https://127.0.0.1:6443/api/v1/namespaces/gpu-operator/serviceaccounts/node-featu|https://127.0.0.1:6443/api/v1/namespaces/gpu-operator/serviceaccounts/nvidia-dev|https://127.0.0.1:6443/api/v1/namespaces/gpu-operator/serviceaccounts/nvidia-gpu] …[showing 3 of 7] …[report kept 7]  PID=1 …[report kept 0]  PORT>=64 …[report kept 0]  QUOTED_STRING=21 ["<PATH>"|"cilium-<SUFFIX>"|"gpu-feature-discovery-<SUFFIX>"] …[showing 3 of 7] …[report kept 7]  TIMESTAMP>=64 …[report kept 0]  UUID=15 [01af48d9-3471-4acf-93aa-689c01b31dff|15ce5dcd-a340-4a36-b0fb-a447de233210|1b34b529-42d3-46d9-82c0-d82adbd397d7] …[showing 3 of 7] …[report kept 7]  VARIES#1=2 ["kube-api-access-<SUFFIX>"×69|"<VOLUME_NAME>"×4]  VARIES#2=15 ["csi-rbdplugin-<SUFFIX>"×8|"cilium-<SUFFIX>"×5|"cilium-envoy-<SUFFIX>"×5] …[showing 3 of 7] …[report kept 7]  (report-sampled: DURATION, K8S_NAME, NAME, PATH, PID, PORT, QUOTED_STRING, TIMESTAMP, UUID, VARIES#2 — the report itself holds fewer values than the group had)
-previewed here: samples
-[39x] id=1 W0909 13:07:12.237366 → W0909 13:21:42.989676
-<TIMESTAMP>    <PID> transport.go:356] Unable to cancel request for *otelhttp.Transport
-variation: PID=1 …[report kept 0]  TIMESTAMP=39 …[report kept 0]  (report-sampled: PID, TIMESTAMP — the report itself holds fewer values than the group had)
+report: ~/.local/state/lessence/reports/run-<date>-<id>/report.jsonl  file: complete  input: complete  run: run-<date>-<id>  size: <n> bytes  groups: 64 total, 64 selected, 64 printed, 0 omitted
+[1x] id=47 error L401 E0909 13:09:50.908718 → E0909 13:09:50.908718  <TIMESTAMP>    <PID> event.go:307] "Unable to write event (retry limit exceeded!)" event=<  variation: not recorded (not computed for this group, or none)
+[1x] id=56 error L837 E0909 13:13:19.169101 → E0909 13:13:19.169101  <TIMESTAMP>    <PID> event.go:307] "Unable to write event (retry limit exceeded!)" event="<EVENT_OBJECT>,InvolvedObject:ObjectReference{Kind:Pod,Namespace:<NAMESPACE>,Name:<POD_NAME>,UID:<UUID>,APIVersion:v1,ResourceVersion:<NUMBER>,FieldPath:spec.initContainers{config},},Reason:BackOff,Message:Back-off restarting failed container config in pod cilium-kh8lj_kube-system(<UUID>),Source:EventSource{Component:kubelet,Host:epyc,},FirstTimestamp:<TIMESTAMP> UTC m=+<DECIMAL>,LastTimestamp:<TIMESTAMP> UTC m=+<DECIMAL>,Count:1,Type:Warning,EventTime:<TIMESTAMP> UTC,Series:nil,Action:,Related:nil,ReportingController:kubelet,ReportingInstance:epyc,}"  variation: not recorded (not computed for this group, or none)
 ...
-report: ~/.local/state/lessence/reports/run-<date>-<id>/report.jsonl  file: complete  input: complete  run: run-<date>-<id>  size: <n> bytes  groups: 64 total, 40 selected, 18 printed, 46 omitted
+report: ~/.local/state/lessence/reports/run-<date>-<id>/report.jsonl  file: complete  input: complete  run: run-<date>-<id>  size: <n> bytes  groups: 64 total, 64 selected, 64 printed, 0 omitted
 recipes (the report is JSONL; none of these prints the whole file):
   top 40 by count:   jq -r 'select(.type=="group")|"\(.count)\t\(.id)\t\(.normalized[0:120])"' -- '~/.local/state/lessence/reports/run-<date>-<id>/report.jsonl' | sort -rn | head -40
   ...
@@ -41,14 +36,17 @@ every CI build so the example is always real output.
 folded JSON of the run (one record per distinct event, with its count, its
 first and last raw lines and the values that varied), to
 `~/.local/state/lessence/reports/<run>/report.jsonl`. And it prints an
-**overview** on stdout, bounded to 16 KiB: the **briefing** (the summary block
-at the top), the **locator** (the line naming the report file and counting the
-groups it holds, shows and left out), a selection of the rarest and most
-frequent **groups** (one distinct event with its count), and four `jq` recipes
-that query the report by group id. The report is complete; stdout is a
-selection, and the locator says how many groups it left out.
+**overview** on stdout, the complete map of the log: the **briefing** (the
+summary block at the top), the **locator** (the line naming the report file and
+counting its groups), every **group** (one distinct event) on one line, and
+four `jq` recipes that query the report by group id. Error and warn groups come
+first, then the rarest, then the rest. Each line carries the count, the level,
+the first source line (`L1234`, ready for `sed -n 1234p`), the time span, the
+whole template and the top values of each varying slot. Folding makes it
+short; nothing is left out.
 
-`--overview all` prints every group with no budget. `--report-dir` moves the
+`--overview N` prints a short view of N groups inside `--overview-bytes`
+(default 16 KiB), and the locator counts what it left out. `--report-dir` moves the
 reports, `--report-max-bytes` caps one run (default 1G). lessence never deletes
 a report; `rm -r ~/.local/state/lessence/reports` when you want the space.
 
@@ -201,8 +199,8 @@ the release check refuses a table generated on older folding code.
 --report-dir <DIR>    Where the default run saves its report (default: $LESSENCE_REPORT_DIR, else $XDG_STATE_HOME/lessence/reports, else ~/.local/state/lessence/reports). A fresh run-YYYYmmdd-HHMMSS-8hex directory per run; the directory grows until you delete it (default text run only)
 --report-max-bytes <N>    Per-run cap on the report file (default 1G, supports K/M/G). Nothing bounds accumulated disk use across runs (default text run only)
 --no-report    Do not save a report: stream today's folded text to stdout and the briefing to stderr. Use this for `tail -f` and any live source — a source that never reaches EOF never gets a report. Every other mode writes no report already; there it does nothing [default: false]
---overview <N|all>    Groups to show in the stdout overview: N (default 40, max 10000), 0 for none, or `all` for every group with no byte budget (default text run only)
---overview-bytes <B>    Byte budget for the whole stdout overview (default 16384) (default text run only)
+--overview <N|all>    Groups to show in the stdout overview: `all` (the default) prints every group, one line each, with no byte budget; N (max 10000) prints a short view of N groups inside --overview-bytes; 0 prints none (default text run only)
+--overview-bytes <B>    Byte budget for the short view of --overview N (default 16384); a usage error without --overview N (default text run only)
 --sanitize-pii    Enable PII sanitization (mask email addresses and sensitive data, default: disabled) [default: false]
 --sanitize <ENTITY[:ACTION]>    Mask an entity: email, credential, host or ip, optionally with an action — redact (default) or pseudonym (a keyed tag such as <HOST:1a2b3c4d5e6f7a8b>, the same for the same value within a run, so masked hosts still fold; set LESSENCE_SANITIZE_KEY to make tags comparable across runs). Repeatable or comma-separated; --sanitize-pii equals --sanitize email,credential
 --max-line-length <MAX_LINE_LENGTH>    Maximum line length in bytes (skip lines exceeding this, supports K/M/G suffixes: 10M, 1G, default: 1M)

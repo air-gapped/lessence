@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""The gate's size check: default stdout/stderr bytes and tokens per corpus
-against the reviewed baseline in tests/fixtures, plus max(128, 1%).
+"""The gate's size check: default stdout bytes and tokens per group, and
+stderr bytes and tokens, per corpus against the reviewed baseline in
+tests/fixtures, plus max(128, 1%).
 
 Fails closed. A missing tokenizer, a missing baseline file, a corpus absent
 from the baseline, a missing field in a baseline entry, a tokenizer that is not the
@@ -9,14 +10,12 @@ baseline's digest is an error, never
 a skip. Creating the baseline is a separate, explicit operation (`bless`),
 never implied by an ordinary run.
 
-Two size numbers per stream, and they are not the same number:
-
-  * the 16 KiB bound is asserted on the actual, unmodified stdout bytes of
-    the run, because that is the promise the tool makes;
-  * the comparative metric replaces the one part of the overview whose size
-    says nothing about the overview — the report path, run id and byte size,
-    all of which vary with where the repository sits and when it ran — with
-    fixed placeholders, so the baseline is comparable across machines.
+The default run prints every group, so its stdout grows with the log and is
+compared per group: stdout bytes and tokens divided by the locator's group
+total. The measurement replaces the one part of the overview whose size says
+nothing about the overview — the report path, run id and byte size, all of
+which vary with where the repository sits and when it ran — with fixed
+placeholders, so the baseline is comparable across machines.
 
 Prints one JSON object and exits 0 even when it has errors; the caller reads
 `errors` and `over` and decides the verdict, so gate.json records the whole
@@ -34,9 +33,8 @@ import tempfile
 # Every field a baseline entry must carry. The four size fields are compared;
 # the rest are recorded per run so a change in what the overview selected is
 # visible next to the bytes it took.
-COMPARED = ("stdout_bytes", "stderr_bytes", "stdout_tokens", "stderr_tokens")
+COMPARED = ("stdout_bytes_per_group", "stdout_tokens_per_group", "stderr_bytes", "stderr_tokens")
 REQUIRED = COMPARED + ("corpus_sha256", "total", "selected", "printed", "omitted", "previewed")
-STDOUT_LIMIT = 16 * 1024
 ENCODING = "cl100k_base"
 
 LOCATOR = re.compile(
@@ -104,12 +102,6 @@ def main(argv):
                     % (path, run.returncode, run.stderr.decode("utf-8", "replace")[:300])
                 )
                 continue
-            if len(run.stdout) > STDOUT_LIMIT:
-                errors.append(
-                    "%s: stdout is %d bytes, over the %d-byte bound"
-                    % (name, len(run.stdout), STDOUT_LIMIT)
-                )
-
             def scrub(b):
                 s = b.decode("utf-8", "replace")
                 s = re.sub(
@@ -134,6 +126,14 @@ def main(argv):
                 entry[field] = int(counts.group(i + 1)) if counts else None
             if counts is None:
                 errors.append("%s: no locator line in stdout to read the counts from" % name)
+            total = entry["total"] or 0
+            for field in ("stdout_bytes", "stdout_tokens"):
+                value = entry[field]
+                entry[field + "_per_group"] = (
+                    None if value is None or total == 0 else round(value / total, 2)
+                )
+            if counts is not None and total == 0:
+                errors.append("%s: the locator counts no group to divide by" % name)
             measured[name] = entry
 
     over = []
@@ -173,7 +173,7 @@ def main(argv):
                 if value is None:
                     errors.append("%s: field %s was not measured" % (name, field))
                     continue
-                allowance = max(128, old // 100)
+                allowance = max(128, old / 100)
                 if value > old + allowance:
                     over.append(
                         {
@@ -208,7 +208,6 @@ def main(argv):
                 "tokenizer": tokenizer,
                 "baseline": os.path.basename(baseline_path),
                 "baseline_sha256": baseline_sha,
-                "stdout_limit_bytes": STDOUT_LIMIT,
                 "corpora_measured": len(measured),
                 "corpora_baselined": len(baseline),
                 "corpora": measured,

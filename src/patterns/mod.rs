@@ -438,6 +438,7 @@ pub struct LogLine {
     pub tokens: Vec<Token>,
     pub hash: u64,
     pub(crate) anchor: u64,
+    pub(crate) level: Option<crate::briefing::Level>,
     sim_cache: std::sync::OnceLock<SimTokens>,
 }
 
@@ -449,6 +450,7 @@ impl LogLine {
             tokens,
             hash,
             anchor: 0,
+            level: None,
             sim_cache: std::sync::OnceLock::new(),
         }
     }

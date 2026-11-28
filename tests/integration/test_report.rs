@@ -145,21 +145,33 @@ fn the_report_is_the_same_inventory_format_json_produces_on_every_corpus() {
 }
 
 #[test]
-fn default_stdout_stays_inside_sixteen_kib_on_every_corpus() {
+fn the_default_run_prints_every_group_on_every_corpus() {
     crate::common::sweep_corpora(&distilled_corpora(), |corpus| {
         let tmp = disk_backed_tmpdir();
         let run = run_default(tmp.path(), &[corpus.to_str().unwrap()]);
         assert!(run.status.success(), "{}", corpus.display());
-        assert!(
-            run.stdout.len() <= 16384,
-            "{}: {} bytes of stdout at default flags",
-            corpus.display(),
-            run.stdout.len()
-        );
+        let total = groups(&records(
+            &std::fs::read_to_string(report_file(tmp.path())).unwrap(),
+        ))
+        .len();
         let stdout = String::from_utf8(run.stdout).unwrap();
         assert!(
-            stdout.contains(" total, ") && stdout.contains(" omitted"),
-            "{}: the locator must count what it omitted",
+            stdout.contains(&format!(
+                "groups: {total} total, {total} selected, {total} printed, 0 omitted\n"
+            )),
+            "{}: the locator must count every group as printed",
+            corpus.display()
+        );
+        let printed: std::collections::BTreeSet<&str> = stdout
+            .lines()
+            .filter(|l| l.starts_with('['))
+            .filter_map(|l| l.split_once("x] id=").map(|(_, rest)| rest))
+            .filter_map(|rest| rest.split(' ').next())
+            .collect();
+        assert_eq!(
+            printed.len(),
+            total,
+            "{}: groups printed by the default run must equal groups total",
             corpus.display()
         );
     });
@@ -422,6 +434,11 @@ fn overview_above_the_maximum_and_all_with_a_byte_budget_are_usage_errors() {
 
     let err = usage_error(&["--overview=all", "--overview-bytes=1", fixture()]);
     assert!(err.contains("--overview-bytes"), "{err}");
+    let err = usage_error(&["--overview-bytes=1", fixture()]);
+    assert!(
+        err.contains("--overview-bytes applies only with --overview N"),
+        "{err}"
+    );
 
     let err = usage_error(&["--overview=lots", fixture()]);
     assert!(err.contains("'lots'"), "{err}");

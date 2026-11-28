@@ -35,7 +35,7 @@ check() { # check <name> <expected substring> <actual>
 stub_bin="$WORK/lessence"
 cat >"$stub_bin" <<'STUB'
 #!/usr/bin/env bash
-echo "report: /x/report.jsonl  file: complete  input: complete  run: r-1  size: 10 bytes  groups: 9 total, 4 selected, 3 printed, 6 omitted"
+echo "report: /x/report.jsonl  file: complete  input: complete  run: r-1  size: 10 bytes  groups: 1 total, 1 selected, 1 printed, 0 omitted"
 echo "previewed here: template"
 echo "briefing" >&2
 exit "${STUB_EXIT:-0}"
@@ -85,17 +85,17 @@ out="$(size "$holed" | errors_of)"
 check "missing field fails" "baseline tiny is missing field stderr_tokens" "$out"
 
 # 5. A genuine growth fails, naming corpus and field. Shrink the baseline's
-#    stdout_bytes far below what the stub prints.
+#    stdout_bytes_per_group far below what the stub prints for its one group.
 grown="$WORK/grown.json"
 python3 -c '
 import json, sys
 d = json.load(open(sys.argv[1]))
-d["corpora"]["tiny"]["stdout_bytes"] = 10
+d["corpora"]["tiny"]["stdout_bytes_per_group"] = 10
 json.dump(d, open(sys.argv[2], "w"))
 ' "$base" "$grown"
 out="$(size "$grown" | over_of)"
 check "growth fails, names the corpus" '"corpus": "tiny"' "$out"
-check "growth fails, names the field" '"field": "stdout_bytes"' "$out"
+check "growth fails, names the field" '"field": "stdout_bytes_per_group"' "$out"
 
 # 5b. A baseline made with another tokenizer is not the pinned comparison.
 retok="$WORK/retok.json"
@@ -127,16 +127,15 @@ check "unmeasured baselined corpus fails" "corpus tiny is in the baseline but wa
 out="$(STUB_EXIT=3 size "$base" | errors_of)"
 check "a failed run is an error" "exited 3" "$out"
 
-# 7. stdout over 16 KiB is an error even when the baseline agrees.
-big="$WORK/lessence-big"
-cat >"$big" <<'STUB'
+# 7. A locator that counts no group leaves nothing to divide by: an error.
+nogroups="$WORK/lessence-nogroups"
+cat >"$nogroups" <<'STUB'
 #!/usr/bin/env bash
-printf 'report: x  groups: 1 total, 1 selected, 1 printed, 0 omitted\n'
-head -c 20000 /dev/zero | tr '\0' 'x'
+printf 'report: x  groups: 0 total, 0 selected, 0 printed, 0 omitted\n'
 STUB
-chmod +x "$big"
-out="$(python3 "$ROOT/scripts/gate-size.py" "$big" "$base" "$corpus" "" | errors_of)"
-check "over-16-KiB stdout is an error" "over the 16384-byte bound" "$out"
+chmod +x "$nogroups"
+out="$(python3 "$ROOT/scripts/gate-size.py" "$nogroups" "$base" "$corpus" "" | errors_of)"
+check "a run with no group is an error" "the locator counts no group to divide by" "$out"
 
 # ── RSS: the same three failure branches, with a stubbed /usr/bin/time ─────
 GATE_DIR="$WORK/gate"

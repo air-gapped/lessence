@@ -73,6 +73,7 @@ struct PatternGroup {
     /// Such a group takes only exact copies of its founder: any other line
     /// it took would be a join the line's first fitting group never made.
     refugee: bool,
+    level: Option<crate::briefing::Level>,
 }
 
 #[derive(Debug)]
@@ -195,6 +196,7 @@ impl PatternGroup {
     fn new_at(line: LogLine, position: usize, location: LineLocation) -> Self {
         Self {
             template: line.normalized().to_string(),
+            level: line.level,
             lines: vec![line],
             position,
             first_line_no: location.line_no,
@@ -260,12 +262,18 @@ impl PatternGroup {
     ) {
         self.apply_template_edits(edits);
         self.assert_claim_holds(line.normalized());
+        self.level = crate::briefing::Level::most_severe(self.level, line.level);
         self.lines.push(line);
         self.last_line_no = location.line_no;
         self.last_position = position;
         self.last_source_id = location.source_id;
         self.count += 1;
         self.assert_members_held();
+    }
+
+    fn is_error_or_warn(&self) -> bool {
+        self.level
+            .is_some_and(crate::briefing::Level::is_error_or_warn)
     }
 
     fn assert_members_held(&self) {
@@ -275,6 +283,7 @@ impl PatternGroup {
     fn absorb(&mut self, mut other: PatternGroup) {
         debug_assert_eq!(self.template, other.template);
         self.count += other.count;
+        self.level = crate::briefing::Level::most_severe(self.level, other.level);
         self.timeline.absorb(std::mem::take(&mut other.timeline));
         let other_is_later = other.last_position > self.last_position;
         if other_is_later {
@@ -395,6 +404,7 @@ pub struct PatternFolder {
     json_omitted_by_top: usize,
     json_omitted_by_summary_cap: usize,
     json_omitted_by_fit: usize,
+    json_omitted_error_warn: usize,
     json_capped_entries: usize,
     json_uncomputed_variation_groups: usize,
     json_sampled_entries: usize,
@@ -472,7 +482,11 @@ impl FoldingStats {
         }
     }
 
-    fn record_briefing_line(&mut self, tokens: &[Token], line: &str) {
+    fn record_briefing_line(
+        &mut self,
+        tokens: &[Token],
+        line: &str,
+    ) -> Option<crate::briefing::Level> {
         let format = crate::briefing::format_from_line(tokens, line);
         let level = crate::briefing::level_from_tokens(tokens, line);
         match format {
@@ -491,6 +505,7 @@ impl FoldingStats {
                 crate::briefing::Level::Trace => self.level_trace += 1,
             }
         }
+        level
     }
 
     fn record_span(&mut self, tokens: &[Token]) -> Option<i64> {
@@ -668,6 +683,8 @@ struct TimeRange {
 struct GroupRecord {
     id: usize,
     count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    level: Option<&'static str>,
     token_types: Vec<&'static str>,
     normalized: String,
     first: LineRef,
@@ -705,6 +722,7 @@ struct GroupCompleteness {
     omitted_by_top: Count,
     omitted_by_summary_cap: Count,
     omitted_by_fit: Count,
+    omitted_error_warn: Count,
     fragmented_by_retention_cap: usize,
 }
 
@@ -3267,6 +3285,7 @@ impl PatternFolder {
             json_omitted_by_top: 0,
             json_omitted_by_summary_cap: 0,
             json_omitted_by_fit: 0,
+            json_omitted_error_warn: 0,
             json_capped_entries: 0,
             json_uncomputed_variation_groups: 0,
             json_sampled_entries: 0,
@@ -3747,6 +3766,7 @@ impl PatternFolder {
             if i < n {
                 top_groups.push((count, group));
             } else {
+                self.json_omitted_error_warn += usize::from(group.is_error_or_warn());
                 self.account_savings(&group);
                 let (first_epoch, last_epoch) = group_epoch_range(&group);
                 self.stats.template_counts.record(
@@ -3759,9 +3779,11 @@ impl PatternFolder {
         }
 
         let mut output = Vec::new();
+        let mut error_warn_shown = Vec::new();
         for (count, group) in top_groups {
             if let Dispatched::Shown(rendered) = self.format_group_dispatch(&group)? {
                 output.push((count, rendered.text));
+                error_warn_shown.push(group.is_error_or_warn());
             }
         }
 
@@ -3770,6 +3792,10 @@ impl PatternFolder {
                 let show = budget.saturating_sub(1);
                 let truncated = output.len() - show;
                 output.truncate(show);
+                self.json_omitted_error_warn += error_warn_shown[show..]
+                    .iter()
+                    .filter(|&&severe| severe)
+                    .count();
                 truncated
             }
             _ => 0,
@@ -3853,7 +3879,7 @@ impl PatternFolder {
 
     fn place_line(
         &mut self,
-        normalized_line: LogLine,
+        mut normalized_line: LogLine,
         location: Option<LineLocation>,
     ) -> Result<()> {
         self.position_counter += 1;
@@ -3861,12 +3887,17 @@ impl PatternFolder {
             self.stats.patterns_detected += 1;
             self.count_pattern_types(&normalized_line.tokens);
         }
-        self.stats
+        normalized_line.level = self
+            .stats
             .record_briefing_line(&normalized_line.tokens, &normalized_line.original);
         let epoch = self.stats.record_span(&normalized_line.tokens);
 
         self.cluster_line_timed(normalized_line, location, epoch);
         Ok(())
+    }
+
+    pub fn set_overview_omitted_error_warn(&mut self, omitted: usize) {
+        self.json_omitted_error_warn = omitted;
     }
 
     pub fn get_stats(&self) -> &FoldingStats {

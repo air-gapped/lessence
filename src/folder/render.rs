@@ -138,6 +138,7 @@ impl PatternFolder {
         let record = GroupRecord {
             id,
             count: group.count(),
+            level: group.level.map(crate::briefing::Level::name),
             token_types: token_types.into_iter().collect(),
             normalized: group.template().to_string(),
             first: LineRef {
@@ -415,6 +416,7 @@ impl PatternFolder {
                         omitted_by_top: Count::exact(self.json_omitted_by_top),
                         omitted_by_summary_cap: Count::exact(self.json_omitted_by_summary_cap),
                         omitted_by_fit: Count::exact(self.json_omitted_by_fit),
+                        omitted_error_warn: Count::exact(self.json_omitted_error_warn),
                         fragmented_by_retention_cap:
                             FRAGMENTED_BY_RETENTION_CAP_IS_ZERO_SINCE_RETENTION_WAS_REMOVED_AND_STAYS_FOR_SCHEMA_STABILITY,
                     },

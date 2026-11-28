@@ -105,6 +105,7 @@ Two record types, discriminated by the `type` field:
 | `type` | string | Always `"group"` for group records. |
 | `id` | integer | Monotonic counter within a run. Stable: 0 for the first group flushed, 1 for the second, and so on. Resets per invocation. |
 | `count` | integer | Number of input lines that joined this group. For a group of 1, this is 1 (no folding). |
+| `level` | string, optional | The most severe level among the group's members (`fatal`, `error`, `warn`, `info`, `debug`, `trace`), by the same per-line classifier as `briefing.levels`. Absent when no member carries a level. |
 | `token_types` | array of strings | Sorted list of token type discriminant names that appeared in the group's first or last line. UPPERCASE convention. Deterministic across runs. |
 | `normalized` | string | The first line's normalized form (variable parts replaced with `<TOKEN>` placeholders). This is the "template" that agents group lines by. A placeholder replaces a field's value and keeps its name (`timeout=<KEY_VALUE>`, `podStartSLOduration=<DURATION_FIELD>`), and a generated name keeps its component (`nginx-<SUFFIX>`); a log level (`[error]`, `level=info`) is never replaced. PII-masked if `--sanitize-pii` is set. |
 | `first.source` | string \| null | Explicit input filename exactly as supplied to lessence, or null for stdin. |
@@ -257,6 +258,7 @@ Exactly one, at the end of the stream.
       "omitted_by_top": {"value": 0, "kind": "exact"},
       "omitted_by_summary_cap": {"value": 0, "kind": "exact"},
       "omitted_by_fit": {"value": 0, "kind": "exact"},
+      "omitted_error_warn": {"value": 0, "kind": "exact"},
       "fragmented_by_retention_cap": 0
     },
     "variation_values": {
@@ -296,7 +298,10 @@ Every omission count is an object with `value` and `kind`, with one exception,
 
 `input` reports exact overlong-line skips, an unknown remainder after
 `--max-lines`, and failed input sources. `groups` reports exact omissions from
-`--top`, the 30-pattern JSON `--summary` cap, and `--fit`. `variation_values`
+`--top`, the 30-pattern JSON `--summary` cap, and `--fit`; `omitted_error_warn` is how
+many of those omitted groups hold a fatal, error or warn member, and in a saved
+report how many such groups the `--overview N` view left out (0 by default,
+where every group prints). `variation_values`
 aggregates bounded samples and rollup caps; groups below `--min-collapse` have
 no computed rollup and therefore make the omitted-value count unknown.
 

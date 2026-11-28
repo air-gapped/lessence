@@ -8973,3 +8973,87 @@ fn a_closed_reader_is_returned_to_the_library_caller_not_turned_into_an_exit() {
         crate::output::Reader::Closed
     );
 }
+
+#[test]
+fn omitted_error_warn_counts_the_error_and_warn_groups_top_and_fit_leave_out() {
+    let mut f = make_folder_json();
+    for (line, n) in [
+        ("INFO alpha cache warmed", 5),
+        ("ERROR bravo disk failed", 4),
+        ("INFO charlie queue drained", 3),
+        ("WARN delta link slow", 2),
+        ("INFO echo index rebuilt", 1),
+    ] {
+        for _ in 0..n {
+            f.process_line(line).unwrap();
+        }
+    }
+    f.finish_top_n(3, Some(2), false).unwrap();
+    let v = summary_json(&f);
+    let groups = &v["completeness"]["groups"];
+    assert_eq!(groups["omitted_by_top"]["value"], 2, "{groups}");
+    assert_eq!(groups["emitted"], 1, "{groups}");
+    assert_eq!(groups["omitted_by_fit"]["value"], 2, "{groups}");
+    assert_eq!(
+        groups["omitted_error_warn"],
+        serde_json::json!({"value": 2, "kind": "exact"}),
+        "bravo is cut by fit, delta by top: {groups}"
+    );
+}
+
+#[test]
+fn a_group_keeps_the_most_severe_level_of_its_members_through_joins_and_absorbs() {
+    use crate::briefing::Level;
+    let leveled = |level| {
+        let mut line = make_line("job done", vec![]);
+        line.level = level;
+        line
+    };
+    let mut group = PatternGroup::new(leveled(Some(Level::Info)), 0);
+    group.add_line(leveled(Some(Level::Warn)), 1);
+    assert_eq!(group.level, Some(Level::Warn));
+    group.absorb(PatternGroup::new(leveled(Some(Level::Error)), 2));
+    assert_eq!(group.level, Some(Level::Error));
+    group.add_line(leveled(None), 3);
+    group.add_line(leveled(Some(Level::Debug)), 4);
+    assert_eq!(
+        group.level,
+        Some(Level::Error),
+        "a milder member changes nothing"
+    );
+}
+
+#[test]
+fn a_group_record_states_its_level_right_after_the_count() {
+    let mut f = make_folder_json();
+    let mut line = make_line("job done", vec![]);
+    line.level = Some(crate::briefing::Level::Fatal);
+    let group = PatternGroup::new(line, 0);
+    let json = f
+        .format_group_json(&group, f.masked_rollup(BTreeMap::new()))
+        .unwrap();
+    assert_eq!(
+        crate::overview::writer_group_level(&json),
+        Some("fatal"),
+        "{json}"
+    );
+    let unleveled = PatternGroup::new(make_line("job done", vec![]), 1);
+    let json = f
+        .format_group_json(&unleveled, f.masked_rollup(BTreeMap::new()))
+        .unwrap();
+    assert!(!json.contains("\"level\""), "{json}");
+}
+
+#[test]
+fn the_overview_count_set_before_the_summary_is_the_one_the_summary_states() {
+    let mut f = make_folder_json();
+    f.process_line("ERROR bravo disk failed").unwrap();
+    f.finish_top_n(10, None, false).unwrap();
+    f.set_overview_omitted_error_warn(7);
+    let v = summary_json(&f);
+    assert_eq!(
+        v["completeness"]["groups"]["omitted_error_warn"],
+        serde_json::json!({"value": 7, "kind": "exact"}),
+        "{v}"
+    );
+}

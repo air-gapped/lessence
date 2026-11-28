@@ -427,10 +427,10 @@ rm -rf "$GATE_REPORTS"
 # corpus against the reviewed baseline in tests/fixtures, + max(128, 1%).
 # scripts/gate-size.py fails closed — no tokenizer, no baseline, a corpus
 # missing from it or a missing field are errors, not skips — and creating the
-# baseline is the separate, explicit GATE_BLESS_SIZE=1 operation. The 16 KiB
-# bound is asserted there on the run's actual stdout bytes; only the
-# comparative metric replaces the variable locator text (report path, run id,
-# byte size) with placeholders, so the baseline travels between machines.
+# baseline is the separate, explicit GATE_BLESS_SIZE=1 operation. The default
+# run prints every group, so stdout is compared per group (bytes and tokens
+# over the locator's total); the variable locator text (report path, run id,
+# byte size) becomes placeholders, so the baseline travels between machines.
 
 size_corpora=()
 for name in "${distilled_corpora[@]}"; do

@@ -32,6 +32,7 @@
 ##    template_present=T the first group's normalized template MUST contain T
 ##    out_absent=T       stdout must NOT contain T
 ##    out_present=T      stdout must contain T
+##    overview_present=T the default run's overview (report saved, stdout bounded) must contain T
 ##    err_present=T      stderr must contain T
 ##    exit=N             the process must exit with status N
 ##  `\e` in an expectation or an input line means the escape byte.
@@ -5379,3 +5380,116 @@ E0314 08:13:03.123453    2211 pod_workers.go:1301] "Error syncing pod, skipping"
 E0314 08:14:04.123454    2211 pod_workers.go:1301] "Error syncing pod, skipping" err="[failed to \"StartContainer\" for \"cart\" with CrashLoopBackOff: \"back-off 5m0s restarting failed container=cart pod=cart-7f9c4-abcde_shop(1b2c3d4e-0000-4a5b-8c9d-111111111111)\", failed to \"StartContainer\" for \"cart-sidecar\" with CrashLoopBackOff: \"back-off 5m0s restarting failed container=cart-sidecar pod=cart-7f9c4-abcde_shop(1b2c3d4e-0000-4a5b-8c9d-111111111111)\"]" pod="shop/cart-7f9c4-abcde" podUID="1b2c3d4e-0000-4a5b-8c9d-111111111111"
 E0314 08:15:05.123455    2211 pod_workers.go:1301] "Error syncing pod, skipping" err="[failed to \"KillContainer\" for \"cart\" with KillContainerError: \"rpc error: code = Unavailable desc = connection closed\", failed to \"KillPodSandbox\" for \"5f607182-0000-4a5b-8c9d-555555555555\" with KillPodSandboxError: \"rpc error\"]" pod="shop/cart-7f9c4-uvwxy" podUID="5f607182-0000-4a5b-8c9d-555555555555"
 E0314 08:16:06.123456    2211 pod_workers.go:1301] "Error syncing pod, skipping" err="[failed to \"KillContainer\" for \"ledger\" with KillContainerError: \"rpc error: code = Unavailable desc = connection closed\", failed to \"KillPodSandbox\" for \"60718293-0000-4a5b-8c9d-666666666666\" with KillPodSandboxError: \"rpc error\"]" pod="shop/ledger-55d8b-zabcd" podUID="60718293-0000-4a5b-8c9d-666666666666"
+##CASE lessence-ibht overview_present=ERROR replica quorum lost on shard
+##WHY an error group is printed in the default overview though fifty busier
+##WHY and rarer info groups fill its forty-group selection
+##FROM invented; kubelet showed 142 of its 153 error/warn groups outside the default view
+INFO amber zinnia pool drained once
+INFO birch yucca pool flushed once
+INFO cedar wren pool rotated once
+INFO delta vesper pool sealed once
+INFO ember upland pool mapped once
+INFO fjord thistle pool pruned once
+INFO grove sorrel pool warmed once
+INFO harbor russet pool cooled once
+INFO island quill pool indexed once
+INFO juniper plume pool parked once
+INFO kestrel onyx pool drained once
+INFO lagoon nimbus pool flushed once
+INFO meadow marble pool rotated once
+INFO nectar lotus pool sealed once
+INFO orchid kelp pool mapped once
+INFO pebble jasper pool pruned once
+INFO quartz indigo pool warmed once
+INFO raven heron pool cooled once
+INFO saffron garnet pool indexed once
+INFO tundra falcon pool parked once
+INFO umber dune pool drained once
+INFO violet cobalt pool flushed once
+INFO willow basalt pool rotated once
+INFO xenon acorn pool sealed once
+INFO yarrow zephyr pool mapped once
+INFO zephyr yarrow cache pruned thrice
+INFO zephyr yarrow cache pruned thrice
+INFO zephyr yarrow cache pruned thrice
+INFO acorn xenon cache warmed thrice
+INFO acorn xenon cache warmed thrice
+INFO acorn xenon cache warmed thrice
+INFO basalt willow cache cooled thrice
+INFO basalt willow cache cooled thrice
+INFO basalt willow cache cooled thrice
+INFO cobalt violet cache indexed thrice
+INFO cobalt violet cache indexed thrice
+INFO cobalt violet cache indexed thrice
+INFO dune umber cache parked thrice
+INFO dune umber cache parked thrice
+INFO dune umber cache parked thrice
+INFO falcon tundra cache drained thrice
+INFO falcon tundra cache drained thrice
+INFO falcon tundra cache drained thrice
+INFO garnet saffron cache flushed thrice
+INFO garnet saffron cache flushed thrice
+INFO garnet saffron cache flushed thrice
+INFO heron raven cache rotated thrice
+INFO heron raven cache rotated thrice
+INFO heron raven cache rotated thrice
+INFO indigo quartz cache sealed thrice
+INFO indigo quartz cache sealed thrice
+INFO indigo quartz cache sealed thrice
+INFO jasper pebble cache mapped thrice
+INFO jasper pebble cache mapped thrice
+INFO jasper pebble cache mapped thrice
+INFO kelp orchid cache pruned thrice
+INFO kelp orchid cache pruned thrice
+INFO kelp orchid cache pruned thrice
+INFO lotus nectar cache warmed thrice
+INFO lotus nectar cache warmed thrice
+INFO lotus nectar cache warmed thrice
+INFO marble meadow cache cooled thrice
+INFO marble meadow cache cooled thrice
+INFO marble meadow cache cooled thrice
+INFO nimbus lagoon cache indexed thrice
+INFO nimbus lagoon cache indexed thrice
+INFO nimbus lagoon cache indexed thrice
+INFO onyx kestrel cache parked thrice
+INFO onyx kestrel cache parked thrice
+INFO onyx kestrel cache parked thrice
+INFO plume juniper cache drained thrice
+INFO plume juniper cache drained thrice
+INFO plume juniper cache drained thrice
+INFO quill island cache flushed thrice
+INFO quill island cache flushed thrice
+INFO quill island cache flushed thrice
+INFO russet harbor cache rotated thrice
+INFO russet harbor cache rotated thrice
+INFO russet harbor cache rotated thrice
+INFO sorrel grove cache sealed thrice
+INFO sorrel grove cache sealed thrice
+INFO sorrel grove cache sealed thrice
+INFO thistle fjord cache mapped thrice
+INFO thistle fjord cache mapped thrice
+INFO thistle fjord cache mapped thrice
+INFO upland ember cache pruned thrice
+INFO upland ember cache pruned thrice
+INFO upland ember cache pruned thrice
+INFO vesper delta cache warmed thrice
+INFO vesper delta cache warmed thrice
+INFO vesper delta cache warmed thrice
+INFO wren cedar cache cooled thrice
+INFO wren cedar cache cooled thrice
+INFO wren cedar cache cooled thrice
+INFO yucca birch cache indexed thrice
+INFO yucca birch cache indexed thrice
+INFO yucca birch cache indexed thrice
+INFO zinnia amber cache parked thrice
+INFO zinnia amber cache parked thrice
+INFO zinnia amber cache parked thrice
+ERROR replica quorum lost on shard
+ERROR replica quorum lost on shard
+##CASE lessence-xs1f overview_present=[2x] id=0 warn L1 - → -  {"level":"warn","source":"agent","kind":"policy","verdict":"deny","alpha":"delta","bravo":"kilo","charlie":"romeo","delta":"yankee","echo":"foxtrot","foxtrot":"mike","golf":"tango","hotel":"alpha","india":"hotel","juliet":"oscar","kilo":"victor","lima":"charlie","mike":"juliet","november":"quebec","oscar":"xray","papa":"echo","quebec":"lima","romeo":"sierra","sierra":"zulu","tango":"golf","event":<VARIES>,"outcome":"logged"}  variation: STRUCTURED_MESSAGE=1 …[report kept 0]  VARIES=2 ["file_open_blocked"|"socket_connect_blocked"]
+##WHY two wide events that agree for their first 400 bytes and name a different
+##WHY event late in the line both read on one line of the default map, with the
+##WHY whole template, the first line number and the values of the slot
+##FROM invented; k8s_tetragon and k8s_apiserver_audit events differ late in a wide line
+{"level":"warn","source":"agent","kind":"policy","verdict":"deny","alpha":"delta","bravo":"kilo","charlie":"romeo","delta":"yankee","echo":"foxtrot","foxtrot":"mike","golf":"tango","hotel":"alpha","india":"hotel","juliet":"oscar","kilo":"victor","lima":"charlie","mike":"juliet","november":"quebec","oscar":"xray","papa":"echo","quebec":"lima","romeo":"sierra","sierra":"zulu","tango":"golf","event":"socket_connect_blocked","outcome":"logged"}
+{"level":"warn","source":"agent","kind":"policy","verdict":"deny","alpha":"delta","bravo":"kilo","charlie":"romeo","delta":"yankee","echo":"foxtrot","foxtrot":"mike","golf":"tango","hotel":"alpha","india":"hotel","juliet":"oscar","kilo":"victor","lima":"charlie","mike":"juliet","november":"quebec","oscar":"xray","papa":"echo","quebec":"lima","romeo":"sierra","sierra":"zulu","tango":"golf","event":"file_open_blocked","outcome":"logged"}

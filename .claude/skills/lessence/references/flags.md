@@ -27,16 +27,17 @@ for a specific count, or drill into specific patterns with default mode.
 A default run (`lessence app.log`, no `--format` and none of `--summary`,
 `--top`, `--fit`, `--preflight`, `--explain`) writes the **complete** folded
 JSON of the run — the same schema-1 records `--format json` emits — to a file,
-and prints a **bounded overview** of that file on stdout. The report holds
-every group; stdout is a view that declares everything it leaves out.
+and prints an **overview** of that file on stdout: every group, one line each.
+`--overview N` asks for a short view instead, which declares everything it
+leaves out.
 
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--report-dir DIR` | `$LESSENCE_REPORT_DIR`, else `$XDG_STATE_HOME/lessence/reports`, else `~/.local/state/lessence/reports` | Where the run directory `run-<UTC date>-<8 hex>` is created (0700, report file 0600). Never the working directory. |
 | `--report-max-bytes N` | `1G` | Per-run cap on the report file. K/M/G suffixes. Nothing bounds accumulated disk use; **the directory grows until you delete it**. |
 | `--no-report` | off | Write no report: stream the folded text to stdout and the briefing to stderr, exactly as before this feature. Accepted in every other mode too, where it does nothing: they write no report already. |
-| `--overview N\|all` | `40` | Groups in the stdout overview. `0` prints none; `all` prints every group in report order with no byte budget and no preview cuts. Max 10000. |
-| `--overview-bytes B` | `16384` | Byte budget for the whole overview — briefing, locators, entries and recipes together. Usage error with `--overview all`. |
+| `--overview N\|all` | `all` | Groups in the stdout overview. `all` prints every group, one line each, error/warn first, then rarest first, with no byte budget and the whole template. `N` prints a short view of N groups inside `--overview-bytes`; `0` prints none. Max 10000. |
+| `--overview-bytes B` | `16384` | Byte budget for the whole short view of `--overview N` — briefing, locators, entries and recipes together. Usage error without `--overview N`. |
 
 The four that shape a report (`--report-dir`, `--report-max-bytes`,
 `--overview`, `--overview-bytes`) apply to the default run only; with any
@@ -59,12 +60,22 @@ How to read the overview:
    a truncated capture keeps one of them. It names the report path, whether the
    file is complete, whether the input was complete or `degraded(<codes>)`, the
    run id, the report size, and `<total> total, <selected> selected, <printed>
-   printed, <omitted> omitted`. `printed < selected` means the byte budget cut
-   the rest off; the report still has them.
-2. The **entries** are the rarest half and the most frequent half of the
-   selection, shown by ascending group id. A template over 1024 bytes and
-   samples over 80 bytes are previewed, and the entry says `previewed here:
-   template, samples` when this screen cut anything.
+   printed, <omitted> omitted`. By default every group prints and nothing is
+   omitted. Under `--overview N`, `(<n> of them error/warn; --overview all
+   prints every group)` follows when error/warn groups were left out, and
+   `printed < selected` means the byte budget cut the rest off; the report
+   still has them.
+2. By default the **entries** are every group, one line each: groups with a
+   fatal or error member, then warn, then the rest, rarest first within each:
+   `[<count>x] id=<id> <level> L<first line> <first seen> → <last seen>  <template>  variation: …`.
+   `L<n>` is the group's first line in the source (`sed -n '<n>p'`); the
+   template is whole; the values are the top three of each slot. Under
+   `--overview N` the entries are the error/warn groups, then the rarest half
+   and the most frequent half of the rest, shown by ascending group id; an
+   error/warn group that does not fit in full prints as one line cut at 64
+   bytes with `…`, a template over 1024 bytes and samples over 80 bytes are
+   previewed, and the entry says `previewed here: template, samples` when
+   this screen cut anything.
 3. **Two different omissions, never conflated.** `previewed here` is what the
    screen cut; `report-sampled` on the `variation:` line is what the *report*
    itself does not hold, because the rollup hit its cap. The count kind is on
@@ -258,8 +269,8 @@ sections above explain, this block is the authoritative list.
 --report-dir <DIR>    Where the default run saves its report (default: $LESSENCE_REPORT_DIR, else $XDG_STATE_HOME/lessence/reports, else ~/.local/state/lessence/reports). A fresh run-YYYYmmdd-HHMMSS-8hex directory per run; the directory grows until you delete it (default text run only)
 --report-max-bytes <N>    Per-run cap on the report file (default 1G, supports K/M/G). Nothing bounds accumulated disk use across runs (default text run only)
 --no-report    Do not save a report: stream today's folded text to stdout and the briefing to stderr. Use this for `tail -f` and any live source — a source that never reaches EOF never gets a report. Every other mode writes no report already; there it does nothing [default: false]
---overview <N|all>    Groups to show in the stdout overview: N (default 40, max 10000), 0 for none, or `all` for every group with no byte budget (default text run only)
---overview-bytes <B>    Byte budget for the whole stdout overview (default 16384) (default text run only)
+--overview <N|all>    Groups to show in the stdout overview: `all` (the default) prints every group, one line each, with no byte budget; N (max 10000) prints a short view of N groups inside --overview-bytes; 0 prints none (default text run only)
+--overview-bytes <B>    Byte budget for the short view of --overview N (default 16384); a usage error without --overview N (default text run only)
 --sanitize-pii    Enable PII sanitization (mask email addresses and sensitive data, default: disabled) [default: false]
 --sanitize <ENTITY[:ACTION]>    Mask an entity: email, credential, host or ip, optionally with an action — redact (default) or pseudonym (a keyed tag such as <HOST:1a2b3c4d5e6f7a8b>, the same for the same value within a run, so masked hosts still fold; set LESSENCE_SANITIZE_KEY to make tags comparable across runs). Repeatable or comma-separated; --sanitize-pii equals --sanitize email,credential
 --max-line-length <MAX_LINE_LENGTH>    Maximum line length in bytes (skip lines exceeding this, supports K/M/G suffixes: 10M, 1G, default: 1M)

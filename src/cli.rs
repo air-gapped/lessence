@@ -95,8 +95,8 @@ Are you an AI agent? Use these ONLY IF your task specifically asks you to.
   Flag reference for agents:   lessence --skill flags
   Machine-readable output:     --format json (or --json); --explain says why lines fold or split
   Orientation before folding:  --preflight
-  The default run saves the complete folded JSON report to a file and prints a bounded
-  overview with that path; --no-report for `tail -f` or any source without an EOF
+  The default run saves the complete folded JSON report to a file and prints every group,
+  one line each, with that path; --no-report for `tail -f` or any source without an EOF
 Humans: lessence --help-human";
 
 pub const HELP_HUMAN: &str = "\
@@ -108,7 +108,7 @@ lessence folds a repetitive log into its distinct events with counts, and keeps 
   lessence --fit app.log             one-screen overview, no scrolling
   lessence -q app.log                fold without the briefing
 
-A run saves its full report to a file and prints a short overview naming that path; the
+A run saves its full report to a file and prints every group, one line each, naming that path; the
 report directory grows until you delete it, and `--no-report` turns the whole thing off.
 
 Nothing is dropped silently: the report holds every group, and everything the overview
@@ -218,14 +218,15 @@ pub struct Cli {
     #[arg(long, help_heading = "Output")]
     pub no_report: bool,
 
-    /// Groups to show in the stdout overview: N (default 40, max 10000), 0
-    /// for none, or `all` for every group with no byte budget (default text
-    /// run only)
+    /// Groups to show in the stdout overview: `all` (the default) prints
+    /// every group, one line each, with no byte budget; N (max 10000) prints a
+    /// short view of N groups inside --overview-bytes; 0 prints none (default
+    /// text run only)
     #[arg(long, value_name = "N|all", help_heading = "Output")]
     pub overview: Option<String>,
 
-    /// Byte budget for the whole stdout overview (default 16384) (default
-    /// text run only)
+    /// Byte budget for the short view of --overview N (default 16384); a
+    /// usage error without --overview N (default text run only)
     #[arg(long, value_name = "B", help_heading = "Output")]
     pub overview_bytes: Option<usize>,
 
@@ -327,7 +328,7 @@ impl Cli {
     }
 
     pub fn report_plan(&self, run: RunShape) -> Result<ReportPlan, String> {
-        use crate::overview::{DEFAULT_BYTES, DEFAULT_ENTRIES, Entries, MAX_ENTRIES};
+        use crate::overview::{DEFAULT_BYTES, Entries, MAX_ENTRIES};
 
         let named: Vec<&str> = [
             (self.report_dir.is_some(), "--report-dir"),
@@ -362,8 +363,7 @@ impl Cli {
         }
 
         let entries = match self.overview.as_deref() {
-            None => Entries::Count(DEFAULT_ENTRIES),
-            Some("all") => Entries::All,
+            None | Some("all") => Entries::All,
             Some(raw) => {
                 let n: usize = raw.parse().map_err(|_| {
                     format!(
@@ -381,7 +381,7 @@ impl Cli {
 
         if entries == Entries::All && self.overview_bytes.is_some() {
             return Err(
-                "--overview all has no byte budget; drop --overview-bytes or pick --overview N"
+                "--overview-bytes applies only with --overview N: the default prints every group with no byte budget; drop --overview-bytes or pick --overview N"
                     .to_string(),
             );
         }

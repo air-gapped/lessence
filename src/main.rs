@@ -539,9 +539,41 @@ fn finish_report(
     elapsed: Duration,
     already_failing: bool,
 ) -> Result<()> {
+    let mut briefing = None;
+    let mut overview_plan = None;
     let mut complete = || -> Result<lessence::report::Finished> {
         for output in folder.finish()? {
             spool.write_record(&output)?;
+        }
+        if config.stats && !config.stats_json {
+            let mut buf = Vec::new();
+            folder.print_stats(&mut buf)?;
+            briefing = Some(String::from_utf8(buf)?);
+        }
+        if spool.index().is_some() {
+            let partial = spool.flushed_partial()?.to_path_buf();
+            let locator = lessence::overview::Locator {
+                path: spool.final_path(),
+                file: lessence::report::Finished::Durable,
+                input: lessence::overview::InputState::from_degraded_codes(
+                    folder.input_degraded_codes(),
+                ),
+                run_id: spool.run_id(),
+                size_bytes: spool.bytes_written(),
+            };
+            if let Some(index) = spool.index()
+                && let Ok(Some(plan)) = lessence::overview::plan_overview(
+                    &partial,
+                    &locator,
+                    settings.entries,
+                    settings.budget,
+                    briefing.as_deref(),
+                    index,
+                )
+            {
+                folder.set_overview_omitted_error_warn(plan.omitted_error_warn());
+                overview_plan = Some(plan);
+            }
         }
         let mut summary = Vec::new();
         folder.print_summary_json(&mut summary, elapsed)?;
@@ -578,19 +610,12 @@ fn finish_report(
     if config.stats_json {
         folder.print_stats_json(elapsed, &mut io::stderr().lock())?;
     }
-    let briefing = if config.stats && !config.stats_json {
-        let mut buf = Vec::new();
-        folder.print_stats(&mut buf)?;
-        Some(String::from_utf8(buf)?)
-    } else {
-        None
-    };
 
     #[cfg(feature = "test-hooks")]
     truncate_report_for_test(&spool)?;
 
     let mut stdout = lessence::output::ClosedPipeIsEarlyStop::new(io::stdout());
-    let result = lessence::overview::render(
+    let result = lessence::overview::render_planned(
         &mut stdout,
         spool.final_path(),
         &locator,
@@ -598,6 +623,7 @@ fn finish_report(
         settings.budget,
         briefing.as_deref(),
         index,
+        overview_plan,
     );
     match result {
         Ok(()) => {

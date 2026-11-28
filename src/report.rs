@@ -348,6 +348,22 @@ impl Spool {
         self.index = OverviewIndex::Indexing(crate::overview::Index::new(want));
     }
 
+    pub fn index(&self) -> Option<&crate::overview::Index> {
+        match &self.index {
+            OverviewIndex::Indexing(index) => Some(index),
+            OverviewIndex::NotRequested | OverviewIndex::AbandonedOverviewRereadsTheFile => None,
+        }
+    }
+
+    pub fn flushed_partial(&mut self) -> Result<&Path> {
+        if let Some(writer) = self.writer.as_mut() {
+            writer
+                .flush()
+                .with_context(|| format!("flushing {}", self.partial.display()))?;
+        }
+        Ok(&self.partial)
+    }
+
     pub fn take_index(&mut self) -> Option<crate::overview::Index> {
         match std::mem::replace(&mut self.index, OverviewIndex::NotRequested) {
             OverviewIndex::Indexing(index) => Some(index),

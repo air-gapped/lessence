@@ -142,7 +142,7 @@ fn a_bursty_group_gets_the_clause_and_its_buckets() {
     let overview = run(&["-q", "--threads", "1"], &log);
     assert!(
         overview.contains(
-            "[100x] id=0 2026-09-09T09:00:00Z → 2026-09-09T16:58:14Z | 98% in 16:55\u{2013}16:58\n"
+            "[100x] id=0 error L1 2026-09-09T09:00:00Z → 2026-09-09T16:58:14Z | 98% in 16:55\u{2013}16:58  "
         ),
         "the default overview carries the same bunched clause on the group's line: {overview}"
     );
@@ -164,7 +164,7 @@ fn a_steady_groups_marker_is_unchanged() {
     );
     let overview = run(&["-q", "--threads", "1"], &log);
     assert!(
-        overview.contains("[480x] id=1 2026-09-09T09:00:02Z → 2026-09-09T16:59:02Z\n"),
+        overview.contains("[480x] id=1 info L2 2026-09-09T09:00:02Z → 2026-09-09T16:59:02Z  "),
         "{overview}"
     );
 }
