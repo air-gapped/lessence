@@ -716,6 +716,27 @@ def main():
                 c_beats_s[m] = gt(s["C"]["score_mean"], s["S"]["score_mean"])
         bar[m] = checks
 
+    # beside the bar, never part of it: per-log wins and run-to-run spread
+    noise = {}
+    for m, s in summary.items():
+        wins = {}
+        if "S" in s:
+            for other in ["R", "C"]:
+                if other in s:
+                    w = {"wins": 0, "ties": 0, "losses": 0}
+                    for l, sv in s["S"]["score_per_log"].items():
+                        ov = s[other]["score_per_log"].get(l)
+                        if sv is None or ov is None:
+                            continue
+                        w["wins" if sv > ov else "ties" if sv == ov else "losses"] += 1
+                    wins[f"S_vs_{other}"] = w
+        spreads = {}
+        for arm, st in s.items():
+            per = {l: round(x["score"]["max"] - x["score"]["min"], 2)
+                   for l, x in st["per_log"].items() if x.get("score")}
+            spreads[arm] = {"per_log": per, "mean": mean(list(per.values()))}
+        noise[m] = {"per_log_wins": wins, "score_spread": spreads}
+
     def out(cmd):
         return subprocess.run(cmd, capture_output=True, text=True).stdout.strip()
     binary = {"path": a.lessence, "version": out([a.lessence, "--version"]),
@@ -728,7 +749,7 @@ def main():
            "release": a.release, "logs": logs,
            "models": {"solvers": [SOLVER] + ([RELEASE_SOLVER] if a.release else []), "scorer": SCORER},
            "runs_per_group": a.runs, "reused_runs": sorted(reused), "results": results, "summary": summary,
-           "bar": bar, "c_beats_s": c_beats_s, "key_errors": key_errors, "transcripts": str(tdir)}
+           "bar": bar, "noise": noise, "c_beats_s": c_beats_s, "key_errors": key_errors, "transcripts": str(tdir)}
     OUT.parent.mkdir(parents=True, exist_ok=True)
     tmp = OUT.with_name("value.json.tmp")
     tmp.write_text(json.dumps(doc, indent=2) + "\n")
@@ -757,6 +778,11 @@ def main():
         for name, passed in bar[m].items():
             print(f"  {'pass' if passed else 'FAIL'} {name}")
             ok &= passed
+        for k, w in noise[m]["per_log_wins"].items():
+            print(f"  noise {k}: S ahead in {w['wins']} logs, tied in {w['ties']}, behind in {w['losses']}")
+        for arm, sp in noise[m]["score_spread"].items():
+            print(f"  noise {arm} score spread (max-min over runs): mean {sp['mean']}; "
+                  + ", ".join(f"{l} {v:g}" for l, v in sp["per_log"].items()))
         if c_beats_s.get(m):
             print(f"  C BEATS S: the shell guide scored higher than lessence plus skill "
                   f"(C {s['C']['score_mean']} vs S {s['S']['score_mean']} mean per log)")
