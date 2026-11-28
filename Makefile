@@ -70,9 +70,9 @@ goldens:
 release-check:
 	./scripts/release-check.sh
 
-## value-eval: Blind agent eval, R (raw log + grep) vs S (+ lessence); RELEASE=1 adds the full bank + Haiku; PREVIEW=1 spends no tokens
+## value-eval: Blind agent eval over the whole bank, arms R,C,S by default (ARMS=R,C,S,D,S-json,S-page,S-clip,S-stream; LOGS=a,b); RELEASE=1 adds Haiku; PREVIEW=1 lists calls and cost, spends no tokens
 value-eval:
-	python3 scripts/value-eval.py $(if $(RELEASE),--release) $(if $(PREVIEW),--preview) $(if $(LESSENCE),--lessence $(LESSENCE)) $(if $(REUSE),--reuse-transcripts $(REUSE)) $(if $(RUNS),--runs $(RUNS))
+	python3 scripts/value-eval.py $(if $(RELEASE),--release) $(if $(PREVIEW),--preview) $(if $(LESSENCE),--lessence $(LESSENCE)) $(if $(REUSE),--reuse-transcripts $(REUSE)) $(if $(RUNS),--runs $(RUNS)) $(if $(ARMS),--arms $(ARMS)) $(if $(LOGS),--logs $(LOGS))
 
 ## distill: Regenerate examples/distilled/*.log + .golden from examples/originals/*.log
 distill:
