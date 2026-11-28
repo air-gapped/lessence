@@ -15,7 +15,7 @@ fresh HOME and empty CLAUDE_CONFIG_DIR, --safe-mode, --setting-sources "",
 CLAUDE_CODE_OAUTH_TOKEN from the environment or
 ~/.config/lessence/value-eval.env; never an API key.
 """
-import argparse, concurrent.futures as cf, json, os, random, re, shutil, stat
+import argparse, concurrent.futures as cf, hashlib, json, os, random, re, shutil, stat
 import subprocess, sys, tempfile, time
 from pathlib import Path
 
@@ -34,7 +34,7 @@ TIMEOUT_S = 1800
 
 TEXT_TOOLS = ["grep", "awk", "sort", "uniq", "wc", "head", "tail", "sed", "jq", "cut", "ls"]
 BASE_TOOLS = ["Read", "Grep", "Glob"] + [f"Bash({c}:*)" for c in TEXT_TOOLS]
-GROUP_TOOLS = {"R": BASE_TOOLS, "S": BASE_TOOLS + ["Bash(./lessence:*)"]}
+GROUP_TOOLS = {"R": BASE_TOOLS, "S": BASE_TOOLS + ["Bash(lessence:*)", "Bash(./lessence:*)"]}
 SCORER_TOOLS = BASE_TOOLS
 
 SOLVER_PROMPT = """You are investigating the log file ./{log}.log in this directory.
@@ -111,7 +111,8 @@ def run_claude(call, token):
             "XDG_CONFIG_HOME": f"{envdir}/xdg-config", "XDG_DATA_HOME": f"{envdir}/xdg-data",
             "XDG_STATE_HOME": f"{envdir}/xdg-state", "XDG_CACHE_HOME": f"{envdir}/xdg-cache",
             "TMPDIR": f"{envdir}/tmp",
-            "PATH": f"{os.path.dirname(cli)}:/usr/local/bin:/usr/bin:/bin",
+            "PATH": ":".join(([call["bin_dir"]] if call.get("bin_dir") else [])
+                             + [os.path.dirname(cli), "/usr/local/bin", "/usr/bin", "/bin"]),
             "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "TERM": "dumb", "NO_COLOR": "1", "CI": "1",
             "CLAUDE_CODE_SKIP_PROMPT_HISTORY": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
             "DISABLE_TELEMETRY": "1", "DISABLE_ERROR_REPORTING": "1",
@@ -178,16 +179,28 @@ def _prog(stage):
 
 def tool_stats(path, log):
     """How a solver used its tools, read from its stream-json transcript."""
-    st = {"tool_calls": 0, "lessence_calls": 0, "raw_reads": 0, "piped_lessence": False}
+    st = {"tool_calls": 0, "lessence_calls": 0, "lessence_ok": 0, "raw_reads": 0,
+          "piped_lessence": False}
     p = Path(path)
     if not p.is_file():
         return st
     logfile = f"{log}.log"
+    events = []
     for line in p.read_text().splitlines():
         try:
-            ev = json.loads(line)
+            events.append(json.loads(line))
         except ValueError:
             continue
+    failed = set()  # tool_use ids whose result is an error or a permission denial
+    for ev in events:
+        if ev.get("type") != "user":
+            continue
+        for b in (ev.get("message") or {}).get("content") or []:
+            if isinstance(b, dict) and b.get("type") == "tool_result":
+                text = json.dumps(b.get("content"))
+                if b.get("is_error") or "Permission to use" in text or "has been denied" in text:
+                    failed.add(b.get("tool_use_id"))
+    for ev in events:
         if ev.get("type") != "assistant":
             continue
         for b in (ev.get("message") or {}).get("content") or []:
@@ -212,21 +225,26 @@ def tool_stats(path, log):
                         and any(s in RAW_TOOLS for s in stages):
                     raw = True
             st["lessence_calls"] += runs_lessence
+            st["lessence_ok"] += runs_lessence and b.get("id") not in failed
             st["raw_reads"] += raw
     return st
 
 
 def stats_only(tdir):
     """Tool use per transcript in DIR; spends no tokens."""
-    print(f"{'transcript':<48} {'tools':>5} {'lessence':>8} {'raw':>4} piped")
+    print(f"{'transcript':<48} {'tools':>5} {'lessence':>8} {'ok':>4} {'raw':>4} piped")
+    failed = False
     for t in sorted(Path(tdir).expanduser().glob("*.ndjson")):
         if t.stem.endswith("-score"):
             continue
         log = t.stem.split("-claude-")[0]
         s = tool_stats(t, log)
-        print(f"{t.stem:<48} {s['tool_calls']:>5} {s['lessence_calls']:>8} {s['raw_reads']:>4} "
-              f"{'yes' if s['piped_lessence'] else 'no'}")
-    return 0
+        bad = re.search(r"-S\d+$", t.stem) and s["lessence_ok"] == 0
+        print(f"{t.stem:<48} {s['tool_calls']:>5} {s['lessence_calls']:>8} {s['lessence_ok']:>4} "
+              f"{s['raw_reads']:>4} {'yes' if s['piped_lessence'] else 'no'}"
+              + ("  \033[31mFAIL S run did not execute lessence\033[0m" if bad else ""))
+        failed |= bool(bad)
+    return 1 if failed else 0
 
 
 def plan(logs, release, lessence_bin, scratch, runs, tdir):
@@ -251,6 +269,7 @@ def plan(logs, release, lessence_bin, scratch, runs, tdir):
                         "prompt": SOLVER_PROMPT.format(log=log, questions=questions),
                         "system_prompt_file": str(skill_file) if group == "S" else None,
                         "files": [str(ORIGINALS / f"{log}.log")] + ([lessence_bin] if group == "S" else []),
+                        "bin_dir": tempfile.mkdtemp(prefix="ve-bin-", dir=scratch) if group == "S" else None,
                     })
     return calls
 
@@ -258,6 +277,8 @@ def plan(logs, release, lessence_bin, scratch, runs, tdir):
 def stage(call):
     for f in call["files"]:
         shutil.copy2(f, Path(call["workdir"]) / Path(f).name)
+    if call.get("bin_dir"):  # solvers type bare "lessence": the binary under test is first on PATH
+        shutil.copy2(call["files"][-1], Path(call["bin_dir"]) / "lessence")
 
 
 def score_log(log, model, answers, scratch, token):
@@ -302,7 +323,8 @@ def main():
     ap = argparse.ArgumentParser(description="lessence value eval (bead lessence-q9k0)")
     ap.add_argument("--preview", action="store_true", help="list every call; spend no tokens")
     ap.add_argument("--release", action="store_true", help="full bank plus the Haiku solver pass")
-    ap.add_argument("--lessence", default=str(ROOT / "target" / "release" / "lessence"))
+    ap.add_argument("--lessence", default=str(ROOT / "target" / "release" / "lessence"),
+                    help="the binary S runs (e.g. an older build from ~/.local/share/lessence/installed)")
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--runs", type=int, default=RUNS_PER_GROUP, help="solver runs per group")
     ap.add_argument("--reuse-transcripts", metavar="DIR",
@@ -376,16 +398,19 @@ def main():
                     "tokens": r["tokens"], "tokens_io": r.get("tokens_io"),
                     "tokens_cache": r.get("tokens_cache"), "seconds": r["seconds"],
                     "reused": f"{log}/{m}/{g}{run}" in reused})
+                row = results[m][g][log][-1]
+                row["invalid"] = g == "S" and row["lessence_ok"] == 0
 
     summary = {}
     for m, groups in results.items():
         for g, per_log in groups.items():
+            per_log = {l: [x for x in xs if not x["invalid"]] for l, xs in per_log.items()}
             runs = [x for xs in per_log.values() for x in xs]
             per = {l: mean([x["score"] for x in xs]) for l, xs in per_log.items()}
             per_log_stats = {l: {k: spread([x[k] for x in xs])
                                  for k in ["score", "kinds_found", "rare_found", "false_claims",
                                            "tokens_io", "tokens_cache", "tool_calls",
-                                           "lessence_calls", "raw_reads"]}
+                                           "lessence_calls", "lessence_ok", "raw_reads"]}
                              for l, xs in per_log.items()}
             summary.setdefault(m, {})[g] = {
                 "score_per_log": per, "per_log": per_log_stats,
@@ -396,9 +421,12 @@ def main():
                 "seconds_mean": mean([x["seconds"] for x in runs]),
                 "tool_calls_mean": mean([x["tool_calls"] for x in runs]),
                 "lessence_calls_mean": mean([x["lessence_calls"] for x in runs]),
+                "lessence_ok_mean": mean([x["lessence_ok"] for x in runs]),
                 "raw_reads_mean": mean([x["raw_reads"] for x in runs]),
                 "piped_lessence_runs": sum(x["piped_lessence"] for x in runs)}
 
+    invalid = sorted(f"{l}/{m}/S{x['run']}" for m, gs in results.items()
+                     for l, xs in gs.get("S", {}).items() for x in xs if x["invalid"])
     prev = json.loads(OUT.read_text()) if OUT.is_file() else {}
     bar = {}
     for m, s in summary.items():
@@ -413,7 +441,11 @@ def main():
         return subprocess.run(cmd, capture_output=True, text=True).stdout.strip()
     doc = {"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
            "git_head": out(["git", "-C", str(ROOT), "rev-parse", "HEAD"]),
-           "lessence": out([a.lessence, "--version"]), "claude_cli": out(["claude", "--version"]),
+           "lessence": out([a.lessence, "--version"]),
+           "binary_per_arm": {"R": None, "S": {
+               "path": a.lessence, "version": out([a.lessence, "--version"]),
+               "sha256": hashlib.sha256(Path(a.lessence).read_bytes()).hexdigest()}},
+           "invalid_runs": invalid, "claude_cli": out(["claude", "--version"]),
            "release": a.release, "logs": logs,
            "models": {"solvers": [SOLVER] + ([RELEASE_SOLVER] if a.release else []), "scorer": SCORER},
            "runs_per_group": a.runs, "reused_runs": sorted(reused), "results": results, "summary": summary,
@@ -423,7 +455,9 @@ def main():
     tmp.write_text(json.dumps(doc, indent=2) + "\n")
     tmp.replace(OUT)
 
-    ok = True
+    ok = not invalid
+    for r in invalid:
+        print(f"\033[31mFAIL {r}: S run did not execute lessence (excluded from means)\033[0m")
     for m, s in summary.items():
         print(f"{m}: R {s['R']['score_sum']}/{6 * len(logs)} ({s['R']['false_claims_per_run']} false/run), "
               f"S {s['S']['score_sum']}/{6 * len(logs)} ({s['S']['false_claims_per_run']} false/run)")
@@ -446,6 +480,8 @@ def main():
     for e in key_errors:
         print(f"key error: {e}")
     print(f"value.json: {OUT}; transcripts: {doc['transcripts']}")
+    if invalid:
+        print("value-eval: S run did not execute lessence", file=sys.stderr)
     return 0 if ok else 1
 
 
