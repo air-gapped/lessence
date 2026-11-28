@@ -13,7 +13,8 @@ does.
 An agent running lessence first and then searching the raw log learns more
 than an agent that only searches. Check: make value-eval, group S (lessence
 plus skill plus grep) beats group R (grep alone) on score and has no more
-false claims (2026-11-28: tie, 22 of 24 each, S 6 false claims to R's 2).
+false claims (2026-11-28, 65e8664: S 20.34 of 24 to R's 19.34, false claims
+per run S 1.58 to R's 1.83).
 
 ## Stage 2: templates are claims
 

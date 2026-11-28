@@ -24,6 +24,7 @@ BANK = ROOT / "examples" / "value-eval"
 ORIGINALS = ROOT / "examples" / "originals"
 OUT = ROOT / "target" / "gate" / "value.json"
 ENV_FILE = Path.home() / ".config" / "lessence" / "value-eval.env"
+ENV_PARENT = Path.home() / ".local" / "share" / "lessence" / "value-eval" / "envs"
 WORKING_BANK = ["kubelet", "k8s_etcd", "k8s_tetragon", "openssh_brute_force"]
 
 SOLVER = {"model": "claude-sonnet-5-5", "effort": "medium"}
@@ -100,7 +101,8 @@ def claude_args(model, effort, tools, cfg, system_prompt_file=None):
 def run_claude(call, token):
     cli = shutil.which("claude") or die("claude not found on PATH")
     cli = os.path.realpath(cli)
-    with tempfile.TemporaryDirectory(prefix="ve-env-") as envdir:
+    ENV_PARENT.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="ve-env-", dir=ENV_PARENT) as envdir:
         env_root = Path(envdir)
         for d in ["home", "config", "xdg-config", "xdg-data", "xdg-state", "xdg-cache", "tmp"]:
             (env_root / d).mkdir()

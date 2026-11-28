@@ -21,7 +21,8 @@ hid what told two events apart.
 
 Evidence: the blind tests of 2026-11-28, where agents reading the default
 view answered 6.5 of 24 questions and found 5 of 34 rare events; the value
-eval before this change on daef1d3, where agents with lessence scored 18.17
-of 24 against 20.66 with grep only, and found 6.7 of 48 error kinds on
-kubelet against 13.7. Test `the_default_run_prints_every_group_on_every_corpus`
+eval on the same 4 logs, 3 runs per group: on daef1d3, before this change,
+agents with lessence scored 20.0 of 24 against 19.49 with grep only and found
+8.3 of 48 error kinds on kubelet against 14; on 65e8664, with the complete
+map, they scored 20.34 against 19.34 and found 19.3 of 48 against 11.3. Test `the_default_run_prints_every_group_on_every_corpus`
 and `##CASE lessence-xs1f`.
