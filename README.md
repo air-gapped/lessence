@@ -7,6 +7,7 @@ Your pod is crash-looping. `kubectl logs` dumps 70,000 lines. What's actually br
 $ lessence kubelet.log
 
 --- lessence briefing: kubelet_2k.log (2,000 lines)
+map: 64 events below, every one on its own line (errors and warnings first); if you cut this output with head, the rest is missing — read it all, or read the raw log at the L<n> line numbers; report: ~/.local/state/lessence/reports/run-<date>-<id>/report.jsonl
 span:    E0909 13:07:09.181236 → E0909 13:21:46.847407  (14m 37s, 2.281 lines/s)
 shape:   █▇▇▆▆▆▆▅▇▆█▅▇▅▇▆▆▇▅▇▆▇▅▅  busiest 09-09 13:07 +37s holds 70 (5.8%)
 format:  plain 2,000 (100%)

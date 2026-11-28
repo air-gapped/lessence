@@ -55,7 +55,10 @@ or an overview.
 
 How to read the overview:
 
-1. The **head locator** follows the briefing (first line under `-q`) and the
+1. A **`map:` line** comes right after the briefing header (first line under
+   `-q`): the event total (`<shown> of <total>` under `--overview N`), a warning
+   that a head-cut output is missing the rest, and the report path.
+   The **head locator** follows the briefing and the
    **tail locator** follows the last entry, above the jq recipes, so
    a truncated capture keeps one of them. It names the report path, whether the
    file is complete, whether the input was complete or `degraded(<codes>)`, the

@@ -832,6 +832,28 @@ fn recipes(path: &Path) -> String {
     )
 }
 
+fn map_line(path: &Path, total: usize, printed: usize) -> String {
+    let events = if printed < total {
+        format!("{printed} of {total}")
+    } else {
+        total.to_string()
+    };
+    format!(
+        "map: {events} events below, every one on its own line (errors and warnings first); if you cut this output with head, the rest is missing — read it all, or read the raw log at the L<n> line numbers; report: {}\n",
+        path.display()
+    )
+}
+
+fn with_map(brief: &str, map: &str) -> String {
+    match brief
+        .find("--- lessence briefing")
+        .and_then(|at| brief[at..].find('\n').map(|nl| at + nl + 1))
+    {
+        Some(cut) => format!("{}{map}{}", &brief[..cut], &brief[cut..]),
+        None => format!("{map}{brief}"),
+    }
+}
+
 fn over_budget_message(mandatory: usize, budget: usize) -> String {
     let mut over = mandatory.saturating_sub(budget);
     loop {
@@ -901,20 +923,20 @@ pub fn render_planned(
         }
         None => pass1(path, n)?,
     };
-    let (selected, fitted) =
-        match plan(path, locator, n, budget, brief, &tail, &pass, cached)?.planned {
-            Planned::OverBudget {
-                selected,
-                mandatory,
-            } => (selected, Err(mandatory)),
-            Planned::Fitted { selected, fitted } => (selected, Ok(fitted)),
-        };
+    let planned = plan(path, locator, n, budget, brief, &tail, &pass, cached)?;
+    let (selected, fitted) = match planned.planned {
+        Planned::OverBudget {
+            selected,
+            mandatory,
+        } => (selected, Err(mandatory)),
+        Planned::Fitted { selected, fitted } => (selected, Ok(fitted)),
+    };
     let fitted = match fitted {
         Ok(fitted) => fitted,
         Err(mandatory) => {
             let message = over_budget_message(mandatory, budget);
             let head = locator.render(pass.total, selected, 0, pass.severe_total);
-            out.write_all(brief.as_bytes())?;
+            out.write_all(with_map(brief, &map_line(path, pass.total, 0)).as_bytes())?;
             out.write_all(message.as_bytes())?;
             out.write_all(head.as_bytes())?;
             out.write_all(head.as_bytes())?;
@@ -928,7 +950,7 @@ pub fn render_planned(
         fitted.printed,
         pass.severe_total - fitted.printed_error_warn,
     );
-    out.write_all(brief.as_bytes())?;
+    out.write_all(with_map(brief, &map_line(path, pass.total, fitted.printed)).as_bytes())?;
     out.write_all(head.as_bytes())?;
     out.write_all(fitted.body.as_bytes())?;
     out.write_all(head.as_bytes())?;
@@ -969,9 +991,16 @@ fn plan(
 ) -> Result<Plan> {
     let chosen = select(pass, n.min(pass.total));
     let selected = chosen.len();
-    let reserved = brief.len() + 2 * locator.max_rendered_len(pass.total) + tail.len();
+    let longest_map = format!("{} of {}", pass.total, pass.total).len()
+        + map_line(locator.path, pass.total, pass.total).len()
+        - pass.total.to_string().len();
+    let reserved =
+        brief.len() + longest_map + 2 * locator.max_rendered_len(pass.total) + tail.len();
     let head_zero = locator.render(pass.total, selected, 0, pass.severe_total);
-    let mandatory = brief.len() + 2 * head_zero.len() + tail.len();
+    let mandatory = brief.len()
+        + map_line(locator.path, pass.total, 0).len()
+        + 2 * head_zero.len()
+        + tail.len();
     let planned = if mandatory > budget {
         Planned::OverBudget {
             selected,
@@ -1081,7 +1110,7 @@ fn render_all(
     })?;
     entries.sort_unstable_by(|a, b| severe_first(&a.0, &b.0));
     let head = locator.render(total, total, total, 0);
-    out.write_all(brief.as_bytes())?;
+    out.write_all(with_map(brief, &map_line(path, total, total)).as_bytes())?;
     out.write_all(head.as_bytes())?;
     for (_, range) in &entries {
         out.write_all(&lines[range.clone()])?;
@@ -1116,6 +1145,33 @@ mod tests {
         }
         writeln!(f, r#"{{"type":"summary","complete":true}}"#).unwrap();
         (dir, path)
+    }
+
+    #[test]
+    fn the_map_line_follows_the_briefing_header_and_names_the_group_total() {
+        let (_dir, path) = corpus(&[(1, 5), (2, 3), (3, 1)]);
+        let brief = "\n--- lessence briefing: app.log (9 lines)\nspan:    none\n---\n";
+        let mut out = Vec::new();
+        render(
+            &mut out,
+            &path,
+            &locator(&path),
+            Entries::All,
+            0,
+            Some(brief),
+            None,
+        )
+        .unwrap();
+        let out = String::from_utf8(out).unwrap();
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines[1], "--- lessence briefing: app.log (9 lines)");
+        assert!(lines[2].starts_with("map: 3 events below, "), "{out}");
+        assert!(
+            lines[2].ends_with(&format!("report: {}", path.display())),
+            "{out}"
+        );
+        let some = rendered(&path, Entries::Count(2), DEFAULT_BYTES);
+        assert!(some.starts_with("map: 2 of 3 events below, "), "{some}");
     }
 
     fn locator(path: &Path) -> Locator<'_> {
@@ -1434,7 +1490,23 @@ mod tests {
         let out = rendered(&path, Entries::Count(40), DEFAULT_BYTES);
         assert!(out.len() <= DEFAULT_BYTES, "{} bytes", out.len());
         assert!(out.contains("200 total, 40 selected"), "{out}");
-        assert!(out.starts_with("report: "), "head locator first");
+        let printed: usize = out
+            .split(" printed")
+            .next()
+            .unwrap()
+            .rsplit(", ")
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(
+            out.starts_with(&format!("map: {printed} of 200 events below")),
+            "{out}"
+        );
+        assert!(
+            out.lines().nth(1).unwrap().starts_with("report: "),
+            "head locator next"
+        );
         assert!(out.contains("recipes"), "tail last");
     }
 
@@ -1493,8 +1565,9 @@ mod tests {
         let (_d, path) = corpus(&[(0, 1), (1, 2)]);
         let out = rendered(&path, Entries::Count(40), 1);
         assert!(out.contains("budget exceeded by mandatory text"), "{out}");
+        assert!(out.starts_with("map: 0 of 2 events below"), "{out}");
         assert_eq!(
-            out.matches("report: ").count(),
+            out.lines().filter(|l| l.starts_with("report: ")).count(),
             2,
             "both locators must print: {out}"
         );

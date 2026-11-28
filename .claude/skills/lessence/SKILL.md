@@ -25,10 +25,14 @@ license: MIT
 
 # lessence: the map of a log, then the lines that matter
 
-lessence is the start of an investigation, not the end. It gives the map:
-every distinct event of the log, with its count, level, first line number
-and time span. The answer is in the raw lines of the few events that matter;
-lessence tells you which lines to read.
+lessence gives the map: every distinct event of the log, with its count,
+level, first line number and time span. The answer is in the raw lines of
+the few events that matter; lessence tells you which lines to read.
+
+**Run lessence with no pipe after it.** Never put `| head`, `| tail` or
+`| grep` on its output: the map is long on purpose, and a cut map hides
+events. Read it all, then go to the raw log for the events you pick. Too
+big for your context? Use `--overview N`, a declared short view, not head.
 
 ## The workflow
 
@@ -40,10 +44,9 @@ kubectl logs deploy/api | lessence     # or anything on stdin
 cargo test 2>&1 | lessence             # stderr too
 ```
 
-stdout: the briefing, then every event on one line, then jq recipes. The
-complete folded JSON is saved to `report.jsonl`; the `report:` line names
-the file. Events are ordered errors first, then warnings, then the rest,
-rarest first.
+stdout: the briefing, a `map:` line with the event total, every event on
+one line (errors, then warnings, then the rest, rarest first), jq recipes.
+The complete folded JSON is saved to the `report.jsonl` the `report:` line names.
 
 ```
 [1x] id=93 error L263 E0909 20:00:10.852784 → E0909 20:00:10.852784  <TIMESTAMP>    <PID> controller.go:195] "Failed to update lease" err="Put \"<PATH>\": unexpected EOF"  variation: not recorded (not computed for this group, or none)
@@ -91,6 +94,7 @@ placeholders where the values were.
 | Live source, `tail -f`, no EOF | `... \| lessence --no-report` |
 | Only the latest events matter (problem is live now) | `tail -N`: recency is the filter |
 | Stack traces (test runs, Java, Python) | `lessence --frame-continuations app.log` |
+| Map too big for the context | `lessence --overview 50 app.log` (declares what it leaves out) |
 | Orientation only, as JSON | `lessence --preflight app.log` |
 | All groups as JSONL for jq | `lessence --format json app.log` |
 | Why two lines split or folded | `lessence --explain app.log` |
@@ -101,9 +105,8 @@ placeholders where the values were.
 most frequent. Use them for dominant behaviour (crash loops, capacity),
 never to look for the cause.
 
-Test runs: passing tests fold away; the failures are the `[1x]` events.
-journalctl: the same event from many hosts is one event; the hosts are in
-its `HOST` values.
+Test runs: the failures are the `[1x]` events. journalctl: one event from
+many hosts is one event; the hosts are in its `HOST` values.
 
 ## Reading the map
 

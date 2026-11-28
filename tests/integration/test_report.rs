@@ -190,7 +190,8 @@ fn the_locator_is_the_first_and_the_last_line_and_names_the_report() {
     let lines: Vec<&str> = stdout.lines().collect();
     let path = report_file(tmp.path());
 
-    let head = lines[0];
+    assert!(lines[0].starts_with("map: "), "{}", lines[0]);
+    let head = lines[1];
     assert!(head.starts_with("report: "), "{head}");
     assert!(head.contains(path.to_str().unwrap()), "{head}");
     assert!(head.contains("file: complete"), "{head}");
@@ -223,7 +224,11 @@ fn quiet_drops_the_briefing_block_and_keeps_the_locators() {
     let quiet = String::from_utf8(quiet.stdout).unwrap();
     assert!(loud.contains("lessence briefing"), "{loud}");
     assert!(!quiet.contains("lessence briefing"), "{quiet}");
-    assert!(quiet.starts_with("report: "), "{quiet}");
+    assert!(quiet.starts_with("map: "), "{quiet}");
+    assert!(
+        quiet.lines().nth(1).unwrap().starts_with("report: "),
+        "{quiet}"
+    );
     assert!(
         quiet.contains('[') && quiet.contains("x] id="),
         "entries stay"
@@ -760,7 +765,7 @@ fn stats_json_goes_to_stderr_alongside_the_overview() {
     assert!(run.status.success());
     let stdout = String::from_utf8(run.stdout).unwrap();
     let stderr = String::from_utf8(run.stderr).unwrap();
-    assert!(stdout.starts_with("report: "), "{stdout:.200}");
+    assert!(stdout.starts_with("map: "), "{stdout:.200}");
     assert!(
         !stdout.contains("lessence briefing"),
         "--stats-json replaces the briefing block: {stdout:.200}"

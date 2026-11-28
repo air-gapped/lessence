@@ -166,6 +166,69 @@ def from_transcript(path):
     return result_of(result)
 
 
+RAW_TOOLS = {"grep", "egrep", "rg", "sed", "awk", "head", "tail"}
+PIPE_SINKS = {"head", "tail", "grep", "egrep", "rg"}
+
+
+def _prog(stage):
+    """The program a pipeline stage runs, without env assignments or a path."""
+    words = [w for w in stage.strip().split() if not re.match(r"^\w+=", w)]
+    return os.path.basename(words[0]) if words else ""
+
+
+def tool_stats(path, log):
+    """How a solver used its tools, read from its stream-json transcript."""
+    st = {"tool_calls": 0, "lessence_calls": 0, "raw_reads": 0, "piped_lessence": False}
+    p = Path(path)
+    if not p.is_file():
+        return st
+    logfile = f"{log}.log"
+    for line in p.read_text().splitlines():
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if ev.get("type") != "assistant":
+            continue
+        for b in (ev.get("message") or {}).get("content") or []:
+            if not isinstance(b, dict) or b.get("type") != "tool_use":
+                continue
+            st["tool_calls"] += 1
+            inp = b.get("input") or {}
+            if b.get("name") in ("Read", "Grep"):
+                st["raw_reads"] += logfile in str(inp.get("file_path") or inp.get("path") or "")
+                continue
+            if b.get("name") != "Bash":
+                continue
+            cmd = inp.get("command") or ""
+            runs_lessence = raw = False
+            for seg in re.split(r"&&|\|\||;|\n", cmd):
+                stages = [_prog(s) for s in re.split(r"(?<!\|)\|(?!\|)", seg)]
+                if "lessence" in stages:
+                    runs_lessence = True
+                    i = stages.index("lessence")
+                    st["piped_lessence"] |= any(s in PIPE_SINKS for s in stages[i + 1:])
+                if stages and stages[0] != "lessence" and logfile in seg \
+                        and any(s in RAW_TOOLS for s in stages):
+                    raw = True
+            st["lessence_calls"] += runs_lessence
+            st["raw_reads"] += raw
+    return st
+
+
+def stats_only(tdir):
+    """Tool use per transcript in DIR; spends no tokens."""
+    print(f"{'transcript':<48} {'tools':>5} {'lessence':>8} {'raw':>4} piped")
+    for t in sorted(Path(tdir).expanduser().glob("*.ndjson")):
+        if t.stem.endswith("-score"):
+            continue
+        log = t.stem.split("-claude-")[0]
+        s = tool_stats(t, log)
+        print(f"{t.stem:<48} {s['tool_calls']:>5} {s['lessence_calls']:>8} {s['raw_reads']:>4} "
+              f"{'yes' if s['piped_lessence'] else 'no'}")
+    return 0
+
+
 def plan(logs, release, lessence_bin, scratch, runs, tdir):
     """Solver workdirs hold the log, and lessence for S; nothing else."""
     solvers = [SOLVER] + ([RELEASE_SOLVER] if release else [])
@@ -244,7 +307,11 @@ def main():
     ap.add_argument("--runs", type=int, default=RUNS_PER_GROUP, help="solver runs per group")
     ap.add_argument("--reuse-transcripts", metavar="DIR",
                     help="reuse solver runs whose transcript is in DIR; missing runs write there")
+    ap.add_argument("--stats-only", metavar="DIR",
+                    help="print tool use per solver transcript in DIR; spend no tokens")
     a = ap.parse_args()
+    if a.stats_only:
+        return stats_only(a.stats_only)
     a.lessence = os.path.realpath(a.lessence)
 
     bank = sorted(p.name for p in BANK.iterdir() if (p / "key.md").is_file()) if BANK.is_dir() else []
@@ -305,6 +372,7 @@ def main():
                     "kinds_found": v["q1_recall"][0], "kinds_total": v["q1_recall"][1],
                     "rare_found": v["q3_recall"][0], "rare_total": v["q3_recall"][1],
                     "false_claims": v["false_claims"], "false_claim_list": v.get("false_claim_list", []),
+                    **tool_stats(answers[f"{log}/{m}/{g}{run}"][0]["transcript"], log),
                     "tokens": r["tokens"], "tokens_io": r.get("tokens_io"),
                     "tokens_cache": r.get("tokens_cache"), "seconds": r["seconds"],
                     "reused": f"{log}/{m}/{g}{run}" in reused})
@@ -316,7 +384,8 @@ def main():
             per = {l: mean([x["score"] for x in xs]) for l, xs in per_log.items()}
             per_log_stats = {l: {k: spread([x[k] for x in xs])
                                  for k in ["score", "kinds_found", "rare_found", "false_claims",
-                                           "tokens_io", "tokens_cache"]}
+                                           "tokens_io", "tokens_cache", "tool_calls",
+                                           "lessence_calls", "raw_reads"]}
                              for l, xs in per_log.items()}
             summary.setdefault(m, {})[g] = {
                 "score_per_log": per, "per_log": per_log_stats,
@@ -324,7 +393,11 @@ def main():
                 "tokens_cache_mean": mean([x["tokens_cache"] for x in runs]), "score_sum": round(sum(v for v in per.values() if v is not None), 2),
                 "false_claims_per_run": mean([x["false_claims"] for x in runs]),
                 "tokens_mean": mean([x["tokens"] for x in runs]),
-                "seconds_mean": mean([x["seconds"] for x in runs])}
+                "seconds_mean": mean([x["seconds"] for x in runs]),
+                "tool_calls_mean": mean([x["tool_calls"] for x in runs]),
+                "lessence_calls_mean": mean([x["lessence_calls"] for x in runs]),
+                "raw_reads_mean": mean([x["raw_reads"] for x in runs]),
+                "piped_lessence_runs": sum(x["piped_lessence"] for x in runs)}
 
     prev = json.loads(OUT.read_text()) if OUT.is_file() else {}
     bar = {}
@@ -358,14 +431,18 @@ def main():
             print(f"  {'pass' if passed else 'FAIL'} {name}")
             ok &= passed
         print(f"  {'log':<22} grp {'score':<16} {'kinds':<16} {'rare':<14} {'false':<12} "
-              f"{'tok in+out':<10} cache")
+              f"{'tok in+out':<10} {'cache':<10} tools lsn  raw  piped")
         for log in logs:
             for g in ["R", "S"]:
                 st = s[g]["per_log"].get(log, {})
                 print(f"  {log:<22} {g:<3} {fmt(st.get('score')):<16} {fmt(st.get('kinds_found')):<16} "
                       f"{fmt(st.get('rare_found')):<14} {fmt(st.get('false_claims')):<12} "
                       f"{(st.get('tokens_io') or {}).get('mean', '-')!s:<10} "
-                      f"{(st.get('tokens_cache') or {}).get('mean', '-')}")
+                      f"{(st.get('tokens_cache') or {}).get('mean', '-')!s:<10} "
+                      f"{(st.get('tool_calls') or {}).get('mean', '-')!s:<5} "
+                      f"{(st.get('lessence_calls') or {}).get('mean', '-')!s:<4} "
+                      f"{(st.get('raw_reads') or {}).get('mean', '-')!s:<4} "
+                      f"{sum(x['piped_lessence'] for x in results[m][g].get(log, []))}")
     for e in key_errors:
         print(f"key error: {e}")
     print(f"value.json: {OUT}; transcripts: {doc['transcripts']}")
