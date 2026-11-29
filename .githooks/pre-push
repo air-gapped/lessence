@@ -21,6 +21,8 @@ fi
 # the commit hooks of this checkout, so every outgoing commit is read here.
 refs=$(cat)
 printf '%s\n' "$refs" | scripts/check-public-text.sh --outgoing "$1"
+# A push that changes behaviour or decisions carries a roadmap State line as new as it.
+printf '%s\n' "$refs" | scripts/outgoing-commits.sh "$1" | scripts/check-roadmap-state.sh
 
 # A push of docs, settings or beads alone has nothing for make ci to check.
 if printf '%s\n' "$refs" | scripts/outgoing-commits.sh "$1" | scripts/push-needs-ci.sh; then

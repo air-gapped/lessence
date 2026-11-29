@@ -241,6 +241,24 @@ done
 for p in docs/ROADMAP.md README.md .claude/settings.json .beads/issues.jsonl .claude/skills/lessence/references/reading.md; do
     ci_case "$p" skip
 done
+
+roadmap_case() { # name expect(pass|fail) state-date path-to-touch
+    mkdir -p "$pt_dir/docs" "$pt_dir/$(dirname "$4")"
+    printf '# Roadmap\n\nState %s: test.\n' "$3" > "$pt_dir/docs/ROADMAP.md"
+    echo y >> "$pt_dir/$4"
+    pt_git add -f docs/ROADMAP.md "$4"; OWNER_APPROVED_PUBLIC_SECURITY_TEXT=1 pt_git commit -qm "roadmap case $1"
+    cases=$((cases + 1))
+    local got=fail
+    if pt_git rev-parse HEAD | (cd "$pt_dir" && "$ROOT/scripts/check-roadmap-state.sh") 2>/dev/null; then got=pass; fi
+    if [ "$got" != "$2" ]; then
+        echo "hooks selftest: FAIL roadmap State check should $2: $1" >&2; exit 1
+    fi
+}
+today=$(date +%F)
+roadmap_case "a src change with an old State line" fail 2000-01-01 src/r.rs
+roadmap_case "a decision with an old State line" fail 2000-01-01 docs/decisions/x.md
+roadmap_case "a src change with today's State line" pass "$today" src/r.rs
+roadmap_case "a README change with an old State line" pass 2000-01-01 README.md
 rm -rf "$pt_dir"
 
 if command -v gitleaks >/dev/null 2>&1; then
