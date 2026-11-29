@@ -6,10 +6,37 @@ description: >-
   (cargo-llvm-cov), property-based testing (proptest), ReDoS security
   tests, flaky test diagnosis, and performance regression detection.
   Use when: "add tests", "run tests", "test coverage", "mutation testing",
-  "fuzz", "flaky test", "ReDoS", "evil pattern", "scaling test".
+  "fuzz", "flaky test", "ReDoS", "evil pattern", "scaling test", and before
+  fixing a fold: "find folding failures", "over-fold", "plant-probe",
+  "failing test first".
 ---
 
 # Testing lessence
+
+## Fold fixes: failing tests first
+
+A fold fix starts from tests that fail on the build it changes, made from real
+logs by code. The order, each step done before the next:
+
+1. **Find.** `scripts/plant-probe.py` on the current build (about 5 minutes, all
+   82 originals): it plants a changed copy of each pattern into the real log and
+   reports the hidden plants by cause. `--judge` sends slots of many words to
+   the decision model. Try a new or changed script on 2 logs first.
+2. **Red.** `scripts/plant-cases.py RESULTS.json OUT.log` with `LESSENCE_BIN`
+   set to a build of the current main, never the fix's build: a test that
+   cannot fail proves nothing. A gate baseline in `target/gate/base-<sha>`
+   whose `src/` and `Cargo.lock` equal HEAD's is such a build. A worker adds
+   the blocks to `tests/fixtures/fold_regressions.log` as `##TODO <bead>`;
+   value-hunt and fold-hunt (`--cases`) write blocks the same way.
+3. **Fix.** The code changes until the blocks pass.
+4. **Green.** `make ci` (`known_open_defects`) refuses a passing `##TODO`
+   until it is promoted to `##CASE`; `make gate` checks that each new
+   `##CASE` fails on the base build.
+5. **Prove.** `scripts/plant-probe.py` again: the hidden count of the fixed
+   cause falls. What stays hidden goes back to step 1.
+
+Keep the measuring script unchanged between the before and after runs, or the
+two counts measure different things.
 
 ## Running Tests
 
