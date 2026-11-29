@@ -6,6 +6,9 @@ it) and the planted copy, values invented by code (lessence --anonymize --seed,
 scripts/hunt_lib.py). The right answer is known because the change was made by code:
 the planted line is one more event, so the block must print as the real lines do,
 plus one line. A block is kept only when today's build hides the plant in it.
+The count of the real lines is today's build's, so when today's build also folds
+two of the real lines that the rule splits, the expected count is too low: a fix
+may raise it, and each raise must be checked against the rule, line by line.
 
   scripts/plant-cases.py RESULTS.json OUT.log [--per N] [--limit N] [--tries N]
 
