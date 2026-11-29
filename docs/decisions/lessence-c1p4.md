@@ -4,14 +4,36 @@ status: in force
 
 # A slot folds only when it holds many different words
 
-Decided 2026-11-29 by the owner, for lessence-c1p4.
+For lessence-c1p4. What the owner decided, and what is still open, are kept apart below.
 
-Two lines that differ in one plain word are either two messages ("Server Busy" and "Server Reject", "Starting" and "Stopping") or one message with a varying value ("Invalid user admin" and "Invalid user oracle"). Shape alone cannot tell them apart. lessence decides per slot over the whole log: a slot that holds 6 or fewer different words splits into one line per word, each with its own count; a slot with more folds into one line with its values listed. When in doubt, it splits.
+## The problem
 
-Evidence: the over-fold hunt on the original logs found state words folded in 36 of 82 logs (lessence-un52.3). Log parsers that judge a position by its number of distinct values (IPLoM, Brain, KELP) and PII tools that weigh context over word shape point the same way. Drain, which folds any one-word difference, has an open report of "VM Started" and "VM Paused" folded into one line. The threshold of 6 is checked against the hunt: every state-word case splits, and user names, IPs and pod names still fold.
+Two lines that differ in one plain word are either two events or one event with a varying value:
 
-## A quoted name is a slot like any other (2026-11-29)
+```
+systemd: Starting containerd     two events: split
+systemd: Stopping containerd
 
-"failed to start \"cache\"" and "failed to start \"db\"" are two events (owner, 2026-11-29). A quoted value does not fold on its shape alone: the slot rule above applies to it, so a quoted slot with 6 or fewer different values across the log splits. The same holds for a word that names a kind with few fixed values: a liveness and a readiness probe, a GET and a POST request.
+Invalid user admin               one event, two users: fold
+Invalid user oracle
+```
 
-Consequence for the existing tests: the two lessence-87ko cases in tests/fixtures/fold_regressions.log expect the service lines as one group. They change with the fix, with a Truth-Layer-Change line naming this decision. Paths, namespaces and other recognised value shapes still fold.
+The word's shape cannot tell these apart.
+
+## Decided by the owner
+
+1. "Server Busy" and "Server Reject" are two events (2026-11-28).
+2. lessence tells the two cases apart by counting how many different words a slot holds across the whole log: a few words that recur are events and split into one line per word, each with its own count; many words are values and fold into one line with the values listed. This was chosen on 2026-11-29 from three options (one line per plain word; fold only after `key=` or `key:`; count), on the condition that established tools do the same. The ones that do: IPLoM, Brain and KELP judge a position by its number of distinct values, and PII tools weigh context over word shape. Drain, which folds any one-word difference, has an open report of "VM Started" and "VM Paused" folded into one line.
+3. "failed to start \"cache\"" and "failed to start \"db\"" are two events (2026-11-29). A quoted value is a slot like any other: the count applies to it, and it does not fold on its quotes alone. Paths, namespaces and other recognised value shapes still fold.
+
+When in doubt, split: an over-fold is the worst failure.
+
+## Not decided: where "a few" ends
+
+The cutoff is open. The PM proposed 6: a slot with 6 or fewer different words splits, one with more folds. Brain uses a value between 2 and 6, tuned per log. No run has yet checked 6 against the original logs. Before the fix lands, the over-fold hunt (lessence-un52.3, which found state words folded in 36 of 82 logs) and the value hunt must show, for the chosen cutoff, that every state-word case splits and that user names, IPs and pod names still fold. The cutoff and that evidence then go here.
+
+Liveness and Readiness probes, and GET and POST requests, split under any cutoff of 2 or more. That follows from the count; the owner was not asked about them.
+
+## Consequence for the existing tests
+
+The two lessence-87ko cases in tests/fixtures/fold_regressions.log expect the service lines as one group. They change with the fix, with a Truth-Layer-Change line naming this decision.
