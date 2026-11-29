@@ -5,7 +5,8 @@ different words across a log, where lessence prints the lines as one.
 Run from the repo root after cargo build --release:  scripts/fold-hunt.py [N]
 - Shapes a block in tests/fixtures/fold_regressions.log already covers are
   skipped, so the test file is the record of what is known.
-- Each candidate is run through target/release/lessence; one it splits is done.
+- Each log is run through target/release/lessence once; a candidate counts
+  only when one printed line's slot holds two or more of its words.
 - A decision model judges whether the differing words name different
   happenings. Its answers are cached in target/fold-hunt-cache.json.
   Settings live outside the repo in ~/.config/lessence/fold-hunt.env:
@@ -89,15 +90,34 @@ def scan(path):
 with cf.ProcessPoolExecutor(8, mp_context=multiprocessing.get_context('fork')) as ex: cands = [c for r in ex.map(scan, logs) for c in r]
 T1 = time.perf_counter()
 
-def folded(c):
-    lines = [e.replace('<TIMESTAMP>', '2026-01-02T03:04:05Z') for e in c[2]]
-    with tempfile.NamedTemporaryFile('w', suffix='.log', delete=False) as f:
-        f.write('\n'.join(l for l in lines for _ in range(3)) + '\n')
-    out = subprocess.run([BIN, '--explain', f.name], capture_output=True, text=True).stdout
-    os.unlink(f.name)
-    return sum(1 for l in out.splitlines() if l.startswith('{"type":"group"')) < len(lines)
-fresh = [c for c in cands if c[1] not in known]
-with cf.ThreadPoolExecutor(16) as ex: still = [c for c, f in zip(fresh, ex.map(folded, fresh)) if f]
+# What lessence really prints for the whole original log: a group whose slot
+# samples hold two or more of the words shows those happenings as one line.
+# (A synthetic probe of the lines alone is not enough: whether lines fold
+# depends on the rest of the log.)
+def slot_words(path):
+    out = subprocess.run([BIN, '--format', 'json', path], capture_output=True, text=True).stdout
+    sets = []
+    for l in out.splitlines():
+        if not l.startswith('{"type":"group"'): continue
+        v = json.loads(l).get('variation', {}).get('VARIES')
+        if not v: continue
+        for s in [v] + (v.get('slots') or []):
+            sets.append({norm(x) for x in s.get('samples', [])})
+    return os.path.basename(path), sets
+with cf.ThreadPoolExecutor(8) as ex: folded_sets = dict(ex.map(slot_words, logs))
+def folded(c): return any(len(c[1] & s) >= 2 for s in folded_sets[c[0]])
+if '--audit' in sys.argv:
+    # every ##TODO shape: does lessence still fold those words in a real log?
+    for block in re.split(r'\n(?=##TODO )', fixture)[1:]:
+        head = block.splitlines()[0]; why = next((l[6:] for l in block.splitlines() if l.startswith('##WHY')), '')
+        body = [l for l in block.splitlines() if l and not l.startswith('##')]
+        shapes = [w for w, _ in splits(body)] if len(body) >= 2 else []
+        real = any(len(w & s) >= 2 for w in shapes for sets in folded_sets.values() for s in sets)
+        print(('REAL  ' if real else 'NONE  ') + why[:90])
+    sys.exit()
+skip = set() if '--all' in sys.argv else known
+fresh = [c for c in cands if c[1] not in skip]
+still = [c for c in fresh if folded(c)]
 T2 = time.perf_counter()
 
 if '--dry' in sys.argv:
@@ -131,6 +151,65 @@ for c in still:
 print(f"decider: {MODEL if DECIDER else 'none (candidates unjudged)'}")
 print(f"{len(logs)} logs, {len(cands)} positions, {len(known)} shapes already in tests, {len(still)} still folded, {len(todo)} decider calls, {len(new)} NEW over-folds")
 print(f"time: scan {T1-T0:.1f}s, lessence {T2-T1:.1f}s, decider {T3-T2:.1f}s, total {T3-T0:.1f}s")
+SEED = 20261129
+def member_lines(c, per_word=2):
+    """Real lines of the printed group that holds the words, a few per word, in log order."""
+    out = subprocess.run([BIN, '--format', 'json', os.path.join(ROOT, 'examples/originals', c[0])], capture_output=True, text=True).stdout
+    template = None
+    for l in out.splitlines():
+        if not l.startswith('{"type":"group"'): continue
+        g = json.loads(l); v = g.get('variation', {}).get('VARIES')
+        if v and any(len(c[1] & {norm(x) for x in s.get('samples', [])}) >= 2 for s in [v] + (v.get('slots') or [])):
+            template = g['normalized']; break
+    pieces = [p.strip() for p in re.split(r'<[A-Z0-9_]+>', template) if len(p.strip()) >= 3] if template else []
+    got = collections.defaultdict(list); picked = []
+    with open(os.path.join(ROOT, 'examples/originals', c[0]), encoding='utf-8', errors='replace') as f:
+        for line in f:
+            line = line.rstrip('\r\n')
+            toks = {norm(t) for t in line.split()}
+            hit = [w for w in c[1] if w in toks]
+            if not hit or len(got[hit[0]]) >= per_word: continue
+            pos = 0; ok = True
+            for p in pieces:
+                k = line.find(p, pos)
+                if k < 0: ok = False; break
+                pos = k + len(p)
+            if ok: got[hit[0]].append(line); picked.append(line)
+    if len(got) < 2:   # folds only when the lines stand alone: use the hunt's own real lines
+        picked = [e.replace('<TIMESTAMP>', '2026-01-02T03:04:05Z') for e in c[2] for _ in range(2)]
+    return picked, template is not None and len(got) >= 2
+def invent(lines):
+    words = [l.strip() for name in ('.blocklist', '.private-names') if os.path.exists(os.path.join(ROOT, name))
+             for l in open(os.path.join(ROOT, name)) if l.strip() and not l.startswith('#')]
+    # domain names inside paths and URLs are not always learned as hosts: name their labels as words
+    for l in lines:
+        for m in re.finditer(r'\b((?:[A-Za-z0-9-]+\.)+(?:com|net|org|io|se|nu|dev|cloud|info|me|co|uk|de))\b', l):
+            words += [lab for lab in m.group(1).split('.')[:-1] if len(lab) >= 3 and lab.lower() not in ('www', 'api')]
+    with tempfile.NamedTemporaryFile('w', suffix='.log', delete=False) as f: f.write('\n'.join(lines) + '\n')
+    with tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False) as v: v.write('\n'.join(words) + '\n')
+    r = subprocess.run([BIN, '--anonymize', '--anonymize-words', v.name, '--seed', str(SEED), f.name], capture_output=True, text=True)
+    os.unlink(f.name); os.unlink(v.name)
+    return r.stdout.splitlines() if r.returncode == 0 else None
+def still_folds(lines, words):
+    with tempfile.NamedTemporaryFile('w', suffix='.log', delete=False) as f: f.write('\n'.join(lines) + '\n')
+    out = subprocess.run([BIN, '--format', 'json', f.name], capture_output=True, text=True).stdout; os.unlink(f.name)
+    for l in out.splitlines():
+        if not l.startswith('{"type":"group"'): continue
+        v = json.loads(l).get('variation', {}).get('VARIES')
+        if v and any(len(words & {norm(x) for x in s.get('samples', [])}) >= 2 for s in [v] + (v.get('slots') or [])): return True
+    return False
+if '--cases' in sys.argv:
+    blocks, dropped = [], []
+    for p, c in sorted(new.values(), key=lambda pc: (pc[1][0], sorted(pc[1][1]))):
+        lines, in_log = member_lines(c)
+        inv = invent(lines)
+        if not inv or not still_folds(inv, c[1]): dropped.append(f"{c[0]}: {' / '.join(sorted(c[1]))}"); continue
+        fam = c[0].removesuffix('.log')
+        blocks.append(f"##TODO lessence-c1p4 groups={len(c[1])}\n##WHY {' / '.join(sorted(c[1]))}: {len(c[1])} different happenings printed as one line\n"
+                      f"##FROM {fam} shape, {'the real lines of the folded group' if in_log else 'real lines that fold when they stand alone'}, values invented by lessence --anonymize --seed {SEED}\n" + '\n'.join(inv))
+    open(sys.argv[sys.argv.index('--cases') + 1], 'w').write('\n\n'.join(blocks) + '\n')
+    print(f"cases written: {len(blocks)}, not reproduced after invention: {len(dropped)}")
+    for d in dropped: print('  dropped', d)
 if '--json' in sys.argv:
     with open(sys.argv[sys.argv.index('--json') + 1], 'w') as f:
         json.dump([{'p': p, 'log': c[0], 'words': sorted(c[1]), 'lines': c[2]} for p, c in new.values()], f, indent=1)

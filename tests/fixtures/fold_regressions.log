@@ -5582,454 +5582,364 @@ redis: 2031/08/28 01:15:40 pubsub.go:168: discarding bad connection: EOF
 2031-08-26 17:21:55,900 ERROR [org.example.Session] request failed
 
 ##  ---------------------------------------------------------------------------
-##  Position-statistics hunt, 2026-11-29. A script outside lessence counted, per
-##  word position, how many different words appear across each original log; a
-##  position with 2 to 6 different words that name different happenings (checked
-##  by a decision model) must split. lessence prints each of these as one line
-##  today. They are ##TODO until the few-words slot fix (lessence-c1p4) lands;
-##  turn ##TODO into ##CASE then.
+##  Position-statistics hunt, 2026-11-29, written by scripts/fold-hunt.py --cases.
+##  A script outside lessence counted, per word position, how many different
+##  words appear across each original log; where 2 to 6 words name different
+##  happenings (judged by a decision model) and lessence prints them as one
+##  line, the real lines of that printed group were taken and their values
+##  invented by lessence --anonymize --seed 20261129, so the same originals
+##  always give the same blocks. A block is written only if the invented lines
+##  still fold. They are ##TODO until the few-words slot fix (lessence-c1p4)
+##  lands; turn ##TODO into ##CASE then.
 ##  ---------------------------------------------------------------------------
 
+##TODO lessence-c1p4 groups=3
+##WHY _x / add_action / add_filter: 3 different happenings printed as one line
+##FROM apache_error_production shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+[Sun Jan 19 10:57:54 2024] [php:error] [pid 3476557] [client 10.166.37.135:57595] PHP Fatal error:  Uncaught Error: Call to undefined function add_action() in /var/www/lqxeoysalxjrha.com/wp-includes/block-bindings/pattern-overrides.php:47\nStack trace:\n#0 {main}\n  thrown in /var/www/lqxeoysalxjrha.com/wp-includes/block-bindings/pattern-overrides.php on line 47
+[Sun Jan 19 10:58:00 2024] [php:error] [pid 3474139] [client 10.166.37.135:53154] PHP Fatal error:  Uncaught Error: Call to undefined function add_action() in /var/www/lqxeoysalxjrha.com/wp-includes/block-bindings/post-meta.php:70\nStack trace:\n#0 {main}\n  thrown in /var/www/lqxeoysalxjrha.com/wp-includes/block-bindings/post-meta.php on line 70
+[Sun Jan 19 10:58:21 2024] [php:error] [pid 3476680] [client 10.166.37.135:56209] PHP Fatal error:  Uncaught Error: Call to undefined function _x() in /var/www/lqxeoysalxjrha.com/wp-includes/block-patterns/query-grid-posts.php:9\nStack trace:\n#0 {main}\n  thrown in /var/www/lqxeoysalxjrha.com/wp-includes/block-patterns/query-grid-posts.php on line 9
+[Sun Jan 19 10:58:26 2024] [php:error] [pid 3476679] [client 10.166.37.135:56740] PHP Fatal error:  Uncaught Error: Call to undefined function _x() in /var/www/lqxeoysalxjrha.com/wp-includes/block-patterns/query-large-title-posts.php:9\nStack trace:\n#0 {main}\n  thrown in /var/www/lqxeoysalxjrha.com/wp-includes/block-patterns/query-large-title-posts.php on line 9
+[Sun Jan 19 10:59:33 2024] [php:error] [pid 3477269] [client 10.166.37.135:50292] PHP Fatal error:  Uncaught Error: Call to undefined function add_filter() in /var/www/lqxeoysalxjrha.com/wp-includes/block-supports/dimensions.php:164\nStack trace:\n#0 {main}\n  thrown in /var/www/lqxeoysalxjrha.com/wp-includes/block-supports/dimensions.php on line 164
+[Sun Jan 19 10:59:46 2024] [php:error] [pid 3476679] [client 10.166.37.135:49783] PHP Fatal error:  Uncaught Error: Call to undefined function add_filter() in /var/www/lqxeoysalxjrha.com/wp-includes/block-supports/elements.php:231\nStack trace:\n#0 {main}\n  thrown in /var/www/lqxeoysalxjrha.com/wp-includes/block-supports/elements.php on line 231
+
 ##TODO lessence-c1p4 groups=2
-##WHY a client joining an access point and a client leaving it are two events
-##FROM uap_messages shape, position-statistics hunt 2026-11-29
-Sat 2031-03-01T01:11:21Z 2031 user.info : wevent[4121]: wevent.ubnt_custom_event(): EVENT_STA_JOIN wifi0ap0: 02:00:5e:10:aa:01 / 1
-Sat 2031-03-01T02:12:22Z 2031 user.info : wevent[4121]: wevent.ubnt_custom_event(): EVENT_STA_LEAVE wifi0ap0: 02:00:5e:10:aa:01 / 1
-Sat 2031-03-01T03:13:23Z 2031 user.info : wevent[4121]: wevent.ubnt_custom_event(): EVENT_STA_JOIN wifi1ap0: 02:00:5e:22:bb:07 / 2
-Sat 2031-03-01T04:14:24Z 2031 user.info : wevent[4121]: wevent.ubnt_custom_event(): EVENT_STA_LEAVE wifi1ap0: 02:00:5e:22:bb:07 / 2
+##WHY release / update: 2 different happenings printed as one line
+##FROM cilium_full shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+Failed to update lock: Operation cannot be fulfilled on xqnlqx.eoysalxjrhat.b3o.io "cilium-l2announce-haproxy-haproxy-vlan1": the object has been modified; please apply your changes to the latest version and try again
+Failed to update lock: Operation cannot be fulfilled on xqnlqx.eoysalxjrhat.b3o.io "cilium-l2announce-openssh-server-ssh-bastion-vlan1": the object has been modified; please apply your changes to the latest version and try again
+Failed to release lock: Operation cannot be fulfilled on xqnlqx.eoysalxjrhat.b3o.io "cilium-l2announce-samba-server-samba-server-loadbalancer": the object has been modified; please apply your changes to the latest version and try again
+time="2025-09-08T20:32:36.615730792Z" level=error msg="Failed to release lock: Operation cannot be fulfilled on xqnlqx.eoysalxjrhat.b3o.io \"cilium-l2announce-samba-server-samba-server-loadbalancer\": the object has been modified; please apply your changes to the latest version and try again" subsys=klog
+
+##TODO lessence-c1p4 groups=2
+##WHY there. / there...: 2 different happenings printed as one line
+##FROM epyc_7days_journalctl shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+Sep 14 06:56:02 xqnl systemd[1]: Unmounting run-qemu.mount - Prepare /run/qemu to allow still running qemu binaries of former builds (after package upgrades) to fallback-load modules from there...
+Sep 14 06:56:02 xqnl systemd[1]: Unmounted run-qemu.mount - Prepare /run/qemu to allow still running qemu binaries of former builds (after package upgrades) to fallback-load modules from there.
+Sep 14 06:58:42 xqnl systemd[1]: Mounting run-qemu.mount - Prepare /run/qemu to allow still running qemu binaries of former builds (after package upgrades) to fallback-load modules from there...
+Sep 14 06:58:42 xqnl systemd[1]: Mounted run-qemu.mount - Prepare /run/qemu to allow still running qemu binaries of former builds (after package upgrades) to fallback-load modules from there.
+
+##TODO lessence-c1p4 groups=2
+##WHY heartbeat / restapi: 2 different happenings printed as one line
+##FROM harbor_postgres_primary shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+2025-09-14 09:09:19,761 INFO: establishing a new patroni heartbeat connection to postgres
+2025-09-14 09:10:16,298 INFO: establishing a new patroni restapi connection to postgres
+
+##TODO lessence-c1p4 groups=2
+##WHY offline / online: 2 different happenings printed as one line
+##FROM host_pi_journal shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+Aug 28 08:06:50 lqxeoy chronyd[7926]: Source 10.166.37.135 offline
+Aug 28 08:06:50 lqxeoy chronyd[7926]: Source 10.142.100.115 offline
+Aug 28 08:09:53 lqxeoy chronyd[7926]: Source 10.166.37.135 online
+Aug 28 08:09:53 lqxeoy chronyd[7926]: Source 10.142.100.115 online
+
+##TODO lessence-c1p4 groups=2
+##WHY started / stopped: 2 different happenings printed as one line
+##FROM host_rke2_journal shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+2026-08-27T04:59:45.173175+00:00 xq systemd[1]: Started packagekit.service - PackageKit Daemon.
+2026-08-27T06:03:50.282434+00:00 xq systemd[1]: Started packagekit.service - PackageKit Daemon.
+2026-08-28T06:29:12.470635+00:00 xq systemd[1]: Stopped packagekit.service - PackageKit Daemon.
+
+##TODO lessence-c1p4 groups=2
+##WHY down / up: 2 different happenings printed as one line
+##FROM k8s_apiserver_audit shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+{"kind":"Event","apiVersion":"umeow.u0d.io/v1","level":"Request","auditID":"ea879e28-fb07-4e6b-940b-058e58f425b1","stage":"ResponseComplete","requestURI":"/api/v1/namespaces/shop/events","verb":"create","user":{"username":"system:serviceaccount:kube-system:deployment-controller","uid":"dce27b8c-e292-47ae-a4ac-4266fc4c8aad","groups":["system:serviceaccounts","system:serviceaccounts:kube-system","system:authenticated"],"extra":{"hfrifqkjccbdtd.bwntnhaqdw.io/credential-id":["JTI=6959fa14-50e4-4d1b-a8eb-3a2608de6da1"]}},"sourceIPs":["10.22.11.148"],"userAgent":"kube-controller-manager/v1.35.0 (linux/amd64) bwntnhaqdw/6645204/system:serviceaccount:kube-system:deployment-controller","objectRef":{"resource":"events","namespace":"shop","name":"web.5372a1788ac4bf25","apiVersion":"v1"},"responseStatus":{"metadata":{},"code":201},"requestObject":{"kind":"Event","apiVersion":"v1","metadata":{"name":"web.5372a1788ac4bf25","namespace":"shop"},"involvedObject":{"kind":"Deployment","namespace":"shop","name":"web","uid":"46252a94-2528-479b-9588-d84bfafd6ee0","apiVersion":"apps/v1","resourceVersion":"535"},"reason":"ScalingReplicaSet","message":"Scaled up replica set web-9987a763e from 0 to 3","source":{"component":"deployment-controller"},"firstTimestamp":"2026-11-16T16:18:02Z","lastTimestamp":"2026-11-16T16:18:02Z","count":1,"type":"Normal","eventTime":null,"reportingComponent":"deployment-controller","reportingInstance":""},"requestReceivedTimestamp":"2026-11-16T16:18:02.784524Z","stageTimestamp":"2026-11-16T16:18:02.791363Z","annotations":{"zthjeuiswinhu.u0d.io/decision":"allow","zthjeuiswinhu.u0d.io/reason":"RBAC: allowed by ClusterRoleBinding \"system:controller:deployment-controller\" of ClusterRole \"system:controller:deployment-controller\" to ServiceAccount \"deployment-controller/kube-system\""}}
+{"kind":"Event","apiVersion":"umeow.u0d.io/v1","level":"Request","auditID":"fc5ae9a4-776e-495e-8efd-858a350d8af9","stage":"ResponseComplete","requestURI":"/api/v1/namespaces/shop/events","verb":"create","user":{"username":"system:serviceaccount:kube-system:deployment-controller","uid":"dce27b8c-e292-47ae-a4ac-4266fc4c8aad","groups":["system:serviceaccounts","system:serviceaccounts:kube-system","system:authenticated"],"extra":{"hfrifqkjccbdtd.bwntnhaqdw.io/credential-id":["JTI=6959fa14-50e4-4d1b-a8eb-3a2608de6da1"]}},"sourceIPs":["10.22.11.148"],"userAgent":"kube-controller-manager/v1.35.0 (linux/amd64) bwntnhaqdw/6645204/system:serviceaccount:kube-system:deployment-controller","objectRef":{"resource":"events","namespace":"shop","name":"web.8fae152840d5dfc2","apiVersion":"v1"},"responseStatus":{"metadata":{},"code":201},"requestObject":{"kind":"Event","apiVersion":"v1","metadata":{"name":"web.8fae152840d5dfc2","namespace":"shop"},"involvedObject":{"kind":"Deployment","namespace":"shop","name":"web","uid":"46252a94-2528-479b-9588-d84bfafd6ee0","apiVersion":"apps/v1","resourceVersion":"701"},"reason":"ScalingReplicaSet","message":"Scaled up replica set web-4a34212499 from 0 to 1","source":{"component":"deployment-controller"},"firstTimestamp":"2026-11-16T16:18:13Z","lastTimestamp":"2026-11-16T16:18:13Z","count":1,"type":"Normal","eventTime":null,"reportingComponent":"deployment-controller","reportingInstance":""},"requestReceivedTimestamp":"2026-11-16T16:18:13.834444Z","stageTimestamp":"2026-11-16T16:18:13.843499Z","annotations":{"zthjeuiswinhu.u0d.io/decision":"allow","zthjeuiswinhu.u0d.io/reason":"RBAC: allowed by ClusterRoleBinding \"system:controller:deployment-controller\" of ClusterRole \"system:controller:deployment-controller\" to ServiceAccount \"deployment-controller/kube-system\""}}
+{"kind":"Event","apiVersion":"umeow.u0d.io/v1","level":"Request","auditID":"c9e2efeb-974c-401d-8e07-722abd08b499","stage":"ResponseComplete","requestURI":"/api/v1/namespaces/shop/events","verb":"create","user":{"username":"system:serviceaccount:kube-system:deployment-controller","uid":"dce27b8c-e292-47ae-a4ac-4266fc4c8aad","groups":["system:serviceaccounts","system:serviceaccounts:kube-system","system:authenticated"],"extra":{"hfrifqkjccbdtd.bwntnhaqdw.io/credential-id":["JTI=6959fa14-50e4-4d1b-a8eb-3a2608de6da1"]}},"sourceIPs":["10.22.11.148"],"userAgent":"kube-controller-manager/v1.35.0 (linux/amd64) bwntnhaqdw/6645204/system:serviceaccount:kube-system:deployment-controller","objectRef":{"resource":"events","namespace":"shop","name":"web.2aa802269203fdae","apiVersion":"v1"},"responseStatus":{"metadata":{},"code":201},"requestObject":{"kind":"Event","apiVersion":"v1","metadata":{"name":"web.2aa802269203fdae","namespace":"shop"},"involvedObject":{"kind":"Deployment","namespace":"shop","name":"web","uid":"46252a94-2528-479b-9588-d84bfafd6ee0","apiVersion":"apps/v1","resourceVersion":"713"},"reason":"ScalingReplicaSet","message":"Scaled down replica set web-9987a763e from 3 to 2","source":{"component":"deployment-controller"},"firstTimestamp":"2026-11-16T16:18:18Z","lastTimestamp":"2026-11-16T16:18:18Z","count":1,"type":"Normal","eventTime":null,"reportingComponent":"deployment-controller","reportingInstance":""},"requestReceivedTimestamp":"2026-11-16T16:18:18.341042Z","stageTimestamp":"2026-11-16T16:18:18.346983Z","annotations":{"zthjeuiswinhu.u0d.io/decision":"allow","zthjeuiswinhu.u0d.io/reason":"RBAC: allowed by ClusterRoleBinding \"system:controller:deployment-controller\" of ClusterRole \"system:controller:deployment-controller\" to ServiceAccount \"deployment-controller/kube-system\""}}
+{"kind":"Event","apiVersion":"umeow.u0d.io/v1","level":"Request","auditID":"b1c3c477-a919-463d-8def-2640b161d6ba","stage":"ResponseComplete","requestURI":"/api/v1/namespaces/shop/events","verb":"create","user":{"username":"system:serviceaccount:kube-system:deployment-controller","uid":"dce27b8c-e292-47ae-a4ac-4266fc4c8aad","groups":["system:serviceaccounts","system:serviceaccounts:kube-system","system:authenticated"],"extra":{"hfrifqkjccbdtd.bwntnhaqdw.io/credential-id":["JTI=6959fa14-50e4-4d1b-a8eb-3a2608de6da1"]}},"sourceIPs":["10.22.11.148"],"userAgent":"kube-controller-manager/v1.35.0 (linux/amd64) bwntnhaqdw/6645204/system:serviceaccount:kube-system:deployment-controller","objectRef":{"resource":"events","namespace":"shop","name":"web.9692507fc6b9707b","apiVersion":"v1"},"responseStatus":{"metadata":{},"code":201},"requestObject":{"kind":"Event","apiVersion":"v1","metadata":{"name":"web.9692507fc6b9707b","namespace":"shop"},"involvedObject":{"kind":"Deployment","namespace":"shop","name":"web","uid":"46252a94-2528-479b-9588-d84bfafd6ee0","apiVersion":"apps/v1","resourceVersion":"779"},"reason":"ScalingReplicaSet","message":"Scaled down replica set web-9987a763e from 2 to 1","source":{"component":"deployment-controller"},"firstTimestamp":"2026-11-16T16:18:19Z","lastTimestamp":"2026-11-16T16:18:19Z","count":1,"type":"Normal","eventTime":null,"reportingComponent":"deployment-controller","reportingInstance":""},"requestReceivedTimestamp":"2026-11-16T16:18:19.338902Z","stageTimestamp":"2026-11-16T16:18:19.348753Z","annotations":{"zthjeuiswinhu.u0d.io/decision":"allow","zthjeuiswinhu.u0d.io/reason":"RBAC: allowed by ClusterRoleBinding \"system:controller:deployment-controller\" of ClusterRole \"system:controller:deployment-controller\" to ServiceAccount \"deployment-controller/kube-system\""}}
+
+##TODO lessence-c1p4 groups=2
+##WHY msgprevoteresp / msgvoteresp: 2 different happenings printed as one line
+##FROM k8s_etcd shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+[pod/etcd-de/etcd] {"level":"info","ts":"2026-08-29T01:09:47.000427Z","logger":"raft","caller":"v3@v3.6.0/raft.go:1077","msg":"ea879e28fb07e6b received MsgPreVoteResp from ea879e28fb07e6b at term 43"}
+[pod/etcd-de/etcd] {"level":"info","ts":"2026-08-29T01:09:55.999193Z","logger":"raft","caller":"v3@v3.6.0/raft.go:1077","msg":"ea879e28fb07e6b received MsgPreVoteResp from ea879e28fb07e6b at term 43"}
+[pod/etcd-de/etcd] {"level":"info","ts":"2026-08-29T01:11:50.001567Z","logger":"raft","caller":"v3@v3.6.0/raft.go:1077","msg":"ea879e28fb07e6b received MsgVoteResp from ea879e28fb07e6b at term 44"}
+[pod/etcd-de/etcd] {"level":"info","ts":"2026-08-29T01:11:50.003316Z","logger":"raft","caller":"v3@v3.6.0/raft.go:1077","msg":"ea879e28fb07e6b received MsgVoteResp from 40b058e58f425b1d at term 44"}
+
+##TODO lessence-c1p4 groups=2
+##WHY liveness / readiness: 2 different happenings printed as one line
+##FROM k8s_events_all shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+opopaz-dibem   59m         Warning   Unhealthy           pod/gitlab-webservice-default-79e28fb07e-ztkfn    Liveness probe failed: Get "http://10.166.37.135:8080/-/liveness": dial tcp 10.166.37.135:8080: connect: connection refused
+opopaz-dibem   58m         Warning   Unhealthy           pod/gitlab-webservice-default-79e28fb07e-ztkfn    Readiness probe failed: Get "http://10.166.37.135:8080/-/readiness": dial tcp 10.166.37.135:8080: connect: connection refused
+
+##TODO lessence-c1p4 groups=2
+##WHY configurations... / notification...: 2 different happenings printed as one line
+##FROM k8s_harbor shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+[pod/harbor-harbor-core-64645c6d59-68dc9/core] 2026-08-29T01:14:22Z [INFO] [/core/main.go:178]: initializing configurations...
+[pod/harbor-harbor-core-64645c6d59-68dc9/core] 2026-08-29T01:14:22Z [INFO] [/core/main.go:260]: initializing notification...
+[pod/harbor-harbor-core-64645c6d59-bqhmm/core] 2026-08-29T01:14:15Z [INFO] [/core/main.go:178]: initializing configurations...
+[pod/harbor-harbor-core-64645c6d59-bqhmm/core] 2026-08-29T01:14:16Z [INFO] [/core/main.go:260]: initializing notification...
+
+##TODO lessence-c1p4 groups=2
+##WHY end / start: 2 different happenings printed as one line
+##FROM k8s_harbor shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+[pod/harbor-harbor-jobservice-56b7f985c5-5kqnn/jobservice] 2026-08-29T01:20:06Z [INFO] [/jobservice/worker/cworker/reaper.go:134]: Start: reap outdated job stats
+[pod/harbor-harbor-jobservice-56b7f985c5-5kqnn/jobservice] 2026-08-29T01:20:06Z [INFO] [/jobservice/worker/cworker/reaper.go:223]: End: reap outdated job stats
+[pod/harbor-harbor-jobservice-56b7f985c5-5kqnn/jobservice] 2026-08-29T02:20:06Z [INFO] [/jobservice/worker/cworker/reaper.go:134]: Start: reap outdated job stats
+[pod/harbor-harbor-jobservice-56b7f985c5-5kqnn/jobservice] 2026-08-29T02:20:06Z [INFO] [/jobservice/worker/cworker/reaper.go:223]: End: reap outdated job stats
 
 ##TODO lessence-c1p4 groups=3
-##WHY a client associating, a stats report and a client disassociating are three events
-##FROM uap_messages shape, position-statistics hunt 2026-11-29
-Sat 2031-03-01T01:11:21Z 2031 daemon.info hostapd[3310]: wifi0ap0: STA 02:00:5e:10:aa:01 IEEE 802.11: associated
-Sat 2031-03-01T02:12:22Z 2031 daemon.info hostapd[3310]: wifi0ap0: STA 02:00:5e:10:aa:01 IEEE 802.11: sta_stats
-Sat 2031-03-01T03:13:23Z 2031 daemon.info hostapd[3310]: wifi0ap0: STA 02:00:5e:10:aa:01 IEEE 802.11: disassociated
-Sat 2031-03-01T04:14:24Z 2031 daemon.info hostapd[3310]: wifi1ap0: STA 02:00:5e:22:bb:07 IEEE 802.11: associated
-Sat 2031-03-01T05:15:25Z 2031 daemon.info hostapd[3310]: wifi1ap0: STA 02:00:5e:22:bb:07 IEEE 802.11: sta_stats
-Sat 2031-03-01T06:16:26Z 2031 daemon.info hostapd[3310]: wifi1ap0: STA 02:00:5e:22:bb:07 IEEE 802.11: disassociated
+##WHY end / start / the: 3 different happenings printed as one line
+##FROM k8s_harbor shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+[pod/harbor-harbor-jobservice-56b7f985c5-5kqnn/jobservice] 2026-08-29T01:20:06Z [INFO] [/jobservice/worker/cworker/reaper.go:134]: Start: reap outdated job stats
+[pod/harbor-harbor-jobservice-56b7f985c5-5kqnn/jobservice] 2026-08-29T01:20:06Z [INFO] [/jobservice/worker/cworker/reaper.go:223]: End: reap outdated job stats
+[pod/harbor-harbor-jobservice-56b7f985c5-5kqnn/jobservice] 2026-08-29T02:20:06Z [INFO] [/jobservice/worker/cworker/reaper.go:134]: Start: reap outdated job stats
+[pod/harbor-harbor-jobservice-56b7f985c5-5kqnn/jobservice] 2026-08-29T02:20:06Z [INFO] [/jobservice/worker/cworker/reaper.go:223]: End: reap outdated job stats
 
 ##TODO lessence-c1p4 groups=2
-##WHY a link coming up and a link going down are two events
-##FROM usw_messages shape, position-statistics hunt 2026-11-29
-2031-03-01T01:11:21Z sw-b daemon.notice switch: TRAPMGR: Link Up: 0/3
-2031-03-01T02:12:22Z sw-b daemon.notice switch: TRAPMGR: Link Down: 0/3
-2031-03-01T03:13:23Z sw-b daemon.notice switch: TRAPMGR: Link Up: 0/7
-2031-03-01T04:14:24Z sw-b daemon.notice switch: TRAPMGR: Link Down: 0/7
-
-##TODO lessence-c1p4 groups=2
-##WHY failing to add a route and failing to delete it are two events
-##FROM usw_rc shape, position-statistics hunt 2026-11-29
-#ubntconf: ERROR: route: add default gw 192.0.2.1 failed
-#ubntconf: ERROR: route: del default gw 192.0.2.1 failed
-#ubntconf: ERROR: route: add default gw 198.51.100.254 failed
-#ubntconf: ERROR: route: del default gw 198.51.100.254 failed
-
-##TODO lessence-c1p4 groups=2
-##WHY pre-vote responses and vote responses are two stages of an election
-##FROM k8s_etcd shape, position-statistics hunt 2026-11-29
-[pod/etcd-a/etcd] {"level":"info","ts":"2031-03-01T01:11:21Z","logger":"raft","caller":"v3@v3.6.0/raft.go:1693","msg":"5a1f00c2b7d3e91 has received 1 MsgPreVoteResp votes and 0 vote rejections"}
-[pod/etcd-a/etcd] {"level":"info","ts":"2031-03-01T02:12:22Z","logger":"raft","caller":"v3@v3.6.0/raft.go:1693","msg":"5a1f00c2b7d3e91 has received 1 MsgVoteResp votes and 0 vote rejections"}
-[pod/etcd-b/etcd] {"level":"info","ts":"2031-03-01T03:13:23Z","logger":"raft","caller":"v3@v3.6.0/raft.go:1693","msg":"7c2e11d3a8f4b02 has received 2 MsgPreVoteResp votes and 0 vote rejections"}
-[pod/etcd-b/etcd] {"level":"info","ts":"2031-03-01T04:14:24Z","logger":"raft","caller":"v3@v3.6.0/raft.go:1693","msg":"7c2e11d3a8f4b02 has received 2 MsgVoteResp votes and 0 vote rejections"}
-
-##TODO lessence-c1p4 groups=2
-##WHY deleting a disruption budget and creating one are two events
-##FROM k8s_rook_ceph shape, position-statistics hunt 2026-11-29
-[pod/store-operator-6a7b8c9d0-zt5hn/store-operator] 2031-03-01T01:11:21Z I | disruption: deleting the default pdb "store-osd" with maxUnavailable=1 for all osd
-[pod/store-operator-6a7b8c9d0-zt5hn/store-operator] 2031-03-01T02:12:22Z I | disruption: creating the default pdb "store-osd" with maxUnavailable=1 for all osd
-[pod/store-operator-6a7b8c9d0-zt5hn/store-operator] 2031-03-01T03:13:23Z I | disruption: deleting the default pdb "store-osd-zone" with maxUnavailable=2 for all osd
-[pod/store-operator-6a7b8c9d0-zt5hn/store-operator] 2031-03-01T04:14:24Z I | disruption: creating the default pdb "store-osd-zone" with maxUnavailable=2 for all osd
-
-##TODO lessence-c1p4 groups=2
-##WHY a controller rejecting a device and a controller being busy are two events
-##FROM uxg_error shape, position-statistics hunt 2026-11-29
-2031-03-01T01:11:21Z gw-a mcad[2041]: ace_reporter.reporter_fail(): Server Reject (http://192.0.2.10:8080/inform)
-2031-03-01T02:12:22Z gw-a mcad[2041]: ace_reporter.reporter_fail(): Server Busy (http://192.0.2.10:8080/inform)
-2031-03-01T03:13:23Z gw-a mcad[2077]: ace_reporter.reporter_fail(): Server Reject (http://198.51.100.20:8080/inform)
-2031-03-01T04:14:24Z gw-a mcad[2077]: ace_reporter.reporter_fail(): Server Busy (http://198.51.100.20:8080/inform)
-
-##TODO lessence-c1p4 groups=2
-##WHY starting to unmount and starting to mount are two events
-##FROM epyc_7days_journalctl shape, position-statistics hunt 2026-11-29
-2031-03-01T01:11:21Z host-a systemd[1]: Unmounting run-qemu.mount - Prepare /run/qemu to allow still running qemu binaries of former builds (after package upgrades) to fallback-load modules from there...
-2031-03-01T02:12:22Z host-a systemd[1]: Mounting run-qemu.mount - Prepare /run/qemu to allow still running qemu binaries of former builds (after package upgrades) to fallback-load modules from there...
-2031-03-01T03:13:23Z host-b systemd[1]: Unmounting run-qemu.mount - Prepare /run/qemu to allow still running qemu binaries of former builds (after package upgrades) to fallback-load modules from there...
-2031-03-01T04:14:24Z host-b systemd[1]: Mounting run-qemu.mount - Prepare /run/qemu to allow still running qemu binaries of former builds (after package upgrades) to fallback-load modules from there...
-
-##TODO lessence-c1p4 groups=2
-##WHY leaving a multicast group and joining one are two events
-##FROM uxg_daemon shape, position-statistics hunt 2026-11-29
-2031-03-01T01:11:21Z gw-a udapi-server[3150]: Leaving mDNS multicast group on interface br0.IPv6 with address fe80::1a2b:3c4d:5e6f:7081.
-2031-03-01T02:12:22Z gw-a udapi-server[3171]: Joining mDNS multicast group on interface br0.IPv6 with address fe80::1a2b:3c4d:5e6f:7081.
-2031-03-01T03:13:23Z gw-a udapi-server[3150]: Leaving mDNS multicast group on interface br2.IPv6 with address fe80::9a8b:7c6d:5e4f:3021.
-2031-03-01T04:14:24Z gw-a udapi-server[3171]: Joining mDNS multicast group on interface br2.IPv6 with address fe80::9a8b:7c6d:5e4f:3021.
-
-##TODO lessence-c1p4 groups=2
-##WHY a time source going offline and coming online are two events
-##FROM host_pi_journal shape, position-statistics hunt 2026-11-29
-2031-03-01T01:11:21Z node-c chronyd[811]: Source 192.0.2.33 offline
-2031-03-01T02:12:22Z node-c chronyd[811]: Source 192.0.2.33 online
-2031-03-01T03:13:23Z node-c chronyd[811]: Source 203.0.113.44 offline
-2031-03-01T04:14:24Z node-c chronyd[811]: Source 203.0.113.44 online
-
-##TODO lessence-c1p4 groups=2
-##WHY a mount finished being removed and a mount finished being made are two events
-##FROM epyc_7days_journalctl shape, position-statistics hunt 2026-11-29
-2031-03-01T01:11:21Z host-a systemd[1]: Unmounted run-qemu.mount - Prepare /run/qemu to allow still running qemu binaries of former builds (after package upgrades) to fallback-load modules from there.
-2031-03-01T02:12:22Z host-a systemd[1]: Mounted run-qemu.mount - Prepare /run/qemu to allow still running qemu binaries of former builds (after package upgrades) to fallback-load modules from there.
-2031-03-01T03:13:23Z host-b systemd[1]: Unmounted run-qemu.mount - Prepare /run/qemu to allow still running qemu binaries of former builds (after package upgrades) to fallback-load modules from there.
-2031-03-01T04:14:24Z host-b systemd[1]: Mounted run-qemu.mount - Prepare /run/qemu to allow still running qemu binaries of former builds (after package upgrades) to fallback-load modules from there.
-
-##TODO lessence-c1p4 groups=2
-##WHY a connection closed by the peer and a connection reset by the peer are two events
-##FROM openssh_brute_force shape, position-statistics hunt 2026-11-29
-2031-03-01T01:11:21Z host-a sshd[401122]: Connection closed by 203.0.113.12 port 51022
-2031-03-01T02:12:22Z host-a sshd[401187]: Connection reset by 198.51.100.77 port 40418
-2031-03-01T03:13:23Z host-a sshd[401203]: Connection closed by 192.0.2.150 port 60311
-2031-03-01T04:14:24Z host-a sshd[401259]: Connection reset by 203.0.113.201 port 33709
-
-##TODO lessence-c1p4 groups=2
-##WHY a container failing to start and a container failing to stop are two events
-##FROM kubelet shape, position-statistics hunt 2026-11-29
-2031-03-01T01:11:21Z 5120 log.go:32] "StartContainer from runtime service failed" err="rpc error: code = Unavailable desc = error reading from server: EOF" containerID="1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988"
-2031-03-01T02:12:22Z 6233 log.go:32] "StopContainer from runtime service failed" err="rpc error: code = Unavailable desc = error reading from server: EOF" containerID="a9b8c7d6e5f40312a9b8c7d6e5f40312a9b8c7d6e5f40312a9b8c7d6e5f40312"
-2031-03-01T03:13:23Z 5120 log.go:32] "StartContainer from runtime service failed" err="rpc error: code = Unavailable desc = error reading from server: EOF" containerID="0c1d2e3f4a5b6c7d0c1d2e3f4a5b6c7d0c1d2e3f4a5b6c7d0c1d2e3f4a5b6c7d"
-2031-03-01T04:14:24Z 6233 log.go:32] "StopContainer from runtime service failed" err="rpc error: code = Unavailable desc = error reading from server: EOF" containerID="ee11dd22cc33bb44ee11dd22cc33bb44ee11dd22cc33bb44ee11dd22cc33bb44"
-
-##TODO lessence-c1p4 groups=2
-##WHY a process raising its group id and raising its user id are two events
-##FROM k8s_tetragon_cred_ns shape, position-statistics hunt 2026-11-29
-{"process_kprobe":{"process":{"exec_id":"Qa1B2c3D4e5F6a7B8c9D0e1F2a3B4c5D6e7F8a9B","pid":2210041,"uid":0,"cwd":"/","binary":"/usr/sbin/rotator","arguments":"--quiet /etc/rotator.d/app","flags":"execve rootcwd clone","start_time":"2031-03-01T01:11:21Z","auid":4294967295,"pod":{"namespace":"ns-a","name":"worker-a-7f9c4d8b6-qx2lp"}},"function_name":"__sys_setresgid","args":[{"int_arg":-1},{"int_arg":0},{"int_arg":-1}],"action":"KPROBE_ACTION_POST","policy_name":"privileges-raise","return_action":"KPROBE_ACTION_POST","message":"Privileged operation setgid to root"},"node_name":"node-c","time":"2031-03-01T02:12:22Z"}
-{"process_kprobe":{"process":{"exec_id":"Qa1B2c3D4e5F6a7B8c9D0e1F2a3B4c5D6e7F8a9B","pid":2210041,"uid":0,"cwd":"/","binary":"/usr/sbin/rotator","arguments":"--quiet /etc/rotator.d/app","flags":"execve rootcwd clone","start_time":"2031-03-01T03:13:23Z","auid":4294967295,"pod":{"namespace":"ns-a","name":"worker-a-7f9c4d8b6-qx2lp"}},"function_name":"__sys_setresuid","args":[{"int_arg":-1},{"int_arg":0},{"int_arg":-1}],"action":"KPROBE_ACTION_POST","policy_name":"privileges-raise","return_action":"KPROBE_ACTION_POST","message":"Privileged operation setuid to root"},"node_name":"node-c","time":"2031-03-01T04:14:24Z"}
-{"process_kprobe":{"process":{"exec_id":"Zf9E8d7C6b5A4f3E2d1C0b9A8f7E6d5C4b3A2f1E","pid":2210187,"uid":0,"cwd":"/","binary":"/usr/sbin/rotator","arguments":"--quiet /etc/rotator.d/app","flags":"execve rootcwd clone","start_time":"2031-03-01T05:15:25Z","auid":4294967295,"pod":{"namespace":"ns-a","name":"worker-a-7f9c4d8b6-qx2lp"}},"function_name":"__sys_setresgid","args":[{"int_arg":-1},{"int_arg":0},{"int_arg":-1}],"action":"KPROBE_ACTION_POST","policy_name":"privileges-raise","return_action":"KPROBE_ACTION_POST","message":"Privileged operation setgid to root"},"node_name":"node-c","time":"2031-03-01T06:16:26Z"}
-{"process_kprobe":{"process":{"exec_id":"Zf9E8d7C6b5A4f3E2d1C0b9A8f7E6d5C4b3A2f1E","pid":2210187,"uid":0,"cwd":"/","binary":"/usr/sbin/rotator","arguments":"--quiet /etc/rotator.d/app","flags":"execve rootcwd clone","start_time":"2031-03-01T07:17:27Z","auid":4294967295,"pod":{"namespace":"ns-a","name":"worker-a-7f9c4d8b6-qx2lp"}},"function_name":"__sys_setresuid","args":[{"int_arg":-1},{"int_arg":0},{"int_arg":-1}],"action":"KPROBE_ACTION_POST","policy_name":"privileges-raise","return_action":"KPROBE_ACTION_POST","message":"Privileged operation setuid to root"},"node_name":"node-c","time":"2031-03-01T08:18:28Z"}
-
-##TODO lessence-c1p4 groups=2
-##WHY a network interface handler run for start and one run for stop are two events
-##FROM k8s_tetragon_cred_ns shape, position-statistics hunt 2026-11-29
-{"process_exec":{"process":{"exec_id":"Ab12Cd34Ef56Ab78Cd90Ef12Ab34Cd56Ef78Ab90","pid":2209811,"uid":0,"cwd":"/","binary":"/usr/lib/open-iscsi/net-interface-handler","arguments":"-e /usr/lib/open-iscsi/net-interface-handler start","flags":"execve rootcwd clone","start_time":"2031-03-01T01:11:21Z","auid":4294967295,"parent_exec_id":"aQ3b9F0c7D21e8B4f6A5c0D9e8F7a6B5c4D3e2F1"}},"node_name":"node-c","time":"2031-03-01T02:12:22Z"}
-{"process_exec":{"process":{"exec_id":"Ba21Dc43Fe65Ba87Dc09Fe21Ba43Dc65Fe87Ba09","pid":2209816,"uid":0,"cwd":"/","binary":"/usr/lib/open-iscsi/net-interface-handler","arguments":"-e /usr/lib/open-iscsi/net-interface-handler stop","flags":"execve rootcwd clone","start_time":"2031-03-01T03:13:23Z","auid":4294967295,"parent_exec_id":"aQ3b9F0c7D21e8B4f6A5c0D9e8F7a6B5c4D3e2F1"}},"node_name":"node-c","time":"2031-03-01T04:14:24Z"}
-{"process_exec":{"process":{"exec_id":"Cd34Ef56Ab78Cd90Ef12Ab34Cd56Ef78Ab90Cd12","pid":2209903,"uid":0,"cwd":"/","binary":"/usr/lib/open-iscsi/net-interface-handler","arguments":"-e /usr/lib/open-iscsi/net-interface-handler start","flags":"execve rootcwd clone","start_time":"2031-03-01T05:15:25Z","auid":4294967295,"parent_exec_id":"aQ3b9F0c7D21e8B4f6A5c0D9e8F7a6B5c4D3e2F1"}},"node_name":"node-c","time":"2031-03-01T06:16:26Z"}
-{"process_exec":{"process":{"exec_id":"Dc43Fe65Ba87Dc09Fe21Ba43Dc65Fe87Ba09Dc21","pid":2209908,"uid":0,"cwd":"/","binary":"/usr/lib/open-iscsi/net-interface-handler","arguments":"-e /usr/lib/open-iscsi/net-interface-handler stop","flags":"execve rootcwd clone","start_time":"2031-03-01T07:17:27Z","auid":4294967295,"parent_exec_id":"aQ3b9F0c7D21e8B4f6A5c0D9e8F7a6B5c4D3e2F1"}},"node_name":"node-c","time":"2031-03-01T08:18:28Z"}
-
-##TODO lessence-c1p4 groups=2
-##WHY failing to update a lock and failing to release it are two events
-##FROM cilium_full shape, position-statistics hunt 2026-11-29
-Failed to update lock: Operation cannot be fulfilled on leases.coordination.k8s.io "l2announce-svc-a-vlan1": the object has been modified; please apply your changes to the latest version and try again
-Failed to release lock: Operation cannot be fulfilled on leases.coordination.k8s.io "l2announce-svc-b-loadbalancer": the object has been modified; please apply your changes to the latest version and try again
-Failed to update lock: Operation cannot be fulfilled on leases.coordination.k8s.io "l2announce-svc-c-vlan2": the object has been modified; please apply your changes to the latest version and try again
-Failed to release lock: Operation cannot be fulfilled on leases.coordination.k8s.io "l2announce-svc-d-gateway": the object has been modified; please apply your changes to the latest version and try again
-
-##TODO lessence-c1p4 groups=2
-##WHY a port going down and a port coming up are two events
-##FROM uap_dmesg shape, position-statistics hunt 2026-11-29
-[4120931.517204] Atheros AR8216/AR8236/AR8316 ag71xx-mdio.0:00: Port 2 is down
-[4121042.880153] Atheros AR8216/AR8236/AR8316 ag71xx-mdio.0:00: Port 2 is up
-[4130177.002491] Atheros AR8216/AR8236/AR8316 ag71xx-mdio.0:00: Port 4 is down
-[4130288.661730] Atheros AR8216/AR8236/AR8316 ag71xx-mdio.0:00: Port 4 is up
-
-##TODO lessence-c1p4 groups=2
-##WHY a controller being unreachable and a controller timing out are two events
-##FROM usw_messages shape, position-statistics hunt 2026-11-29
-2031-03-01T01:11:21Z sw-b daemon.err mcad: mcad[512]: ace_reporter.reporter_fail(): Unreachable (http://192.0.2.66:8080/inform)
-2031-03-01T02:12:22Z sw-b daemon.err mcad: mcad[512]: ace_reporter.reporter_fail(): Timeout (http://ctrl-a:8080/inform)
-2031-03-01T03:13:23Z sw-b daemon.err mcad: mcad[540]: ace_reporter.reporter_fail(): Unreachable (http://198.51.100.66:8080/inform)
-2031-03-01T04:14:24Z sw-b daemon.err mcad: mcad[540]: ace_reporter.reporter_fail(): Timeout (http://ctrl-b:8080/inform)
-
-##TODO lessence-c1p4 groups=2
-##WHY a power monitor being disabled and enabled are two events
-##FROM usw_messages shape, position-statistics hunt 2026-11-29
-2031-03-01T01:11:21Z sw-b user.info : poed[471]: poed_rtk.rtk_monitor_enable(): poe_monitor disabled
-2031-03-01T02:12:22Z sw-b user.info : poed[471]: poed_rtk.rtk_monitor_enable(): poe_monitor enabled
-2031-03-01T03:13:23Z sw-c user.info : poed[489]: poed_rtk.rtk_monitor_enable(): poe_monitor disabled
-2031-03-01T04:14:24Z sw-c user.info : poed[489]: poed_rtk.rtk_monitor_enable(): poe_monitor enabled
-
-##TODO lessence-c1p4 groups=2
-##WHY a client leaving an access point and a stats report for it are two events
-##FROM uap_messages shape, position-statistics hunt 2026-11-29
-Thu 2031-03-06T01:11:21Z 2031 daemon.info hostapd[3310]: wifi0ap1: STA 02:00:5e:31:cc:02 IEEE 802.11: sta_stats
-Thu 2031-03-06T02:12:22Z 2031 daemon.info hostapd[3310]: wifi0ap1: STA 02:00:5e:31:cc:02 IEEE 802.11: disassociated
-Thu 2031-03-06T03:13:23Z 2031 daemon.info hostapd[3310]: wifi0ap1: STA 02:00:5e:31:cc:02 IEEE 802.11: sta_stats
-Thu 2031-03-06T04:14:24Z 2031 daemon.info hostapd[3310]: wifi0ap1: STA 02:00:5e:31:cc:02 IEEE 802.11: disassociated
-
-##TODO lessence-c1p4 groups=2
-##WHY stopping the device plugins and retrieving them are two events
-##FROM k8s_gpu_operator shape, position-statistics hunt 2026-11-29
-[pod/nvidia-device-plugin-daemonset-x7k2p/nvidia-device-plugin] 2031-03-01T01:11:21Z 1 main.go:404] Stopping plugins.
-[pod/nvidia-device-plugin-daemonset-x7k2p/nvidia-device-plugin] 2031-03-01T02:12:22Z 1 main.go:372] Retrieving plugins.
-[pod/nvidia-device-plugin-daemonset-x7k2p/nvidia-device-plugin] 2031-03-01T03:13:23Z 1 main.go:404] Stopping plugins.
-[pod/nvidia-device-plugin-daemonset-x7k2p/nvidia-device-plugin] 2031-03-01T04:14:24Z 1 main.go:372] Retrieving plugins.
-
-##TODO lessence-c1p4 groups=2
-##WHY a scrub starting and a scrub finishing ok are two events
-##FROM k8s_rook_ceph shape, position-statistics hunt 2026-11-29
-[pod/store-osd-0-6a7b8c9d0e-qw3er/osd] debug 2031-03-01T01:11:21Z 7f10a2b3c640 0 log_channel(cluster) log [DBG] : 4.1a scrub starts
-[pod/store-osd-0-6a7b8c9d0e-qw3er/osd] debug 2031-03-01T02:12:22Z 7f10a2b3c640 0 log_channel(cluster) log [DBG] : 4.1a scrub ok
-[pod/store-osd-0-6a7b8c9d0e-qw3er/osd] debug 2031-03-01T03:13:23Z 7f10a2b3c640 0 log_channel(cluster) log [DBG] : 4.1a scrub starts
-[pod/store-osd-0-6a7b8c9d0e-qw3er/osd] debug 2031-03-01T04:14:24Z 7f10a2b3c640 0 log_channel(cluster) log [DBG] : 4.1a scrub ok
-
-##TODO lessence-c1p4 groups=4
-##WHY reloading the config, handling a response, saving the config and a provisioning callback are four events
-##FROM usw_messages shape, position-statistics hunt 2026-11-29
-2031-03-01T01:11:21Z sw-b daemon.info mcad: mcad[512]: ace_reporter.reporter_reload_config(): is_default: false
-2031-03-01T02:12:22Z sw-b daemon.info mcad: mcad[512]: ace_reporter.reporter_handle_response_json(): stun_url(stun://192.0.2.66:3478/) (stun://192.0.2.66:3478/)
-2031-03-01T03:13:23Z sw-b daemon.info mcad: mcad[512]: ace_reporter.reporter_save_config(): is_default: false
-2031-03-01T04:14:24Z sw-b daemon.info mcad: mcad[512]: ace_reporter.notify_bg_done_async_cb(): [notify-bg-provision-done] pending_cfgtimeout=0
-2031-03-01T05:15:25Z sw-b daemon.info mcad: mcad[512]: ace_reporter.reporter_reload_config(): is_default: false
-2031-03-01T06:16:26Z sw-b daemon.info mcad: mcad[512]: ace_reporter.reporter_handle_response_json(): stun_url(stun://192.0.2.66:3478/) (stun://192.0.2.66:3478/)
-2031-03-01T07:17:27Z sw-b daemon.info mcad: mcad[512]: ace_reporter.reporter_save_config(): is_default: false
-2031-03-01T08:18:28Z sw-b daemon.info mcad: mcad[512]: ace_reporter.notify_bg_done_async_cb(): [notify-bg-provision-done] pending_cfgtimeout=0
-
-##TODO lessence-c1p4 groups=2
-##WHY a link losing carrier and gaining carrier are two events
-##FROM uxg_wan-diag-port shape, position-statistics hunt 2026-11-29
-2031-03-01T01:11:21Z gw-a systemd-networkd[611]: lo: Lost carrier
-2031-03-01T02:12:22Z gw-a systemd-networkd[611]: lo: Gained carrier
-2031-03-01T03:13:23Z gw-a systemd-networkd[611]: lo: Lost carrier
-2031-03-01T04:14:24Z gw-a systemd-networkd[611]: lo: Gained carrier
-
-##TODO lessence-c1p4 groups=2
-##WHY stopping to serve a device and starting to serve it are two events
-##FROM k8s_gpu_operator shape, position-statistics hunt 2026-11-29
-[pod/nvidia-device-plugin-daemonset-x7k2p/nvidia-device-plugin] 2031-03-01T01:11:21Z 1 server.go:167] Stopping to serve 'nvidia.com/gpu' on /var/lib/kubelet/device-plugins/nvidia-gpu.sock
-[pod/nvidia-device-plugin-daemonset-x7k2p/nvidia-device-plugin] 2031-03-01T02:12:22Z 1 server.go:142] Starting to serve 'nvidia.com/gpu' on /var/lib/kubelet/device-plugins/nvidia-gpu.sock
-[pod/nvidia-device-plugin-daemonset-x7k2p/nvidia-device-plugin] 2031-03-01T03:13:23Z 1 server.go:167] Stopping to serve 'nvidia.com/gpu' on /var/lib/kubelet/device-plugins/nvidia-gpu.sock
-[pod/nvidia-device-plugin-daemonset-x7k2p/nvidia-device-plugin] 2031-03-01T04:14:24Z 1 server.go:142] Starting to serve 'nvidia.com/gpu' on /var/lib/kubelet/device-plugins/nvidia-gpu.sock
+##WHY get / head: 2 different happenings printed as one line
+##FROM k8s_harbor shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+[pod/harbor-harbor-registry-67777d78c9-b2k6b/registry] 10.166.37.135 - - [29/Aug/2026:00:00:28 +0000] "HEAD /v2/lqxeoy.io/library/busybox/blobs/sha256:d4f73d3219b7b98bf96ffb379cc9c5d8b0fedd539553d25865c7cacc583a4243 HTTP/1.1" 307 0 "" "harbor-registry-client"
+[pod/harbor-harbor-registry-67777d78c9-b2k6b/registry] 10.166.37.135 - - [29/Aug/2026:00:00:29 +0000] "GET /v2/lqxeoy.io/library/busybox/blobs/sha256:d4f73d3219b7b98bf96ffb379cc9c5d8b0fedd539553d25865c7cacc583a4243 HTTP/1.1" 307 0 "" "trivy/0.70.0"
 
 ##TODO lessence-c1p4 groups=5
-##WHY a clock report, connecting to the master, a snapshot age, losing the master and reconnecting are five events
-##FROM k8s_oauth2_proxy shape, position-statistics hunt 2026-11-29
-[pod/cache-node-0/redis] 1:S 2031-03-01T01:11:21Z * monotonic clock: POSIX clock_gettime
-[pod/cache-node-0/redis] 1:S 2031-03-01T02:12:22Z * Connecting to MASTER cache-node-2.cache-headless.ns-c.svc.cluster.local:6379
-[pod/cache-node-0/redis] 1:S 2031-03-01T03:13:23Z * RDB age 0 seconds
-[pod/cache-node-0/redis] 1:S 2031-03-01T04:14:24Z * Connection with master lost.
-[pod/cache-node-0/redis] 1:S 2031-03-01T05:15:25Z * Reconnecting to MASTER cache-node-2.cache-headless.ns-c.svc.cluster.local:6379
-[pod/cache-node-0/redis] 1:S 2031-03-01T06:16:26Z * monotonic clock: POSIX clock_gettime
-[pod/cache-node-0/redis] 1:S 2031-03-01T07:17:27Z * Connecting to MASTER cache-node-2.cache-headless.ns-c.svc.cluster.local:6379
-[pod/cache-node-0/redis] 1:S 2031-03-01T08:18:28Z * RDB age 0 seconds
-[pod/cache-node-0/redis] 1:S 2031-03-01T09:19:29Z * Connection with master lost.
-[pod/cache-node-0/redis] 1:S 2031-03-01T10:20:30Z * Reconnecting to MASTER cache-node-2.cache-headless.ns-c.svc.cluster.local:6379
+##WHY connecting / connection / monotonic / rdb / reconnecting: 5 different happenings printed as one line
+##FROM k8s_oauth2_proxy shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+[pod/redis-sentinel-oauth2-proxy-node-0/redis] 1:S 28 Aug 2026 01:21:02.147 * Connecting to MASTER xqnlq-xeoysalx-jrhat0-ioxjo-zgej-7.cwuxe-lsnuxdpe-lqwgr8-hdjky-uhunqqwk.qipzq1-hiaxh.vcs.nxsfqdk.local:6379
+[pod/redis-sentinel-oauth2-proxy-node-0/redis] 1:S 29 Aug 2026 01:10:38.934 * Reconnecting to MASTER xqnlq-xeoysalx-jrhat0-ioxjo-zgej-7.cwuxe-lsnuxdpe-lqwgr8-hdjky-uhunqqwk.qipzq1-hiaxh.vcs.nxsfqdk.local:6379
+[pod/redis-sentinel-oauth2-proxy-node-0/redis] 1:S 29 Aug 2026 01:10:58.962 * Connecting to MASTER xqnlq-xeoysalx-jrhat0-ioxjo-zgej-7.cwuxe-lsnuxdpe-lqwgr8-hdjky-uhunqqwk.qipzq1-hiaxh.vcs.nxsfqdk.local:6379
+[pod/redis-sentinel-oauth2-proxy-node-2/redis] 1:S 28 Aug 2026 01:20:35.770 * Reconnecting to MASTER anwwl-vrdhkdie-rphej1-ompsi-nnvn-2.syqyv-kxyaigpj-fmdrb4-noqvg-tydiqonm.rljfx9-uiryp.rhm.mlxpixw.local:6379
 
 ##TODO lessence-c1p4 groups=2
-##WHY refreshing a capacity segment and enqueuing it are two events
-##FROM k8s_openebs shape, position-statistics hunt 2026-11-29
-[pod/lvm-controller-7c8d9e0f1-ab2cd/csi-provisioner] 2031-03-01T01:11:21Z 1 capacity.go:574] Capacity Controller: refreshing {segment:0xc000a1b2c0 storageClassName:lvm-sc-a}
-[pod/lvm-controller-7c8d9e0f1-ab2cd/csi-provisioner] 2031-03-01T02:12:22Z 1 capacity.go:480] Capacity Controller: enqueuing {segment:0xc000a1b2c0 storageClassName:lvm-sc-a}
-[pod/lvm-controller-7c8d9e0f1-ab2cd/csi-provisioner] 2031-03-01T03:13:23Z 1 capacity.go:574] Capacity Controller: refreshing {segment:0xc000a1b2c0 storageClassName:lvm-sc-a}
-[pod/lvm-controller-7c8d9e0f1-ab2cd/csi-provisioner] 2031-03-01T04:14:24Z 1 capacity.go:480] Capacity Controller: enqueuing {segment:0xc000a1b2c0 storageClassName:lvm-sc-a}
+##WHY environment / image: 2 different happenings printed as one line
+##FROM k8s_postgres_operator shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+[pod/postgres-operator-87676bbd7-vwl8w/postgres-operator] {"cluster-name":"urimer-arafo/urimer-arafo-postgres-cluster","level":"info","msg":"reason: new statefulset containers's postgres (index 0) environment does not match the current one","pkg":"cluster","time":"2026-08-29T05:07:26Z"}
+[pod/postgres-operator-87676bbd7-vwl8w/postgres-operator] {"cluster-name":"urimer-arafo/urimer-arafo-postgres-cluster","level":"info","msg":"reason: new statefulset containers's postgres (index 0) image does not match the current one","pkg":"cluster","time":"2026-08-29T05:07:26Z"}
 
 ##TODO lessence-c1p4 groups=2
-##WHY a process raising its group id and raising its user id are two events
-##FROM k8s_tetragon_cred_ns shape, position-statistics hunt 2026-11-29
-{"process_kprobe":{"process":{"exec_id":"Mn4O5p6Q7r8S9t0U1v2W3x4Y5z6A7b8C9d0E1f2G","pid":2210533,"uid":0,"cwd":"/","binary":"/usr/sbin/rotator","arguments":"--verbose /etc/rotator.d/store","flags":"execve rootcwd clone","start_time":"2031-03-01T01:11:21Z","auid":4294967295,"pod":{"namespace":"ns-a","name":"store-mon-a-5b6c7d8e9f-kq4zt","uid":"3b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d","container":{"id":"containerd://9f8e7d6c5b4a39281f0e","name":"log-collector"}}},"function_name":"__sys_setresgid","args":[{"int_arg":-1},{"int_arg":0},{"int_arg":-1}],"action":"KPROBE_ACTION_POST","policy_name":"privileges-raise","return_action":"KPROBE_ACTION_POST","message":"Privileged operation setgid to root"},"node_name":"node-c","time":"2031-03-01T01:11:21Z"}
-{"process_kprobe":{"process":{"exec_id":"Mn4O5p6Q7r8S9t0U1v2W3x4Y5z6A7b8C9d0E1f2G","pid":2210533,"uid":0,"cwd":"/","binary":"/usr/sbin/rotator","arguments":"--verbose /etc/rotator.d/store","flags":"execve rootcwd clone","start_time":"2031-03-01T02:12:22Z","auid":4294967295,"pod":{"namespace":"ns-a","name":"store-mon-a-5b6c7d8e9f-kq4zt","uid":"3b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d","container":{"id":"containerd://9f8e7d6c5b4a39281f0e","name":"log-collector"}}},"function_name":"__sys_setresuid","args":[{"int_arg":-1},{"int_arg":0},{"int_arg":-1}],"action":"KPROBE_ACTION_POST","policy_name":"privileges-raise","return_action":"KPROBE_ACTION_POST","message":"Privileged operation setuid to root"},"node_name":"node-c","time":"2031-03-01T02:12:22Z"}
-{"process_kprobe":{"process":{"exec_id":"Mn4O5p6Q7r8S9t0U1v2W3x4Y5z6A7b8C9d0E1f2G","pid":2210533,"uid":0,"cwd":"/","binary":"/usr/sbin/rotator","arguments":"--verbose /etc/rotator.d/store","flags":"execve rootcwd clone","start_time":"2031-03-01T03:13:23Z","auid":4294967295,"pod":{"namespace":"ns-a","name":"store-mon-a-5b6c7d8e9f-kq4zt","uid":"3b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d","container":{"id":"containerd://9f8e7d6c5b4a39281f0e","name":"log-collector"}}},"function_name":"__sys_setresgid","args":[{"int_arg":-1},{"int_arg":0},{"int_arg":-1}],"action":"KPROBE_ACTION_POST","policy_name":"privileges-raise","return_action":"KPROBE_ACTION_POST","message":"Privileged operation setgid to root"},"node_name":"node-c","time":"2031-03-01T03:13:23Z"}
-{"process_kprobe":{"process":{"exec_id":"Mn4O5p6Q7r8S9t0U1v2W3x4Y5z6A7b8C9d0E1f2G","pid":2210533,"uid":0,"cwd":"/","binary":"/usr/sbin/rotator","arguments":"--verbose /etc/rotator.d/store","flags":"execve rootcwd clone","start_time":"2031-03-01T04:14:24Z","auid":4294967295,"pod":{"namespace":"ns-a","name":"store-mon-a-5b6c7d8e9f-kq4zt","uid":"3b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d","container":{"id":"containerd://9f8e7d6c5b4a39281f0e","name":"log-collector"}}},"function_name":"__sys_setresuid","args":[{"int_arg":-1},{"int_arg":0},{"int_arg":-1}],"action":"KPROBE_ACTION_POST","policy_name":"privileges-raise","return_action":"KPROBE_ACTION_POST","message":"Privileged operation setuid to root"},"node_name":"node-c","time":"2031-03-01T04:14:24Z"}
+##WHY clientprofile / driver: 2 different happenings printed as one line
+##FROM k8s_rook_ceph shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+[pod/oysa-lxj-controller-manager-647595d74d-r4ppg/manager] 2026-08-29T01:12:09Z	INFO	Starting workers	{"controller": "clientprofile", "controllerGroup": "xqn.lqxe.io", "controllerKind": "ClientProfile", "worker count": 1}
+[pod/oysa-lxj-controller-manager-647595d74d-r4ppg/manager] 2026-08-29T01:12:09Z	INFO	Starting workers	{"controller": "driver", "controllerGroup": "xqn.lqxe.io", "controllerKind": "Driver", "worker count": 1}
 
 ##TODO lessence-c1p4 groups=2
-##WHY initializing configurations and initializing notification are two steps
-##FROM k8s_harbor shape, position-statistics hunt 2026-11-29
-[pod/registry-core-5d6e7f8a9b-tz4wq/core] 2031-03-01T01:11:21Z [INFO] [/core/main.go:178]: initializing configurations...
-[pod/registry-core-5d6e7f8a9b-tz4wq/core] 2031-03-01T02:12:22Z [INFO] [/core/main.go:260]: initializing notification...
-[pod/registry-core-5d6e7f8a9b-tz4wq/core] 2031-03-01T03:13:23Z [INFO] [/core/main.go:178]: initializing configurations...
-[pod/registry-core-5d6e7f8a9b-tz4wq/core] 2031-03-01T04:14:24Z [INFO] [/core/main.go:260]: initializing notification...
+##WHY creating / deleting: 2 different happenings printed as one line
+##FROM k8s_rook_ceph shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+[pod/rook-ceph-operator-5fd755768-lgptf/rook-ceph-operator] 2026-08-29 01:12:15.539168 I | disruption: deleting the default pdb "rook-ceph-osd" with maxUnavailable=1 for all osd
+[pod/rook-ceph-operator-5fd755768-lgptf/rook-ceph-operator] 2026-08-29 01:13:40.316157 I | disruption: creating the default pdb "rook-ceph-osd" with maxUnavailable=1 for all osd
 
 ##TODO lessence-c1p4 groups=2
-##WHY a quorum status command and a status command are two events
-##FROM k8s_rook_ceph shape, position-statistics hunt 2026-11-29
-[pod/store-mon-b-6c7d8e9f0a-pq2rs/mon] debug 2031-03-01T01:11:21Z 7e21f3a4b640 0 mon.b@1(peon) e88 handle_command mon_command({"prefix": "quorum_status", "format": "json"} v 0)
-[pod/store-mon-b-6c7d8e9f0a-pq2rs/mon] debug 2031-03-01T02:12:22Z 7e21f3a4b640 0 mon.b@1(peon) e88 handle_command mon_command({"prefix": "status", "format": "json"} v 0)
-[pod/store-mon-b-6c7d8e9f0a-pq2rs/mon] debug 2031-03-01T03:13:23Z 7e21f3a4b640 0 mon.b@1(peon) e88 handle_command mon_command({"prefix": "quorum_status", "format": "json"} v 0)
-[pod/store-mon-b-6c7d8e9f0a-pq2rs/mon] debug 2031-03-01T04:14:24Z 7e21f3a4b640 0 mon.b@1(peon) e88 handle_command mon_command({"prefix": "status", "format": "json"} v 0)
+##WHY cumulative / interval: 2 different happenings printed as one line
+##FROM k8s_rook_ceph shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+[pod/rook-ceph-mon-bp-74f99bc8b4-v8d9g/mon] Cumulative stall: 00:00:0.000 H:M:S, 0.0 percent
+[pod/rook-ceph-mon-bp-74f99bc8b4-v8d9g/mon] Interval stall: 00:00:0.000 H:M:S, 0.0 percent
+[pod/rook-ceph-mon-bp-74f99bc8b4-v8d9g/mon] Cumulative stall: 00:00:0.000 H:M:S, 0.0 percent
+[pod/rook-ceph-mon-bp-74f99bc8b4-v8d9g/mon] Interval stall: 00:00:0.000 H:M:S, 0.0 percent
 
 ##TODO lessence-c1p4 groups=2
-##WHY a firmware log of security data allowed and one of a hardware filter set are two events
-##FROM uap_messages shape, position-statistics hunt 2026-11-29
-Fri 2031-03-07T01:11:21Z 2031 kern.warn kernel: [4101022.118204] [wifi1] FWLOG: [72110483] WAL_DBGID_SECURITY_ALLOW_DATA ( 0x51a2c8 )
-Fri 2031-03-07T02:12:22Z 2031 kern.warn kernel: [4102017.551930] [wifi1] FWLOG: [72209877] WAL_DBGID_SET_HW_FILTER ( 0x51a2c8 )
-Fri 2031-03-07T03:13:23Z 2031 kern.warn kernel: [4105544.902317] [wifi1] FWLOG: [72561906] WAL_DBGID_SECURITY_ALLOW_DATA ( 0x51a2c8 )
-Fri 2031-03-07T04:14:24Z 2031 kern.warn kernel: [4106603.274415] [wifi1] FWLOG: [72667120] WAL_DBGID_SET_HW_FILTER ( 0x51a2c8 )
-
-##TODO lessence-c1p4 groups=3
-##WHY a quorum status command, a status command and a versions command are three events
-##FROM k8s_rook_ceph shape, position-statistics hunt 2026-11-29
-[pod/store-mon-c-7d8e9f0a1b-hx5vn/mon] debug 2031-03-01T01:11:21Z 7a33c4d5e640 0 mon.c@2(peon) e88 handle_command mon_command({"prefix": "quorum_status", "format": "json"} v 0)
-[pod/store-mon-c-7d8e9f0a1b-hx5vn/mon] debug 2031-03-01T02:12:22Z 7a33c4d5e640 0 mon.c@2(peon) e88 handle_command mon_command({"prefix": "status", "format": "json"} v 0)
-[pod/store-mon-c-7d8e9f0a1b-hx5vn/mon] debug 2031-03-01T03:13:23Z 7a33c4d5e640 0 mon.c@2(peon) e88 handle_command mon_command({"prefix": "versions", "format": "json"} v 0)
-[pod/store-mon-c-7d8e9f0a1b-hx5vn/mon] debug 2031-03-01T04:14:24Z 7a33c4d5e640 0 mon.c@2(peon) e88 handle_command mon_command({"prefix": "quorum_status", "format": "json"} v 0)
-[pod/store-mon-c-7d8e9f0a1b-hx5vn/mon] debug 2031-03-01T05:15:25Z 7a33c4d5e640 0 mon.c@2(peon) e88 handle_command mon_command({"prefix": "status", "format": "json"} v 0)
-[pod/store-mon-c-7d8e9f0a1b-hx5vn/mon] debug 2031-03-01T06:16:26Z 7a33c4d5e640 0 mon.c@2(peon) e88 handle_command mon_command({"prefix": "versions", "format": "json"} v 0)
-
-##TODO lessence-c1p4 groups=2
-##WHY an environment mismatch and an image mismatch are two different reasons
-##FROM k8s_postgres_operator shape, position-statistics hunt 2026-11-29
-[pod/postgres-operator-5c6d7e8f9-ab1cd/postgres-operator] {"cluster-name":"app-a/app-a-postgres-cluster","level":"info","msg":"reason: new statefulset containers's postgres (index 0) environment does not match the current one","pkg":"cluster","time":"2031-03-01T01:11:21Z"}
-[pod/postgres-operator-5c6d7e8f9-ab1cd/postgres-operator] {"cluster-name":"app-a/app-a-postgres-cluster","level":"info","msg":"reason: new statefulset containers's postgres (index 0) image does not match the current one","pkg":"cluster","time":"2031-03-01T02:12:22Z"}
-[pod/postgres-operator-5c6d7e8f9-ab1cd/postgres-operator] {"cluster-name":"app-a/app-a-postgres-cluster","level":"info","msg":"reason: new statefulset containers's postgres (index 0) environment does not match the current one","pkg":"cluster","time":"2031-03-01T03:13:23Z"}
-[pod/postgres-operator-5c6d7e8f9-ab1cd/postgres-operator] {"cluster-name":"app-a/app-a-postgres-cluster","level":"info","msg":"reason: new statefulset containers's postgres (index 0) image does not match the current one","pkg":"cluster","time":"2031-03-01T04:14:24Z"}
-
-##TODO lessence-c1p4 groups=2
-##WHY running the systool to sync time and to read the anonymous id are two events
-##FROM uxg_auth shape, position-statistics hunt 2026-11-29
-2031-03-01T01:11:21Z gw-a sudo[3411]: uxgpro-setup : PWD=/usr/share/uxgpro-setup/app ; USER=root ; COMMAND=/sbin/ubnt-systool synctime
-2031-03-01T02:12:22Z gw-a sudo[17206]: uxgpro-setup : PWD=/usr/share/uxgpro-setup/app ; USER=root ; COMMAND=/sbin/ubnt-systool anonid
-2031-03-01T03:13:23Z gw-a sudo[3502]: uxgpro-setup : PWD=/usr/share/uxgpro-setup/app ; USER=root ; COMMAND=/sbin/ubnt-systool synctime
-2031-03-01T04:14:24Z gw-a sudo[17388]: uxgpro-setup : PWD=/usr/share/uxgpro-setup/app ; USER=root ; COMMAND=/sbin/ubnt-systool anonid
-
-##TODO lessence-c1p4 groups=2
-##WHY a service dump failing and a service event failing are two events
-##FROM uxg_error shape, position-statistics hunt 2026-11-29
-2031-03-01T01:11:21Z gw-a mca-ctrl[702215]: mca-monitor.mca_control_main(): service_json dump fail!
-2031-03-01T02:12:22Z gw-a mca-ctrl[6273]: mca-monitor.mca_control_main(): service_json event fail!
-2031-03-01T03:13:23Z gw-a mca-ctrl[702390]: mca-monitor.mca_control_main(): service_json dump fail!
-2031-03-01T04:14:24Z gw-a mca-ctrl[6301]: mca-monitor.mca_control_main(): service_json event fail!
-
-##TODO lessence-c1p4 groups=2
-##WHY starting to unmount and having unmounted are two events
-##FROM epyc_7days_journalctl shape, position-statistics hunt 2026-11-29
-2031-03-01T01:11:21Z host-a systemd[1]: Unmounting run-qemu.mount - Prepare /run/qemu to allow still running qemu binaries of former builds (after package upgrades) to fallback-load modules from there...
-2031-03-01T02:12:22Z host-a systemd[1]: Unmounted run-qemu.mount - Prepare /run/qemu to allow still running qemu binaries of former builds (after package upgrades) to fallback-load modules from there.
-2031-03-01T03:13:23Z host-a systemd[1]: Unmounting run-qemu.mount - Prepare /run/qemu to allow still running qemu binaries of former builds (after package upgrades) to fallback-load modules from there...
-2031-03-01T04:14:24Z host-a systemd[1]: Unmounted run-qemu.mount - Prepare /run/qemu to allow still running qemu binaries of former builds (after package upgrades) to fallback-load modules from there.
-
-##TODO lessence-c1p4 groups=2
-##WHY waiting for a volume attach starting and succeeding are two events
-##FROM kubelet shape, position-statistics hunt 2026-11-29
-2031-03-01T01:11:21Z 7305 operation_generator.go:538] "MountVolume.WaitForAttach entering for volume \"pvc-3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f\" (UniqueName: \"kubernetes.io/csi/store.rbd.csi.ceph.com^0001-0009-store-ns1-0000000000000002-9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d\") pod \"app-b-0\" (UID: \"0f1e2d3c-4b5a-4968-8778-695a4b3c2d1e\") DevicePath \"\"" pod="ns-b/app-b-0"
-2031-03-01T02:12:22Z 7305 operation_generator.go:548] "MountVolume.WaitForAttach succeeded for volume \"pvc-3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f\" (UniqueName: \"kubernetes.io/csi/store.rbd.csi.ceph.com^0001-0009-store-ns1-0000000000000002-9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d\") pod \"app-b-0\" (UID: \"0f1e2d3c-4b5a-4968-8778-695a4b3c2d1e\") DevicePath \"csi-5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4\"" pod="ns-b/app-b-0"
-2031-03-01T03:13:23Z 7305 operation_generator.go:538] "MountVolume.WaitForAttach entering for volume \"pvc-3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f\" (UniqueName: \"kubernetes.io/csi/store.rbd.csi.ceph.com^0001-0009-store-ns1-0000000000000002-9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d\") pod \"app-b-0\" (UID: \"0f1e2d3c-4b5a-4968-8778-695a4b3c2d1e\") DevicePath \"\"" pod="ns-b/app-b-0"
-2031-03-01T04:14:24Z 7305 operation_generator.go:548] "MountVolume.WaitForAttach succeeded for volume \"pvc-3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f\" (UniqueName: \"kubernetes.io/csi/store.rbd.csi.ceph.com^0001-0009-store-ns1-0000000000000002-9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d\") pod \"app-b-0\" (UID: \"0f1e2d3c-4b5a-4968-8778-695a4b3c2d1e\") DevicePath \"csi-5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4\"" pod="ns-b/app-b-0"
-
-##TODO lessence-c1p4 groups=2
-##WHY a shell test for equal and one for greater than are two different checks
-##FROM usw_rc shape, position-statistics hunt 2026-11-29
-+ [ 3 -eq 5 ]
-+ [ 3 -gt 5 ]
-+ [ 3 -eq 5 ]
-+ [ 3 -gt 5 ]
-
-##TODO lessence-c1p4 groups=2
-##WHY starting the metrics server and starting the health server are two events
-##FROM k8s_cert_manager shape, position-statistics hunt 2026-11-29
-[pod/cert-manager-6b7c8d9e0f-q2w3e/cert-manager-controller] 2031-03-01T01:11:21Z 1 controller.go:137] "starting metrics server" logger="cert-manager.controller" address="[::]:9402"
-[pod/cert-manager-6b7c8d9e0f-q2w3e/cert-manager-controller] 2031-03-01T02:12:22Z 1 controller.go:183] "starting healthz server" logger="cert-manager.controller" address="[::]:9403"
-[pod/cert-manager-6b7c8d9e0f-q2w3e/cert-manager-controller] 2031-03-01T03:13:23Z 1 controller.go:137] "starting metrics server" logger="cert-manager.controller" address="[::]:9402"
-[pod/cert-manager-6b7c8d9e0f-q2w3e/cert-manager-controller] 2031-03-01T04:14:24Z 1 controller.go:183] "starting healthz server" logger="cert-manager.controller" address="[::]:9403"
-
-##TODO lessence-c1p4 groups=2
-##WHY a slow defragment and a slow lease grant are two different requests
-##FROM k8s_etcd shape, position-statistics hunt 2026-11-29
-[pod/etcd-a/etcd] {"level":"warn","ts":"2031-03-01T01:11:21Z","caller":"v3rpc/interceptor.go:202","msg":"request stats","start time":"2031-03-01T01:11:21Z","time spent":"1.381204557s","remote":"192.0.2.10:51220","response type":"/etcdserverpb.Maintenance/Defragment","request count":-1,"request size":-1,"response count":-1,"response size":-1,"request content":""}
-[pod/etcd-a/etcd] {"level":"warn","ts":"2031-03-01T02:12:22Z","caller":"v3rpc/interceptor.go:202","msg":"request stats","start time":"2031-03-01T02:12:22Z","time spent":"15.000412077s","remote":"192.0.2.10:48711","response type":"/etcdserverpb.Lease/LeaseGrant","request count":-1,"request size":-1,"response count":-1,"response size":-1,"request content":""}
-[pod/etcd-a/etcd] {"level":"warn","ts":"2031-03-01T03:13:23Z","caller":"v3rpc/interceptor.go:202","msg":"request stats","start time":"2031-03-01T03:13:23Z","time spent":"2.074419913s","remote":"192.0.2.10:51388","response type":"/etcdserverpb.Maintenance/Defragment","request count":-1,"request size":-1,"response count":-1,"response size":-1,"request content":""}
-[pod/etcd-a/etcd] {"level":"warn","ts":"2031-03-01T04:14:24Z","caller":"v3rpc/interceptor.go:202","msg":"request stats","start time":"2031-03-01T04:14:24Z","time spent":"15.001903364s","remote":"192.0.2.10:48902","response type":"/etcdserverpb.Lease/LeaseGrant","request count":-1,"request size":-1,"response count":-1,"response size":-1,"request content":""}
-
-##TODO lessence-c1p4 groups=2
-##WHY cumulative stall and interval stall are two different figures
-##FROM k8s_rook_ceph shape, position-statistics hunt 2026-11-29
-[pod/store-mon-d-8e9f0a1b2c-mz6xp/mon] Cumulative stall: 00:00:0.000 H:M:S, 0.0 percent
-[pod/store-mon-d-8e9f0a1b2c-mz6xp/mon] Interval stall: 00:00:0.000 H:M:S, 0.0 percent
-[pod/store-mon-d-8e9f0a1b2c-mz6xp/mon] Cumulative stall: 00:00:0.000 H:M:S, 0.0 percent
-[pod/store-mon-d-8e9f0a1b2c-mz6xp/mon] Interval stall: 00:00:0.000 H:M:S, 0.0 percent
-
-##TODO lessence-c1p4 groups=2
-##WHY a failure in the account step and one in the auth step are two events
-##FROM uxg_auth shape, position-statistics hunt 2026-11-29
-2031-03-01T01:11:21Z gw-a sshd[1203317]: pam_usermapper(sshd:auth): create faillock symlink failed, linkpath: /var/run/faillock/user-a
-2031-03-01T02:12:22Z gw-a sshd[2310944]: pam_usermapper(sshd:account): create faillock symlink failed, linkpath: /var/run/faillock/user-a
-2031-03-01T03:13:23Z gw-a sshd[1203502]: pam_usermapper(sshd:auth): create faillock symlink failed, linkpath: /var/run/faillock/user-a
-2031-03-01T04:14:24Z gw-a sshd[2311086]: pam_usermapper(sshd:account): create faillock symlink failed, linkpath: /var/run/faillock/user-a
-
-##TODO lessence-c1p4 groups=2
-##WHY creating an upload and sending a part are two requests
-##FROM k8s_rook_ceph shape, position-statistics hunt 2026-11-29
-[pod/store-rgw-s3-a-7c8d9e0f1a-pn5ld/rgw] debug 2031-03-01T01:11:21Z 7b13a1b2c640 1 beast: 0x7b12c3d4e5b0: 198.51.100.152 - db-backup [01/Mar/2031:01:11:21.440 +0000] "POST /db-backup/spilo/app-c-db/7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d/logical_backups/1914461001.sql.gz?uploads HTTP/1.1" 200 352 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#6.8.0"
-[pod/store-rgw-s3-a-7c8d9e0f1a-pn5ld/rgw] debug 2031-03-01T02:12:22Z 7b14b2c3d640 1 beast: 0x7b12c3d4e5b0: 198.51.100.152 - db-backup [01/Mar/2031:02:12:22.440 +0000] "PUT /db-backup/spilo/app-c-db/7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d/logical_backups/1914461001.sql.gz?uploadId=2~Zx9Cv8Bn7Mq6Wt5Ry4Ui3Op2As1Df-0G&partNumber=1 HTTP/1.1" 200 8388608 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#6.8.0"
-[pod/store-rgw-s3-a-7c8d9e0f1a-pn5ld/rgw] debug 2031-03-01T03:13:23Z 7b13d4e5f640 1 beast: 0x7b12c3d4e5b0: 198.51.100.152 - db-backup [01/Mar/2031:03:13:23.440 +0000] "POST /db-backup/spilo/app-c-db/7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d/logical_backups/1914461001.sql.gz?uploads HTTP/1.1" 200 352 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#6.8.0"
-[pod/store-rgw-s3-a-7c8d9e0f1a-pn5ld/rgw] debug 2031-03-01T04:14:24Z 7b14e5f6a640 1 beast: 0x7b12c3d4e5b0: 198.51.100.152 - db-backup [01/Mar/2031:04:14:24.440 +0000] "PUT /db-backup/spilo/app-c-db/7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d/logical_backups/1914461001.sql.gz?uploadId=2~Zx9Cv8Bn7Mq6Wt5Ry4Ui3Op2As1Df-0G&partNumber=1 HTTP/1.1" 200 8388608 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#6.8.0"
-
-##TODO lessence-c1p4 groups=2
-##WHY a heartbeat connection and a rest API connection are two different connections
-##FROM harbor_postgres_primary shape, position-statistics hunt 2026-11-29
-2031-03-01T01:11:21Z INFO: establishing a new patroni heartbeat connection to postgres
-2031-03-01T02:12:22Z INFO: establishing a new patroni restapi connection to postgres
-2031-03-01T03:13:23Z INFO: establishing a new patroni heartbeat connection to postgres
-2031-03-01T04:14:24Z INFO: establishing a new patroni restapi connection to postgres
-
-##TODO lessence-c1p4 groups=2
-##WHY a reaper run starting and ending are two events
-##FROM k8s_harbor shape, position-statistics hunt 2026-11-29
-[pod/registry-jobservice-6e7f8a9b0c-lm3nb/jobservice] 2031-03-01T01:11:21Z [INFO] [/jobservice/worker/cworker/reaper.go:134]: Start: reap outdated job stats
-[pod/registry-jobservice-6e7f8a9b0c-lm3nb/jobservice] 2031-03-01T02:12:22Z [INFO] [/jobservice/worker/cworker/reaper.go:223]: End: reap outdated job stats
-[pod/registry-jobservice-6e7f8a9b0c-lm3nb/jobservice] 2031-03-01T03:13:23Z [INFO] [/jobservice/worker/cworker/reaper.go:134]: Start: reap outdated job stats
-[pod/registry-jobservice-6e7f8a9b0c-lm3nb/jobservice] 2031-03-01T04:14:24Z [INFO] [/jobservice/worker/cworker/reaper.go:223]: End: reap outdated job stats
-
-##TODO lessence-c1p4 groups=2
-##WHY two different schedule handlers loading schedules are two events
-##FROM k8s_rook_ceph shape, position-statistics hunt 2026-11-29
-[pod/store-mgr-a-5c6d7e8f9a-rt7yu/mgr] debug 2031-03-01T01:11:21Z 7c41a2b3c640 0 [rbd_support INFO root] TrashPurgeScheduleHandler: load_schedules
-[pod/store-mgr-a-5c6d7e8f9a-rt7yu/mgr] debug 2031-03-01T02:12:22Z 7c41c4d5e640 0 [rbd_support INFO root] MirrorSnapshotScheduleHandler: load_schedules
-[pod/store-mgr-a-5c6d7e8f9a-rt7yu/mgr] debug 2031-03-01T03:13:23Z 7c41a2b3c640 0 [rbd_support INFO root] TrashPurgeScheduleHandler: load_schedules
-[pod/store-mgr-a-5c6d7e8f9a-rt7yu/mgr] debug 2031-03-01T04:14:24Z 7c41c4d5e640 0 [rbd_support INFO root] MirrorSnapshotScheduleHandler: load_schedules
-
-##TODO lessence-c1p4 groups=2
-##WHY a controller starting and a controller having started are two events
-##FROM k8s_rook_ceph shape, position-statistics hunt 2026-11-29
-[pod/store.rbd.csi.ceph.com-ctrlplugin-5d6e7f8a9b-gh2jk/csi-provisioner] 2031-03-01T01:11:21Z 1 clone_controller.go:69] Starting CloningProtection controller
-[pod/store.rbd.csi.ceph.com-ctrlplugin-5d6e7f8a9b-gh2jk/csi-provisioner] 2031-03-01T02:12:22Z 1 clone_controller.go:97] Started CloningProtection controller
-[pod/store.rbd.csi.ceph.com-ctrlplugin-5d6e7f8a9b-gh2jk/csi-provisioner] 2031-03-01T03:13:23Z 1 clone_controller.go:69] Starting CloningProtection controller
-[pod/store.rbd.csi.ceph.com-ctrlplugin-5d6e7f8a9b-gh2jk/csi-provisioner] 2031-03-01T04:14:24Z 1 clone_controller.go:97] Started CloningProtection controller
-
-##TODO lessence-c1p4 groups=2
-##WHY a liveness probe failing and a readiness probe failing are two events
-##FROM k8s_events_all shape, position-statistics hunt 2026-11-29
-ns-a 59m Warning Unhealthy pod/web-default-6d7e8f9a0b-qw3er Liveness probe failed: Get "http://198.51.100.109:8080/-/liveness": dial tcp 198.51.100.109:8080: connect: connection refused
-ns-a 58m Warning Unhealthy pod/web-default-6d7e8f9a0b-qw3er Readiness probe failed: Get "http://198.51.100.109:8080/-/readiness": dial tcp 198.51.100.109:8080: connect: connection refused
-ns-a 47m Warning Unhealthy pod/web-default-6d7e8f9a0b-qw3er Liveness probe failed: Get "http://198.51.100.109:8080/-/liveness": dial tcp 198.51.100.109:8080: connect: connection refused
-ns-a 46m Warning Unhealthy pod/web-default-6d7e8f9a0b-qw3er Readiness probe failed: Get "http://198.51.100.109:8080/-/readiness": dial tcp 198.51.100.109:8080: connect: connection refused
-
-##TODO lessence-c1p4 groups=2
-##WHY finding a tokenize configuration and finding a modules configuration are two events
-##FROM vllm_embedding_production shape, position-statistics hunt 2026-11-29
-[1;36m(APIServer pid=1)[0;0m INFO 03-01 02:14:10 [config.py:810] Found sentence-transformers tokenize configuration.
-[1;36m(APIServer pid=1)[0;0m INFO 03-01 02:14:20 [config.py:708] Found sentence-transformers modules configuration.
-[1;36m(APIServer pid=1)[0;0m INFO 03-01 05:41:33 [config.py:810] Found sentence-transformers tokenize configuration.
-[1;36m(APIServer pid=1)[0;0m INFO 03-01 05:41:43 [config.py:708] Found sentence-transformers modules configuration.
-
-##TODO lessence-c1p4 groups=3
-##WHY three different undefined functions are three different errors
-##FROM apache_error_production shape, position-statistics hunt 2026-11-29
-2031-03-01T01:11:21Z [php:error] [pid 4120331] [client 203.0.113.89:51207] PHP Fatal error: Uncaught Error: Call to undefined function add_action() in /var/www/site-a.example/wp-includes/block-bindings/pattern-overrides.php:47\nStack trace:\n#0 {main}\n thrown in /var/www/site-a.example/wp-includes/block-bindings/pattern-overrides.php on line 47
-2031-03-01T02:12:22Z [php:error] [pid 4120402] [client 203.0.113.89:60314] PHP Fatal error: Uncaught Error: Call to undefined function _x() in /var/www/site-a.example/wp-includes/block-patterns/query-grid-posts.php:9\nStack trace:\n#0 {main}\n thrown in /var/www/site-a.example/wp-includes/block-patterns/query-grid-posts.php on line 9
-2031-03-01T03:13:23Z [php:error] [pid 4120466] [client 203.0.113.89:44120] PHP Fatal error: Uncaught Error: Call to undefined function add_filter() in /var/www/site-a.example/wp-includes/block-supports/dimensions.php:164\nStack trace:\n#0 {main}\n thrown in /var/www/site-a.example/wp-includes/block-supports/dimensions.php on line 164
-2031-03-01T04:14:24Z [php:error] [pid 4120518] [client 203.0.113.89:51862] PHP Fatal error: Uncaught Error: Call to undefined function add_action() in /var/www/site-a.example/wp-includes/block-bindings/pattern-overrides.php:47\nStack trace:\n#0 {main}\n thrown in /var/www/site-a.example/wp-includes/block-bindings/pattern-overrides.php on line 47
-2031-03-01T05:15:25Z [php:error] [pid 4120577] [client 203.0.113.89:60991] PHP Fatal error: Uncaught Error: Call to undefined function _x() in /var/www/site-a.example/wp-includes/block-patterns/query-grid-posts.php:9\nStack trace:\n#0 {main}\n thrown in /var/www/site-a.example/wp-includes/block-patterns/query-grid-posts.php on line 9
-2031-03-01T06:16:26Z [php:error] [pid 4120630] [client 203.0.113.89:44563] PHP Fatal error: Uncaught Error: Call to undefined function add_filter() in /var/www/site-a.example/wp-includes/block-supports/dimensions.php:164\nStack trace:\n#0 {main}\n thrown in /var/www/site-a.example/wp-includes/block-supports/dimensions.php on line 164
-
-##TODO lessence-c1p4 groups=2
-##WHY a level table header and a priority table header are two different tables
-##FROM k8s_rook_ceph shape, position-statistics hunt 2026-11-29
-[pod/store-mon-d-8e9f0a1b2c-mz6xp/mon] Level Files Size Score Read(GB) Rn(GB) Rnp1(GB) Write(GB) Wnew(GB) Moved(GB) W-Amp Rd(MB/s) Wr(MB/s) Comp(sec) CompMergeCPU(sec) Comp(cnt) Avg(sec) KeyIn KeyDrop Rblob(GB) Wblob(GB)
-[pod/store-mon-d-8e9f0a1b2c-mz6xp/mon] Priority Files Size Score Read(GB) Rn(GB) Rnp1(GB) Write(GB) Wnew(GB) Moved(GB) W-Amp Rd(MB/s) Wr(MB/s) Comp(sec) CompMergeCPU(sec) Comp(cnt) Avg(sec) KeyIn KeyDrop Rblob(GB) Wblob(GB)
-[pod/store-mon-d-8e9f0a1b2c-mz6xp/mon] Level Files Size Score Read(GB) Rn(GB) Rnp1(GB) Write(GB) Wnew(GB) Moved(GB) W-Amp Rd(MB/s) Wr(MB/s) Comp(sec) CompMergeCPU(sec) Comp(cnt) Avg(sec) KeyIn KeyDrop Rblob(GB) Wblob(GB)
-[pod/store-mon-d-8e9f0a1b2c-mz6xp/mon] Priority Files Size Score Read(GB) Rn(GB) Rnp1(GB) Write(GB) Wnew(GB) Moved(GB) W-Amp Rd(MB/s) Wr(MB/s) Comp(sec) CompMergeCPU(sec) Comp(cnt) Avg(sec) KeyIn KeyDrop Rblob(GB) Wblob(GB)
+##WHY deep-scrub / scrub: 2 different happenings printed as one line
+##FROM k8s_rook_ceph shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+[pod/rook-ceph-osd-0-56d5fdf8f8-ltzv5/osd] debug 2026-08-29T05:08:41.839+0000 ea879e28fb07  0 log_channel(cluster) log [DBG] : 12.17 scrub starts
+[pod/rook-ceph-osd-0-56d5fdf8f8-ltzv5/osd] debug 2026-08-29T05:08:41.847+0000 ea879e28fb07  0 log_channel(cluster) log [DBG] : 12.17 scrub ok
+[pod/rook-ceph-osd-1-6bb486f64d-njdks/osd] debug 2026-08-27T07:27:25.742+0000 e6b40b058e58  0 log_channel(cluster) log [DBG] : 9.2f deep-scrub starts
+[pod/rook-ceph-osd-1-6bb486f64d-njdks/osd] debug 2026-08-27T07:27:44.015+0000 e6b40b058e58  0 log_channel(cluster) log [DBG] : 9.2f deep-scrub ok
 
 ##TODO lessence-c1p4 groups=4
-##WHY creating four different kinds of interfaces are four events
-##FROM uxg_network-init shape, position-statistics hunt 2026-11-29
-<6> 2031-03-01-00:45:05.569: Creating bridge interfaces ...
-<6> 2031-03-01-00:45:05.622: Creating svlan interfaces ...
-<6> 2031-03-01-00:45:05.675: Creating ethvlan interfaces ...
-<6> 2031-03-09-23:52:57.047: Creating vlan interfaces ...
-<6> 2031-03-04-11:20:41.102: Creating bridge interfaces ...
-<6> 2031-03-04-11:20:41.158: Creating svlan interfaces ...
-<6> 2031-03-04-11:20:41.211: Creating ethvlan interfaces ...
-<6> 2031-03-12-07:03:18.390: Creating vlan interfaces ...
+##WHY get / head / post / put: 4 different happenings printed as one line
+##FROM k8s_rook_ceph shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+[pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:02.735+0000 79e28fb07e6b  1 beast: 0x7caed3fcd4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:02.703 +0000] "POST /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/79453eff-0590-45b8-554d-a6de5a5e7cb4/logical_backups/1787967001.sql.gz?uploads HTTP/1.1" 200 369 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.031999629s
+[pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:22.987+0000 40b058e58f42  1 beast: 0x7caed3fcd4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:22.581 +0000] "PUT /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/79453eff-0590-45b8-554d-a6de5a5e7cb4/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ&partNumber=1 HTTP/1.1" 200 8388608 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.404995263s
+[pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:23.682+0000 5b1dce27b8ce  1 beast: 0x7caed3fcd4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:23.619 +0000] "PUT /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/79453eff-0590-45b8-554d-a6de5a5e7cb4/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ&partNumber=2 HTTP/1.1" 200 750498 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.062999263s
+[pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:23.742+0000 2927ae4ac426  1 beast: 0x7caed3fcd4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:23.694 +0000] "POST /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/79453eff-0590-45b8-554d-a6de5a5e7cb4/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ HTTP/1.1" 200 554 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.047999442s
+
+##TODO lessence-c1p4 groups=3
+##WHY get / post / put: 3 different happenings printed as one line
+##FROM k8s_rook_ceph shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+[pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:02.735+0000 79e28fb07e6b  1 beast: 0x7caed3fcd4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:02.703 +0000] "POST /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/79453eff-0590-45b8-554d-a6de5a5e7cb4/logical_backups/1787967001.sql.gz?uploads HTTP/1.1" 200 369 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.031999629s
+[pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:22.987+0000 40b058e58f42  1 beast: 0x7caed3fcd4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:22.581 +0000] "PUT /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/79453eff-0590-45b8-554d-a6de5a5e7cb4/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ&partNumber=1 HTTP/1.1" 200 8388608 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.404995263s
+[pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:23.682+0000 5b1dce27b8ce  1 beast: 0x7caed3fcd4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:23.619 +0000] "PUT /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/79453eff-0590-45b8-554d-a6de5a5e7cb4/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ&partNumber=2 HTTP/1.1" 200 750498 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.062999263s
+[pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:23.742+0000 2927ae4ac426  1 beast: 0x7caed3fcd4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:23.694 +0000] "POST /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/79453eff-0590-45b8-554d-a6de5a5e7cb4/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ HTTP/1.1" 200 554 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.047999442s
 
 ##TODO lessence-c1p4 groups=2
-##WHY checking whether a duplicate cleanup must run and whether an orphan cleanup must run are two events
-##FROM rancher_production shape, position-statistics hunt 2026-11-29
-2031/03/01 09:12:16 [INFO] checking configmap cattle-system/admincreated to determine if duplicate bindings cleanup needs to run
-2031/03/01 09:12:16 [INFO] checking configmap cattle-system/admincreated to determine if orphan bindings cleanup needs to run
-2031/03/01 21:40:03 [INFO] checking configmap cattle-system/admincreated to determine if duplicate bindings cleanup needs to run
-2031/03/01 21:40:03 [INFO] checking configmap cattle-system/admincreated to determine if orphan bindings cleanup needs to run
+##WHY level / priority: 2 different happenings printed as one line
+##FROM k8s_rook_ceph shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+[pod/rook-ceph-mon-bp-74f99bc8b4-v8d9g/mon] Level    Files   Size     Score Read(GB)  Rn(GB) Rnp1(GB) Write(GB) Wnew(GB) Moved(GB) W-Amp Rd(MB/s) Wr(MB/s) Comp(sec) CompMergeCPU(sec) Comp(cnt) Avg(sec) KeyIn KeyDrop Rblob(GB) Wblob(GB)
+[pod/rook-ceph-mon-bp-74f99bc8b4-v8d9g/mon] Priority    Files   Size     Score Read(GB)  Rn(GB) Rnp1(GB) Write(GB) Wnew(GB) Moved(GB) W-Amp Rd(MB/s) Wr(MB/s) Comp(sec) CompMergeCPU(sec) Comp(cnt) Avg(sec) KeyIn KeyDrop Rblob(GB) Wblob(GB)
+[pod/rook-ceph-mon-bp-74f99bc8b4-v8d9g/mon] Level    Files   Size     Score Read(GB)  Rn(GB) Rnp1(GB) Write(GB) Wnew(GB) Moved(GB) W-Amp Rd(MB/s) Wr(MB/s) Comp(sec) CompMergeCPU(sec) Comp(cnt) Avg(sec) KeyIn KeyDrop Rblob(GB) Wblob(GB)
+[pod/rook-ceph-mon-bp-74f99bc8b4-v8d9g/mon] Priority    Files   Size     Score Read(GB)  Rn(GB) Rnp1(GB) Write(GB) Wnew(GB) Moved(GB) W-Amp Rd(MB/s) Wr(MB/s) Comp(sec) CompMergeCPU(sec) Comp(cnt) Avg(sec) KeyIn KeyDrop Rblob(GB) Wblob(GB)
+
+##TODO lessence-c1p4 groups=2
+##WHY mirrorsnapshotschedulehandler / trashpurgeschedulehandler: 2 different happenings printed as one line
+##FROM k8s_rook_ceph shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+[pod/rook-ceph-mgr-a-645c7c5d95-gd5pj/mgr] debug 2026-08-29T06:38:25.855+0000 ea879e28fb07  0 [rbd_support INFO root] TrashPurgeScheduleHandler: load_schedules
+[pod/rook-ceph-mgr-a-645c7c5d95-gd5pj/mgr] debug 2026-08-29T06:38:25.860+0000 e6b40b058e58  0 [rbd_support INFO root] MirrorSnapshotScheduleHandler: load_schedules
+[pod/rook-ceph-mgr-a-645c7c5d95-gd5pj/mgr] debug 2026-08-29T06:39:25.866+0000 e6b40b058e58  0 [rbd_support INFO root] MirrorSnapshotScheduleHandler: load_schedules
+[pod/rook-ceph-mgr-a-645c7c5d95-gd5pj/mgr] debug 2026-08-29T06:39:25.871+0000 ea879e28fb07  0 [rbd_support INFO root] TrashPurgeScheduleHandler: load_schedules
+
+##TODO lessence-c1p4 groups=2
+##WHY ok / starts: 2 different happenings printed as one line
+##FROM k8s_rook_ceph shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+[pod/rook-ceph-osd-0-56d5fdf8f8-ltzv5/osd] debug 2026-08-29T05:08:41.839+0000 ea879e28fb07  0 log_channel(cluster) log [DBG] : 12.17 scrub starts
+[pod/rook-ceph-osd-0-56d5fdf8f8-ltzv5/osd] debug 2026-08-29T05:08:41.847+0000 ea879e28fb07  0 log_channel(cluster) log [DBG] : 12.17 scrub ok
+[pod/rook-ceph-osd-0-56d5fdf8f8-ltzv5/osd] debug 2026-08-29T05:23:08.667+0000 e6b40b058e58  0 log_channel(cluster) log [DBG] : 9.27 scrub starts
+[pod/rook-ceph-osd-0-56d5fdf8f8-ltzv5/osd] debug 2026-08-29T05:23:09.150+0000 ea879e28fb07  0 log_channel(cluster) log [DBG] : 9.27 scrub ok
+
+##TODO lessence-c1p4 groups=2
+##WHY post / put: 2 different happenings printed as one line
+##FROM k8s_rook_ceph shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+[pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:02.735+0000 79e28fb07e6b  1 beast: 0x7caed3fcd4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:02.703 +0000] "POST /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/79453eff-0590-45b8-554d-a6de5a5e7cb4/logical_backups/1787967001.sql.gz?uploads HTTP/1.1" 200 369 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.031999629s
+[pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:22.987+0000 40b058e58f42  1 beast: 0x7caed3fcd4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:22.581 +0000] "PUT /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/79453eff-0590-45b8-554d-a6de5a5e7cb4/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ&partNumber=1 HTTP/1.1" 200 8388608 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.404995263s
+[pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:23.682+0000 5b1dce27b8ce  1 beast: 0x7caed3fcd4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:23.619 +0000] "PUT /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/79453eff-0590-45b8-554d-a6de5a5e7cb4/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ&partNumber=2 HTTP/1.1" 200 750498 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.062999263s
+[pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:23.742+0000 2927ae4ac426  1 beast: 0x7caed3fcd4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:23.694 +0000] "POST /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/79453eff-0590-45b8-554d-a6de5a5e7cb4/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ HTTP/1.1" 200 554 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.047999442s
+
+##TODO lessence-c1p4 groups=2
+##WHY quorum_status / status: 2 different happenings printed as one line
+##FROM k8s_rook_ceph shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+[pod/rook-ceph-mon-cc-69db7dc6fc-72pbb/mon] debug 2026-08-29T03:58:50.935+0000 ea879e28fb07  0 mon.cc@1(peon) e152 handle_command mon_command({"prefix": "quorum_status", "format": "json"} v 0)
+[pod/rook-ceph-mon-cc-69db7dc6fc-72pbb/mon] debug 2026-08-29T05:11:54.258+0000 ea879e28fb07  0 mon.cc@1(peon) e152 handle_command mon_command({"prefix": "quorum_status", "format": "json"} v 0)
+[pod/rook-ceph-mon-cc-69db7dc6fc-72pbb/mon] debug 2026-08-29T07:40:46.515+0000 ea879e28fb07  0 mon.cc@1(peon) e152 handle_command mon_command({"prefix": "status", "format": "json"} v 0)
+[pod/rook-ceph-mon-ce-56dd747fbd-hlf2p/mon] debug 2026-08-29T06:25:09.144+0000 e6b40b058e58  0 mon.ce@2(peon) e152 handle_command mon_command({"prefix": "status", "format": "json"} v 0)
+
+##TODO lessence-c1p4 groups=3
+##WHY quorum_status / status / versions: 3 different happenings printed as one line
+##FROM k8s_rook_ceph shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+[pod/rook-ceph-mon-cc-69db7dc6fc-72pbb/mon] debug 2026-08-29T03:58:50.935+0000 ea879e28fb07  0 mon.cc@1(peon) e152 handle_command mon_command({"prefix": "quorum_status", "format": "json"} v 0)
+[pod/rook-ceph-mon-cc-69db7dc6fc-72pbb/mon] debug 2026-08-29T05:11:54.258+0000 ea879e28fb07  0 mon.cc@1(peon) e152 handle_command mon_command({"prefix": "quorum_status", "format": "json"} v 0)
+[pod/rook-ceph-mon-cc-69db7dc6fc-72pbb/mon] debug 2026-08-29T07:40:46.515+0000 ea879e28fb07  0 mon.cc@1(peon) e152 handle_command mon_command({"prefix": "status", "format": "json"} v 0)
+[pod/rook-ceph-mon-ce-56dd747fbd-hlf2p/mon] debug 2026-08-29T06:25:09.144+0000 e6b40b058e58  0 mon.ce@2(peon) e152 handle_command mon_command({"prefix": "status", "format": "json"} v 0)
+[pod/rook-ceph-mon-ce-56dd747fbd-hlf2p/mon] debug 2026-08-29T06:25:09.759+0000 e6b40b058e58  0 mon.ce@2(peon) e152 handle_command mon_command({"prefix": "versions", "format": "json"} v 0)
+[pod/rook-ceph-mon-ce-56dd747fbd-hlf2p/mon] debug 2026-08-29T06:26:11.149+0000 e6b40b058e58  0 mon.ce@2(peon) e152 handle_command mon_command({"prefix": "versions", "format": "json"} v 0)
+
+##TODO lessence-c1p4 groups=2
+##WHY startcontainer / stopcontainer: 2 different happenings printed as one line
+##FROM kubelet shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+E0909 20:43:08.045272    4605 log.go:32] "StartContainer from runtime service failed" err="rpc error: code = Unavailable desc = error reading from server: EOF" containerID="ea879e28fb07e6b40b058e58f425b1dce27b8ce2927ae4ac4266fc4c8aad6959"
+E0909 20:43:08.045298    4605 log.go:32] "StartContainer from runtime service failed" err="rpc error: code = Unavailable desc = error reading from server: EOF" containerID="fa1450e4d1b8eb3a2608de6da146252a94252879b588d84bfafd6ee05395372a"
+E0914 09:34:11.942242    7288 log.go:32] "StopContainer from runtime service failed" err="rpc error: code = Unavailable desc = error reading from server: EOF" containerID="1788ac4bf259987a763efc5ae9a4776e95eefd858a350d8af98fae152840d5df"
+E0914 09:34:11.942319    7288 log.go:32] "StopContainer from runtime service failed" err="rpc error: code = Unavailable desc = error reading from server: EOF" containerID="c24a34212499c9e2efeb974c01de07722abd08b4992aa802269203fdaeb1c3c4"
+
+##TODO lessence-c1p4 groups=2
+##WHY closed / reset: 2 different happenings printed as one line
+##FROM openssh_brute_force shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+Jan 26 00:05:20 l6-9-eoy6 sshd[3578103]: Connection closed by invalid user litecoin 10.166.37.135 port 39666 [preauth]
+Jan 26 00:07:00 l6-9-eoy6 sshd[3578116]: Connection closed by 10.100.131.233 port 60850 [preauth]
+Jan 26 05:06:16 l6-9-eoy6 sshd[3581223]: Connection reset by 10.237.156.78 port 64196 [preauth]
+Jan 26 06:22:55 l6-9-eoy6 sshd[3582016]: Connection reset by 10.169.129.15 port 45442 [preauth]
+
+##TODO lessence-c1p4 groups=2
+##WHY duplicate / orphan: 2 different happenings printed as one line
+##FROM rancher_production shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+2025/09/14 09:12:16 [INFO] checking configmap cattle-system/admincreated to determine if duplicate bindings cleanup needs to run
+2025/09/14 09:12:16 [INFO] checking configmap cattle-system/admincreated to determine if orphan bindings cleanup needs to run
+2025/09/14 09:12:16 [INFO] checking configmap cattle-system/admincreated to determine if orphan bindings cleanup needs to run
+
+##TODO lessence-c1p4 groups=3
+##WHY associated / disassociated / sta_stats: 3 different happenings printed as one line
+##FROM uap_messages shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+Sat Aug 29 09:23:45 2026 zgejsc.info hostapd[10690]: wifi0ap0: STA a6:25:eb:22:d3:86 IEEE 802.11: disassociated
+Sat Aug 29 09:23:45 2026 zgejsc.info hostapd[10695]: wifi0ap6: STA a6:25:eb:22:d3:86 IEEE 802.11: disassociated
+Thu Aug 27 05:04:52 2026 zgejsc.info hostapd[24917]: wifi1ap2: STA 42:15:cb:8e:64:83 IEEE 802.11: sta_stats
+Fri Aug 28 09:39:16 2026 zgejsc.info hostapd[24915]: wifi0ap0: STA 82:ed:9c:e3:a9:81 IEEE 802.11: associated
+Fri Aug 28 11:42:35 2026 zgejsc.info hostapd[24915]: wifi0ap0: STA 82:ed:9c:e3:a9:81 IEEE 802.11: sta_stats
+Fri Aug 28 11:46:01 2026 zgejsc.info hostapd[24917]: wifi1ap2: STA 32:5b:21:03:f9:25 IEEE 802.11: associated
+
+##TODO lessence-c1p4 groups=2
+##WHY disassociated / sta_stats: 2 different happenings printed as one line
+##FROM uap_messages shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+Sat Aug 29 09:23:45 2026 bioxjo.info hostapd[10690]: wifi0ap0: STA a6:25:eb:22:d3:86 IEEE 802.11: disassociated
+Sat Aug 29 09:23:45 2026 bioxjo.info hostapd[10695]: wifi0ap6: STA a6:25:eb:22:d3:86 IEEE 802.11: disassociated
+Thu Aug 27 05:04:52 2026 bioxjo.info hostapd[24917]: wifi1ap2: STA 42:15:cb:8e:64:83 IEEE 802.11: sta_stats
+Fri Aug 28 11:42:35 2026 bioxjo.info hostapd[24915]: wifi0ap0: STA 82:ed:9c:e3:a9:81 IEEE 802.11: sta_stats
+
+##TODO lessence-c1p4 groups=2
+##WHY event_sta_join / event_sta_leave: 2 different happenings printed as one line
+##FROM uap_messages shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+Thu Aug 27 05:04:52 2026 biox.info : wevent[24911]: wevent.ubnt_custom_event(): EVENT_STA_LEAVE wifi1ap2: a6:25:eb:22:d3:86 / 1
+Fri Aug 28 09:39:16 2026 biox.info : wevent[8703]: wevent.ubnt_custom_event(): EVENT_STA_JOIN wifi0ap0: 42:15:cb:8e:64:83 / 1
+Fri Aug 28 11:42:35 2026 biox.info : wevent[8703]: wevent.ubnt_custom_event(): EVENT_STA_LEAVE wifi0ap0: 42:15:cb:8e:64:83 / 1
+Fri Aug 28 11:46:02 2026 biox.info : wevent[8703]: wevent.ubnt_custom_event(): EVENT_STA_JOIN wifi1ap2: 82:ed:9c:e3:a9:81 / 1
+
+##TODO lessence-c1p4 groups=2
+##WHY wal_dbgid_security_allow_data / wal_dbgid_set_hw_filter: 2 different happenings printed as one line
+##FROM uap_messages shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+Fri Aug 28 11:46:02 2026 kern.warn kernel: [6028077.286814] [wifi1] FWLOG: [132941497] WAL_DBGID_SECURITY_ALLOW_DATA ( 0x4355d4 )
+Fri Aug 28 12:02:17 2026 kern.warn kernel: [6029052.359360] [wifi1] FWLOG: [133940653] WAL_DBGID_SET_HW_FILTER ( 0x4355d4 )
+Sat Aug 29 03:04:23 2026 kern.warn kernel: [6083177.548289] [wifi1] FWLOG: [55146307] WAL_DBGID_SECURITY_ALLOW_DATA ( 0x4356c4 )
+
+##TODO lessence-c1p4 groups=4
+##WHY ace_reporter.notify_bg_done_async_cb / ace_reporter.reporter_handle_response_json / ace_reporter.reporter_reload_config / ace_reporter.reporter_save_config: 4 different happenings printed as one line
+##FROM usw_messages shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+Jan  1 01:01:21 XQNLqxEO96 alxjrh.info mcad: mcad[960]: ace_reporter.reporter_reload_config(): is_default: false
+Jan  1 01:01:21 XQNLqxEO96 alxjrh.info mcad: mcad[960]: ace_reporter.reporter_reload_config(): is_setup_completed: false
+Aug 25 02:29:31 XQNLqxEO96 alxjrh.info mcad: mcad[960]: ace_reporter.reporter_save_config(): is_default: false
+Aug 25 02:29:31 XQNLqxEO96 alxjrh.info mcad: mcad[960]: ace_reporter.reporter_save_config(): is_setup_completed: false
+
+##TODO lessence-c1p4 groups=2
+##WHY disabled / enabled: 2 different happenings printed as one line
+##FROM usw_messages shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+Aug 25 02:29:25 XQN46XeO ysal.info : poed[451]: poed_rtk.rtk_monitor_enable(): poe_monitor disabled
+Aug 25 02:29:27 XQN46XeO ysal.info : poed[451]: poed_rtk.rtk_monitor_enable(): poe_monitor enabled
+
+##TODO lessence-c1p4 groups=2
+##WHY timeout / unreachable: 2 different happenings printed as one line
+##FROM usw_messages shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+Aug 29 05:22:07 XQNLqxEO96 daemon.err mcad: mcad[960]: ace_reporter.reporter_fail(): Unreachable (http://10.100.131.233:8080/inform)
+Aug 29 05:22:08 XQNLqxEO96 daemon.err mcad: mcad[960]: ace_reporter.reporter_fail(): Unreachable (http://10.100.131.233:8080/inform)
+Aug 29 05:23:43 JRH07BiO daemon.err mcad: mcad[459]: ace_reporter.reporter_fail(): Timeout (http://unifi:8080/inform)
+Aug 29 05:24:24 JRH07BiO daemon.err mcad: mcad[459]: ace_reporter.reporter_fail(): Timeout (http://unifi:8080/inform)
+
+##TODO lessence-c1p4 groups=2
+##WHY -eq / -gt: 2 different happenings printed as one line
+##FROM usw_rc shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
++ [ 0 -eq 1 ]
++ [ 0 -eq 1 ]
++ [ 0 -gt 1 ]
++ [ 0 -gt 1 ]
+
+##TODO lessence-c1p4 groups=2
+##WHY add / del: 2 different happenings printed as one line
+##FROM usw_rc shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+#ubntconf: ERROR: route: add default gw 10.166.37.135 failed
+#ubntconf: ERROR: route: del default gw 10.166.37.135 failed
+#ubntconf: ERROR: route: add default gw 10.166.37.135 failed
+#ubntconf: ERROR: route: del default gw 10.166.37.135 failed
+
+##TODO lessence-c1p4 groups=2
+##WHY anonid / synctime: 2 different happenings printed as one line
+##FROM uxg_auth shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+2025-06-26T00:45:34+00:00 UXG Max sudo[2346]: uxgpro-setup : PWD=/usr/share/uxgpro-setup/app ; USER=root ; COMMAND=/sbin/ubnt-systool synctime
+2025-09-14T14:37:05+00:00 UXG Max sudo[2961]: uxgpro-setup : PWD=/usr/share/uxgpro-setup/app ; USER=root ; COMMAND=/sbin/ubnt-systool synctime
+2025-09-14T15:02:42+00:00 UXG Max sudo[13938]: uxgpro-setup : PWD=/usr/share/uxgpro-setup/app ; USER=root ; COMMAND=/sbin/ubnt-systool anonid
+
+##TODO lessence-c1p4 groups=2
+##WHY joining / leaving: 2 different happenings printed as one line
+##FROM uxg_daemon shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+2026-08-28T09:33:27+02:00 UXG Max ubios-udapi-server[2336]: Leaving mDNS multicast group on interface br0.IPv6 with address fe80::ea87:9e28:fb07:e6b4.
+2026-08-28T09:33:27+02:00 UXG Max ubios-udapi-server[2336]: Leaving mDNS multicast group on interface br0.IPv4 with address 10.169.129.15.
+2026-08-28T09:33:27+02:00 UXG Max ubios-udapi-server[2264525]: Joining mDNS multicast group on interface br0.IPv6 with address fe80::ea87:9e28:fb07:e6b4.
+2026-08-28T09:33:27+02:00 UXG Max ubios-udapi-server[2264525]: Joining mDNS multicast group on interface br0.IPv4 with address 10.169.129.15.
+
+##TODO lessence-c1p4 groups=2
+##WHY busy / reject: 2 different happenings printed as one line
+##FROM uxg_error shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+2025-09-14T15:05:19+00:00 UXG Max mcad[1886]: ace_reporter.reporter_fail(): Server Reject (http://10.166.37.135:8080/inform)
+2025-09-15T03:35:29+00:00 UXG Max mcad[1886]: ace_reporter.reporter_fail(): Server Busy (http://10.166.37.135:8080/inform)
+2025-09-15T03:35:34+00:00 UXG Max mcad[1886]: ace_reporter.reporter_fail(): Server Busy (http://10.166.37.135:8080/inform)
+
+##TODO lessence-c1p4 groups=2
+##WHY dump / event: 2 different happenings printed as one line
+##FROM uxg_error shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+2025-10-03T03:01:07+02:00 UXG Max mca-ctrl[2044132]: mca-monitor.mca_control_main(): service_json event fail, retry (30 sec left)
+2025-10-17T03:01:03+02:00 UXG Max mca-ctrl[1068323]: mca-monitor.mca_control_main(): service_json event fail, retry (35 sec left)
+2025-10-30T16:53:16+01:00 UXG Max mca-ctrl[421805]: mca-monitor.mca_control_main(): service_json dump fail, retry (35 sec left)
+2025-11-14T19:29:01+01:00 UXG Max mca-ctrl[836814]: mca-monitor.mca_control_main(): service_json dump fail, retry (50 sec left)
+
+##TODO lessence-c1p4 groups=4
+##WHY bridge / ethvlan / svlan / vlan: 4 different happenings printed as one line
+##FROM uxg_network-init shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+<6> 2025-06-26-00:45:05.569: Creating bridge interfaces ...
+<6> 2025-06-26-00:45:05.622: Creating svlan interfaces ...
+<6> 2025-06-26-00:45:05.675: Creating ethvlan interfaces ...
+<6> 2025-10-03-03:01:30.034: Creating bridge interfaces ...
+<6> 2025-10-03-03:01:30.062: Creating svlan interfaces ...
+<6> 2025-10-03-03:01:30.092: Creating ethvlan interfaces ...
+<6> 2025-12-05-23:52:57.047: Creating vlan interfaces ...
+<6> 2026-01-10-03:01:38.089: Creating vlan interfaces ...
+
+##TODO lessence-c1p4 groups=2
+##WHY gained / lost: 2 different happenings printed as one line
+##FROM uxg_wan-diag-port shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
+2025-06-26T00:45:06+00:00 UXG Max systemd-networkd[423]: lo: Lost carrier
+2025-06-26T00:45:06+00:00 UXG Max systemd-networkd[423]: lo: Gained carrier
+2025-06-26T00:45:18+00:00 UXG Max systemd-networkd[423]: switch0.1: Gained carrier
+2025-06-26T00:45:35+00:00 UXG Max systemd-networkd[423]: eth4: Lost carrier
