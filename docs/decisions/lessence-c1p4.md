@@ -1,5 +1,8 @@
 ---
 status: in force
+owner_decided: Busy and Reject are two events (2026-11-28); a slot is judged by counting its distinct words across the log (2026-11-29); a quoted name is a slot like any other (2026-11-29)
+open: the cutoff where a few words end (6 is a proposal, not yet checked)
+evidence: scripts/fold-hunt.py scripts/plant-probe.py scripts/value-hunt.py
 ---
 
 # A slot folds only when it holds many different words

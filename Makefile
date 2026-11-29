@@ -11,8 +11,16 @@
 #---------------------------------------------------------------------------
 
 ## ci: Run the full CI pipeline locally (same as GitHub Actions)
-ci: fmt clippy doc test deny mutants-pins comment-budget corpus-acceptance hooks-selftest
+ci: fmt clippy doc test deny mutants-pins comment-budget corpus-acceptance hooks-selftest script-limits decisions
 	@echo "✓ All CI checks passed"
+
+## script-limits: Every analysis script that starts commands holds a memory ceiling
+script-limits:
+	@scripts/check-script-limits.sh
+
+## decisions: A decision in force names its evidence and keeps the owner's decisions apart from proposals
+decisions:
+	@scripts/check-decisions.sh
 
 ## hooks-selftest: The edit and stop guards deny and allow what they should
 hooks-selftest:
