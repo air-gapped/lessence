@@ -1,15 +1,18 @@
 ---
 name: release
 description: >-
-  Release workflow for lessence — the agent runs the whole release: version
-  bump, changelog section, release-check, tag, push, publish. Use when
+  Release workflow for lessence — the owner starts a release and approves
+  publishing it; the agent runs every step between: version bump, changelog,
+  release-check, dry run. Use when
   preparing a release, checking whether one is ready, fixing a release that
   went wrong, or understanding how versions are managed.
 ---
 
 # Release Workflow
 
-**The agent runs the release end to end.** There is no bot. release-please
+**The owner decides twice; the agent runs every step between.** The owner
+says when a release starts (step 0) and when it goes public (before step 7).
+There is no bot. release-please
 was removed on 2026-09-22 after it produced two tagged-but-unpublished
 versions and a stale changelog; nothing opens a PR against this repo any
 more.
@@ -24,6 +27,8 @@ Nothing here is optional and the order matters: the tag is a public claim
 and must never point at a commit that failed a check.
 
 ```bash
+# 0. OWNER STOP: the owner says a release starts. Without that, stop here.
+
 # 1. Everything intended for the release is committed and on main.
 git status --short          # clean
 git log --oneline <last-tag>..HEAD
@@ -50,7 +55,7 @@ git commit -am "docs: README compression table measured for vX.Y.Z"
 #    The agent skill needs no step here: the commit-msg hook made every
 #    user-facing src/ commit update it or say `Skill-Unchanged: <reason>`.
 
-# 5. The gate. This is what decides "ready" — not judgement.
+# 5. The gate: it decides whether the build passes its checks.
 make release-check           # ~20 min
 
 # 6. Dry run of the release on every platform: the whole test suite, the
@@ -61,7 +66,11 @@ git push origin main
 gh workflow run release-build.yml --ref main
 gh run watch "$(gh run list --workflow release-build.yml --limit 1 --json databaseId -q '.[0].databaseId')" --exit-status
 
-# 7. The release, only after both passed. The same jobs run again, and only
+# OWNER STOP: report the release-check and dry-run results and the
+#    changelog section to the owner, and wait for his go-ahead to publish.
+#    Without it, stop here: step 7 makes the release public.
+
+# 7. The release, only after both passed and the owner said go. The same jobs run again, and only
 #    if every one is green does the workflow create the tag and the GitHub
 #    release at the tested commit (notes: the version's CHANGELOG.md
 #    section), and only after that publish the crate. A perf delta over the
