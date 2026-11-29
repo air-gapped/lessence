@@ -20,6 +20,14 @@ b26ddbd, also present in v0.9.0. The hunt ran on 2026-11-29: 36 of 82 originals
 hold two kinds of message in one line, mostly a state word in a slot; the fix is
 docs/decisions/lessence-c1p4.md.)
 
+State 2026-11-29 (last PM session): scripts/fold-hunt.py finds over-folds in
+about 20 s and writes each as a failing ##TODO lessence-c1p4 block in
+tests/fixtures/fold_regressions.log (45 so far, made by code from the real
+lines). Next: lessence-2fo1, then lessence-c1p4 from the parked stash; when it
+lands, rerun scripts/fold-hunt.py and scripts/threshold-sweep.py and post both
+on lessence-un52.7. Landed and still to be judged by the PM: lessence-xs1f
+(b34bed9), lessence-xnt5 (6d02a30).
+
 ## Stage 2: the map helps
 
 An agent that runs lessence first and then searches the raw log answers
