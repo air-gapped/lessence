@@ -3,7 +3,7 @@ scrubbing before a line leaves the machine, lessence runs and code-made test val
 import os, re, json, time, tempfile, subprocess, urllib.request, concurrent.futures as cf
 import script_limits  # memory ceiling for every script that imports hunt_lib
 ROOT = os.getcwd()
-BIN = os.path.join(ROOT, 'target/release/lessence')
+BIN = os.environ.get('LESSENCE_BIN') or os.path.join(ROOT, 'target/release/lessence')   # LESSENCE_BIN: a copied build that cannot change under a run
 CACHE = os.path.join(ROOT, 'target/fold-hunt-cache.json')
 KEY_FILE = os.path.expanduser('~/.config/lessence/fold-hunt.env')
 SEED = 20261129
