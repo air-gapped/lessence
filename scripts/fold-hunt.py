@@ -190,22 +190,28 @@ def invent(lines):
     r = subprocess.run([BIN, '--anonymize', '--anonymize-words', v.name, '--seed', str(SEED), f.name], capture_output=True, text=True)
     os.unlink(f.name); os.unlink(v.name)
     return r.stdout.splitlines() if r.returncode == 0 else None
-def still_folds(lines, words):
+def folded_groups(lines, words):
+    """(groups lessence prints, most of the words one printed line holds)."""
     with tempfile.NamedTemporaryFile('w', suffix='.log', delete=False) as f: f.write('\n'.join(lines) + '\n')
     out = subprocess.run([BIN, '--format', 'json', f.name], capture_output=True, text=True).stdout; os.unlink(f.name)
+    groups, most = 0, 0
     for l in out.splitlines():
         if not l.startswith('{"type":"group"'): continue
+        groups += 1
         v = json.loads(l).get('variation', {}).get('VARIES')
-        if v and any(len(words & {norm(x) for x in s.get('samples', [])}) >= 2 for s in [v] + (v.get('slots') or [])): return True
-    return False
+        if v: most = max([most] + [len(words & {norm(x) for x in s.get('samples', [])}) for s in [v] + (v.get('slots') or [])])
+    return groups, most
 if '--cases' in sys.argv:
     blocks, dropped = [], []
     for p, c in sorted(new.values(), key=lambda pc: (pc[1][0], sorted(pc[1][1]))):
         lines, in_log = member_lines(c)
         inv = invent(lines)
-        if not inv or not still_folds(inv, c[1]): dropped.append(f"{c[0]}: {' / '.join(sorted(c[1]))}"); continue
+        groups, most = folded_groups(inv, c[1]) if inv else (0, 0)
+        if most < 2: dropped.append(f"{c[0]}: {' / '.join(sorted(c[1]))}"); continue
+        # the right count: what lessence prints today, with the folded words each on a line of their own
+        expected = groups + most - 1
         fam = c[0].removesuffix('.log')
-        blocks.append(f"##TODO lessence-c1p4 groups={len(c[1])}\n##WHY {' / '.join(sorted(c[1]))}: {len(c[1])} different happenings printed as one line\n"
+        blocks.append(f"##TODO lessence-c1p4 groups={expected}\n##WHY {' / '.join(sorted(c[1]))}: {len(c[1])} different happenings printed as one line\n"
                       f"##FROM {fam} shape, {'the real lines of the folded group' if in_log else 'real lines that fold when they stand alone'}, values invented by lessence --anonymize --seed {SEED}\n" + '\n'.join(inv))
     open(sys.argv[sys.argv.index('--cases') + 1], 'w').write('\n\n'.join(blocks) + '\n')
     print(f"cases written: {len(blocks)}, not reproduced after invention: {len(dropped)}")

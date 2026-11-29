@@ -5603,7 +5603,7 @@ redis: 2031/08/28 01:15:40 pubsub.go:168: discarding bad connection: EOF
 [Sun Jan 19 10:59:33 2024] [php:error] [pid 3477269] [client 10.166.37.135:50292] PHP Fatal error:  Uncaught Error: Call to undefined function add_filter() in /var/www/lqxeoysalxjrha.com/wp-includes/block-supports/dimensions.php:164\nStack trace:\n#0 {main}\n  thrown in /var/www/lqxeoysalxjrha.com/wp-includes/block-supports/dimensions.php on line 164
 [Sun Jan 19 10:59:46 2024] [php:error] [pid 3476679] [client 10.166.37.135:49783] PHP Fatal error:  Uncaught Error: Call to undefined function add_filter() in /var/www/lqxeoysalxjrha.com/wp-includes/block-supports/elements.php:231\nStack trace:\n#0 {main}\n  thrown in /var/www/lqxeoysalxjrha.com/wp-includes/block-supports/elements.php on line 231
 
-##TODO lessence-c1p4 groups=2
+##TODO lessence-c1p4 groups=3
 ##WHY release / update: 2 different happenings printed as one line
 ##FROM cilium_full shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
 Failed to update lock: Operation cannot be fulfilled on xqnlqx.eoysalxjrhat.b3o.io "cilium-l2announce-haproxy-haproxy-vlan1": the object has been modified; please apply your changes to the latest version and try again
@@ -5678,7 +5678,7 @@ opopaz-dibem   58m         Warning   Unhealthy           pod/gitlab-webservice-d
 [pod/harbor-harbor-jobservice-56b7f985c5-5kqnn/jobservice] 2026-08-29T02:20:06Z [INFO] [/jobservice/worker/cworker/reaper.go:134]: Start: reap outdated job stats
 [pod/harbor-harbor-jobservice-56b7f985c5-5kqnn/jobservice] 2026-08-29T02:20:06Z [INFO] [/jobservice/worker/cworker/reaper.go:223]: End: reap outdated job stats
 
-##TODO lessence-c1p4 groups=3
+##TODO lessence-c1p4 groups=2
 ##WHY end / start / the: 3 different happenings printed as one line
 ##FROM k8s_harbor shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
 [pod/harbor-harbor-jobservice-56b7f985c5-5kqnn/jobservice] 2026-08-29T01:20:06Z [INFO] [/jobservice/worker/cworker/reaper.go:134]: Start: reap outdated job stats
@@ -5692,7 +5692,7 @@ opopaz-dibem   58m         Warning   Unhealthy           pod/gitlab-webservice-d
 [pod/harbor-harbor-registry-67777d78c9-b2k6b/registry] 10.166.37.135 - - [29/Aug/2026:00:00:28 +0000] "HEAD /v2/lqxeoy.io/library/busybox/blobs/sha256:d4f73d3219b7b98bf96ffb379cc9c5d8b0fedd539553d25865c7cacc583a4243 HTTP/1.1" 307 0 "" "harbor-registry-client"
 [pod/harbor-harbor-registry-67777d78c9-b2k6b/registry] 10.166.37.135 - - [29/Aug/2026:00:00:29 +0000] "GET /v2/lqxeoy.io/library/busybox/blobs/sha256:d4f73d3219b7b98bf96ffb379cc9c5d8b0fedd539553d25865c7cacc583a4243 HTTP/1.1" 307 0 "" "trivy/0.70.0"
 
-##TODO lessence-c1p4 groups=5
+##TODO lessence-c1p4 groups=2
 ##WHY connecting / connection / monotonic / rdb / reconnecting: 5 different happenings printed as one line
 ##FROM k8s_oauth2_proxy shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
 [pod/redis-sentinel-oauth2-proxy-node-0/redis] 1:S 28 Aug 2026 01:21:02.147 * Connecting to MASTER xqnlq-xeoysalx-jrhat0-ioxjo-zgej-7.cwuxe-lsnuxdpe-lqwgr8-hdjky-uhunqqwk.qipzq1-hiaxh.vcs.nxsfqdk.local:6379
@@ -5726,7 +5726,7 @@ opopaz-dibem   58m         Warning   Unhealthy           pod/gitlab-webservice-d
 [pod/rook-ceph-mon-bp-74f99bc8b4-v8d9g/mon] Cumulative stall: 00:00:0.000 H:M:S, 0.0 percent
 [pod/rook-ceph-mon-bp-74f99bc8b4-v8d9g/mon] Interval stall: 00:00:0.000 H:M:S, 0.0 percent
 
-##TODO lessence-c1p4 groups=2
+##TODO lessence-c1p4 groups=3
 ##WHY deep-scrub / scrub: 2 different happenings printed as one line
 ##FROM k8s_rook_ceph shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
 [pod/rook-ceph-osd-0-56d5fdf8f8-ltzv5/osd] debug 2026-08-29T05:08:41.839+0000 ea879e28fb07  0 log_channel(cluster) log [DBG] : 12.17 scrub starts
@@ -5734,7 +5734,7 @@ opopaz-dibem   58m         Warning   Unhealthy           pod/gitlab-webservice-d
 [pod/rook-ceph-osd-1-6bb486f64d-njdks/osd] debug 2026-08-27T07:27:25.742+0000 e6b40b058e58  0 log_channel(cluster) log [DBG] : 9.2f deep-scrub starts
 [pod/rook-ceph-osd-1-6bb486f64d-njdks/osd] debug 2026-08-27T07:27:44.015+0000 e6b40b058e58  0 log_channel(cluster) log [DBG] : 9.2f deep-scrub ok
 
-##TODO lessence-c1p4 groups=4
+##TODO lessence-c1p4 groups=2
 ##WHY get / head / post / put: 4 different happenings printed as one line
 ##FROM k8s_rook_ceph shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
 [pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:02.735+0000 79e28fb07e6b  1 beast: 0x7caed3fcd4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:02.703 +0000] "POST /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/79453eff-0590-45b8-554d-a6de5a5e7cb4/logical_backups/1787967001.sql.gz?uploads HTTP/1.1" 200 369 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.031999629s
@@ -5742,7 +5742,7 @@ opopaz-dibem   58m         Warning   Unhealthy           pod/gitlab-webservice-d
 [pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:23.682+0000 5b1dce27b8ce  1 beast: 0x7caed3fcd4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:23.619 +0000] "PUT /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/79453eff-0590-45b8-554d-a6de5a5e7cb4/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ&partNumber=2 HTTP/1.1" 200 750498 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.062999263s
 [pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:23.742+0000 2927ae4ac426  1 beast: 0x7caed3fcd4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:23.694 +0000] "POST /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/79453eff-0590-45b8-554d-a6de5a5e7cb4/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ HTTP/1.1" 200 554 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.047999442s
 
-##TODO lessence-c1p4 groups=3
+##TODO lessence-c1p4 groups=2
 ##WHY get / post / put: 3 different happenings printed as one line
 ##FROM k8s_rook_ceph shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
 [pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:02.735+0000 79e28fb07e6b  1 beast: 0x7caed3fcd4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:02.703 +0000] "POST /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/79453eff-0590-45b8-554d-a6de5a5e7cb4/logical_backups/1787967001.sql.gz?uploads HTTP/1.1" 200 369 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.031999629s
@@ -5808,7 +5808,7 @@ E0909 20:43:08.045298    4605 log.go:32] "StartContainer from runtime service fa
 E0914 09:34:11.942242    7288 log.go:32] "StopContainer from runtime service failed" err="rpc error: code = Unavailable desc = error reading from server: EOF" containerID="1788ac4bf259987a763efc5ae9a4776e95eefd858a350d8af98fae152840d5df"
 E0914 09:34:11.942319    7288 log.go:32] "StopContainer from runtime service failed" err="rpc error: code = Unavailable desc = error reading from server: EOF" containerID="c24a34212499c9e2efeb974c01de07722abd08b4992aa802269203fdaeb1c3c4"
 
-##TODO lessence-c1p4 groups=2
+##TODO lessence-c1p4 groups=3
 ##WHY closed / reset: 2 different happenings printed as one line
 ##FROM openssh_brute_force shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
 Jan 26 00:05:20 l6-9-eoy6 sshd[3578103]: Connection closed by invalid user litecoin 10.166.37.135 port 39666 [preauth]
@@ -5823,7 +5823,7 @@ Jan 26 06:22:55 l6-9-eoy6 sshd[3582016]: Connection reset by 10.169.129.15 port 
 2025/09/14 09:12:16 [INFO] checking configmap cattle-system/admincreated to determine if orphan bindings cleanup needs to run
 2025/09/14 09:12:16 [INFO] checking configmap cattle-system/admincreated to determine if orphan bindings cleanup needs to run
 
-##TODO lessence-c1p4 groups=3
+##TODO lessence-c1p4 groups=4
 ##WHY associated / disassociated / sta_stats: 3 different happenings printed as one line
 ##FROM uap_messages shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
 Sat Aug 29 09:23:45 2026 zgejsc.info hostapd[10690]: wifi0ap0: STA a6:25:eb:22:d3:86 IEEE 802.11: disassociated
@@ -5833,7 +5833,7 @@ Fri Aug 28 09:39:16 2026 zgejsc.info hostapd[24915]: wifi0ap0: STA 82:ed:9c:e3:a
 Fri Aug 28 11:42:35 2026 zgejsc.info hostapd[24915]: wifi0ap0: STA 82:ed:9c:e3:a9:81 IEEE 802.11: sta_stats
 Fri Aug 28 11:46:01 2026 zgejsc.info hostapd[24917]: wifi1ap2: STA 32:5b:21:03:f9:25 IEEE 802.11: associated
 
-##TODO lessence-c1p4 groups=2
+##TODO lessence-c1p4 groups=3
 ##WHY disassociated / sta_stats: 2 different happenings printed as one line
 ##FROM uap_messages shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
 Sat Aug 29 09:23:45 2026 bioxjo.info hostapd[10690]: wifi0ap0: STA a6:25:eb:22:d3:86 IEEE 802.11: disassociated
@@ -5841,7 +5841,7 @@ Sat Aug 29 09:23:45 2026 bioxjo.info hostapd[10695]: wifi0ap6: STA a6:25:eb:22:d
 Thu Aug 27 05:04:52 2026 bioxjo.info hostapd[24917]: wifi1ap2: STA 42:15:cb:8e:64:83 IEEE 802.11: sta_stats
 Fri Aug 28 11:42:35 2026 bioxjo.info hostapd[24915]: wifi0ap0: STA 82:ed:9c:e3:a9:81 IEEE 802.11: sta_stats
 
-##TODO lessence-c1p4 groups=2
+##TODO lessence-c1p4 groups=3
 ##WHY event_sta_join / event_sta_leave: 2 different happenings printed as one line
 ##FROM uap_messages shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
 Thu Aug 27 05:04:52 2026 biox.info : wevent[24911]: wevent.ubnt_custom_event(): EVENT_STA_LEAVE wifi1ap2: a6:25:eb:22:d3:86 / 1
@@ -5856,7 +5856,7 @@ Fri Aug 28 11:46:02 2026 kern.warn kernel: [6028077.286814] [wifi1] FWLOG: [1329
 Fri Aug 28 12:02:17 2026 kern.warn kernel: [6029052.359360] [wifi1] FWLOG: [133940653] WAL_DBGID_SET_HW_FILTER ( 0x4355d4 )
 Sat Aug 29 03:04:23 2026 kern.warn kernel: [6083177.548289] [wifi1] FWLOG: [55146307] WAL_DBGID_SECURITY_ALLOW_DATA ( 0x4356c4 )
 
-##TODO lessence-c1p4 groups=4
+##TODO lessence-c1p4 groups=3
 ##WHY ace_reporter.notify_bg_done_async_cb / ace_reporter.reporter_handle_response_json / ace_reporter.reporter_reload_config / ace_reporter.reporter_save_config: 4 different happenings printed as one line
 ##FROM usw_messages shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
 Jan  1 01:01:21 XQNLqxEO96 alxjrh.info mcad: mcad[960]: ace_reporter.reporter_reload_config(): is_default: false
@@ -5936,7 +5936,7 @@ Aug 29 05:24:24 JRH07BiO daemon.err mcad: mcad[459]: ace_reporter.reporter_fail(
 <6> 2025-12-05-23:52:57.047: Creating vlan interfaces ...
 <6> 2026-01-10-03:01:38.089: Creating vlan interfaces ...
 
-##TODO lessence-c1p4 groups=2
+##TODO lessence-c1p4 groups=3
 ##WHY gained / lost: 2 different happenings printed as one line
 ##FROM uxg_wan-diag-port shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
 2025-06-26T00:45:06+00:00 UXG Max systemd-networkd[423]: lo: Lost carrier
