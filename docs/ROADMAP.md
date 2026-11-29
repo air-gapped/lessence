@@ -23,10 +23,14 @@ docs/decisions/lessence-c1p4.md.)
 State 2026-11-29 (last PM session): scripts/fold-hunt.py finds over-folds in
 about 20 s and writes each as a failing ##TODO lessence-c1p4 block in
 tests/fixtures/fold_regressions.log (45 so far, made by code from the real
-lines). Next: lessence-2fo1, then lessence-c1p4 from the parked stash; when it
-lands, rerun scripts/fold-hunt.py and scripts/threshold-sweep.py and post both
-on lessence-un52.7. Landed and still to be judged by the PM: lessence-xs1f
-(b34bed9), lessence-xnt5 (6d02a30).
+lines). scripts/value-hunt.py reads each log through lessence's own
+replacements and finds values lessence does not recognise yet, each printed on
+a line of its own, leaving out splits lessence makes on purpose (anchors, which
+--explain names); it wrote 26 failing ##TODO lessence-99ra blocks the same
+way. Next: lessence-2fo1, then lessence-c1p4 from the parked stash, then
+lessence-99ra; when each lands, rerun both hunts and scripts/threshold-sweep.py
+and post them on lessence-un52.7. Landed and still to be judged by the PM:
+lessence-xs1f (b34bed9), lessence-xnt5 (6d02a30).
 
 ## Stage 2: the map helps
 

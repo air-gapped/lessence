@@ -5943,3 +5943,246 @@ Aug 29 05:24:24 JRH07BiO daemon.err mcad: mcad[459]: ace_reporter.reporter_fail(
 2025-06-26T00:45:06+00:00 UXG Max systemd-networkd[423]: lo: Gained carrier
 2025-06-26T00:45:18+00:00 UXG Max systemd-networkd[423]: switch0.1: Gained carrier
 2025-06-26T00:45:35+00:00 UXG Max systemd-networkd[423]: eth4: Lost carrier
+
+##  Value hunt, 2026-11-29, written by scripts/value-hunt.py --cases: values lessence does not recognise yet, each printed on a line of its own (lessence-99ra).
+
+##TODO lessence-99ra groups=1
+##WHY many: 8 values of one slot printed as 8 lines; they are one event
+##FROM epyc_7days_journalctl shape, value-hunt 67912aba82, real lines, values invented by lessence --anonymize --seed 20261129
+Sep 14 06:58:42 xqnl kernel: evm: security.QXEOY60
+Sep 14 06:58:42 xqnl kernel: evm: security.LXJRH07BIOX
+Sep 14 06:58:42 xqnl kernel: evm: security.JOZGE37CWUX
+Sep 14 06:58:42 xqnl kernel: evm: security.ELSNU91PELQWGRUH
+Sep 14 06:58:42 xqnl kernel: evm: security.djkyuhun
+Sep 14 06:58:42 xqnl kernel: evm: security.qqwkqipzqd
+Sep 14 06:58:42 xqnl kernel: evm: security.hia
+Sep 14 06:58:42 xqnl kernel: evm: security.xhvcsnx
+
+##TODO lessence-99ra groups=1
+##WHY partial: 2 values of one slot printed as 2 lines; they are one event
+##FROM host_fedora_journal shape, value-hunt 873340a6fa, real lines, values invented by lessence --anonymize --seed 20261129
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:           "resource": "eoys/de",
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:           "resource": "pod/goldilocks/goldilocks-controller-b9d7dbf76-r7svq",
+
+##TODO lessence-99ra groups=1
+##WHY digits: 2 values of one slot printed as 2 lines; they are one event
+##FROM host_fedora_journal shape, value-hunt 363a3bf909, real lines, values invented by lessence --anonymize --seed 20261129
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:               "sweep": "sweep-20260827T173134Z",
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:               "sweep": "sweep-20260827T175134Z",
+
+##TODO lessence-99ra groups=1
+##WHY digits: 4 values of one slot printed as 4 lines; they are one event
+##FROM host_fedora_journal shape, value-hunt 2caa18cba4, real lines, values invented by lessence --anonymize --seed 20261129
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:     first_seen: sweep-20260824T090952Z
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:     first_seen: sweep-20260825T131126Z
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:     first_seen: sweep-20260827T005047Z
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:     first_seen: sweep-20260827T013747Z
+
+##TODO lessence-99ra groups=1
+##WHY digits: 4 values of one slot printed as 4 lines; they are one event
+##FROM host_fedora_journal shape, value-hunt c42b010c62, real lines, values invented by lessence --anonymize --seed 20261129
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:     last_seen: sweep-20260827T005047Z
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:     last_seen: sweep-20260827T060447Z
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:     last_seen: sweep-20260827T172014Z
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:     last_seen: sweep-20260827T172047Z
+
+##TODO lessence-99ra groups=1
+##WHY many: 8 values of one slot printed as 8 lines; they are one event
+##FROM host_fedora_journal shape, value-hunt ac2c6faea2, real lines, values invented by lessence --anonymize --seed 20261129
+                                                            Module libxcb-xqn4.so.0 from rpm libxcb-1.17.0-6.fc43.x86_64
+                                                            Module libxcb-qxeoysa.so.0 from rpm libxcb-1.17.0-6.fc43.x86_64
+                                                            Module libxcb-lxjrh.so.0 from rpm libxcb-1.17.0-6.fc43.x86_64
+                                                            Module libxcb-atbiox.so.0 from rpm libxcb-1.17.0-6.fc43.x86_64
+                                                            Module libxcb-joz.so.0 from rpm libxcb-1.17.0-6.fc43.x86_64
+                                                            Module libxcb-gejs.so.1 from rpm libxcb-1.17.0-6.fc43.x86_64
+                                                            Module libxcb-cwuxel.so.0 from rpm libxcb-1.17.0-6.fc43.x86_64
+                                                            Module libxcb.so.1 from rpm libxcb-1.17.0-6.fc43.x86_64
+
+##TODO lessence-99ra groups=1
+##WHY many: 8 values of one slot printed as 8 lines; they are one event
+##FROM host_fedora_journal shape, value-hunt f57e5d029a, real lines, values invented by lessence --anonymize --seed 20261129
+                                                            Module bio_xjo.so from rpm rhat-25.3.6-3.fc43.x86_64
+                                                            Module zgeJSC_rhat.so.0 from rpm rhat-25.3.6-3.fc43.x86_64
+                                                            Module wuxElSnuxd_rhat_pelqwg_ruhdjk.so from rpm rhat-25.3.6-3.fc43.x86_64
+                                                            Module xqnlqxeoys-04.9.3.so from rpm rhat-25.3.6-3.fc43.x86_64
+                                                            Module yuhunq.so.1 from rpm rhat-25.3.6-3.fc43.x86_64
+                                                            Module qwkqipzqd_hia.so from rpm rhat-25.3.6-3.fc43.x86_64
+                                                            Module qwkqipzqd_xhvcs.so from rpm rhat-25.3.6-3.fc43.x86_64
+                                                            Module qwkqipzqd_nxs.so from rpm rhat-25.3.6-3.fc43.x86_64
+
+##TODO lessence-99ra groups=1
+##WHY many: 8 values of one slot printed as 8 lines; they are one event
+##FROM host_fedora_journal shape, value-hunt 52b2902f02, real lines, values invented by lessence --anonymize --seed 20261129
+                                                            Module xqnlqxeoysalx3.so from rpm nss-3.126.0-1.fc43.x86_64
+                                                            Module rhatbio8.so from rpm nss-3.126.0-1.fc43.x86_64
+                                                            Module jozgej7.so from rpm nss-3.126.0-1.fc43.x86_64
+                                                            Module cwuxelsnux1.so from rpm nss-3.126.0-1.fc43.x86_64
+                                                            Module pelqwg6.so from rpm nss-3.126.0-1.fc43.x86_64
+                                                            Module uhdjkyu2.so from rpm nss-3.126.0-1.fc43.x86_64
+                                                            Module unqqwkqi5.so from rpm nss-3.126.0-1.fc43.x86_64
+                                                            Module zqdhiaxhvc7.so from rpm nss-3.126.0-1.fc43.x86_64
+
+##TODO lessence-99ra groups=1
+##WHY partial: 2 values of one slot printed as 2 lines; they are one event
+##FROM host_fedora_user_journal shape, value-hunt 09b07775c6, real lines, values invented by lessence --anonymize --seed 20261129
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:           "resource": "eoys/er",
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:           "resource": "pod/goldilocks/goldilocks-controller-b9d7dbf76-r7svq",
+
+##TODO lessence-99ra groups=1
+##WHY digits: 2 values of one slot printed as 2 lines; they are one event
+##FROM host_fedora_user_journal shape, value-hunt a6247ec689, real lines, values invented by lessence --anonymize --seed 20261129
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:               "sweep": "sweep-20260827T173134Z",
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:               "sweep": "sweep-20260827T175134Z",
+
+##TODO lessence-99ra groups=1
+##WHY digits: 4 values of one slot printed as 4 lines; they are one event
+##FROM host_fedora_user_journal shape, value-hunt c71b9aa45c, real lines, values invented by lessence --anonymize --seed 20261129
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:     first_seen: sweep-20260824T090952Z
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:     first_seen: sweep-20260825T131126Z
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:     first_seen: sweep-20260827T005047Z
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:     first_seen: sweep-20260827T013747Z
+
+##TODO lessence-99ra groups=1
+##WHY digits: 4 values of one slot printed as 4 lines; they are one event
+##FROM host_fedora_user_journal shape, value-hunt cedba97d87, real lines, values invented by lessence --anonymize --seed 20261129
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:     last_seen: sweep-20260827T005047Z
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:     last_seen: sweep-20260827T060447Z
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:     last_seen: sweep-20260827T172014Z
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:     last_seen: sweep-20260827T172047Z
+
+##TODO lessence-99ra groups=1
+##WHY partial: 3 values of one slot printed as 3 lines; they are one event
+##FROM host_fedora_user_journal shape, value-hunt df27d3c1d8, real lines, values invented by lessence --anonymize --seed 20261129
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:     resource: eoys/er
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:           resource: alxjrh,
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:     resource: pod/kube-system/cilium-zjqqt
+
+##TODO lessence-99ra groups=1
+##WHY many: 8 values of one slot printed as 8 lines; they are one event
+##FROM host_fedora_user_journal shape, value-hunt 672a9304d0, real lines, values invented by lessence --anonymize --seed 20261129
+                                                            Module libxcb-xqn4.so.0 from rpm libxcb-1.17.0-6.fc43.x86_64
+                                                            Module libxcb-qxeoysa.so.0 from rpm libxcb-1.17.0-6.fc43.x86_64
+                                                            Module libxcb-lxjrh.so.0 from rpm libxcb-1.17.0-6.fc43.x86_64
+                                                            Module libxcb-atbiox.so.0 from rpm libxcb-1.17.0-6.fc43.x86_64
+                                                            Module libxcb-joz.so.0 from rpm libxcb-1.17.0-6.fc43.x86_64
+                                                            Module libxcb-gejs.so.1 from rpm libxcb-1.17.0-6.fc43.x86_64
+                                                            Module libxcb-cwuxel.so.0 from rpm libxcb-1.17.0-6.fc43.x86_64
+                                                            Module libxcb.so.1 from rpm libxcb-1.17.0-6.fc43.x86_64
+
+##TODO lessence-99ra groups=1
+##WHY many: 8 values of one slot printed as 8 lines; they are one event
+##FROM host_fedora_user_journal shape, value-hunt 71ed7c98ee, real lines, values invented by lessence --anonymize --seed 20261129
+                                                            Module bio_xjo.so from rpm rhat-25.3.6-3.fc43.x86_64
+                                                            Module zgeJSC_rhat.so.0 from rpm rhat-25.3.6-3.fc43.x86_64
+                                                            Module wuxElSnuxd_rhat_pelqwg_ruhdjk.so from rpm rhat-25.3.6-3.fc43.x86_64
+                                                            Module xqnlqxeoys-04.9.3.so from rpm rhat-25.3.6-3.fc43.x86_64
+                                                            Module yuhunq.so.1 from rpm rhat-25.3.6-3.fc43.x86_64
+                                                            Module qwkqipzqd_hia.so from rpm rhat-25.3.6-3.fc43.x86_64
+                                                            Module qwkqipzqd_xhvcs.so from rpm rhat-25.3.6-3.fc43.x86_64
+                                                            Module qwkqipzqd_nxs.so from rpm rhat-25.3.6-3.fc43.x86_64
+
+##TODO lessence-99ra groups=1
+##WHY many: 8 values of one slot printed as 8 lines; they are one event
+##FROM host_fedora_user_journal shape, value-hunt 6b92126a01, real lines, values invented by lessence --anonymize --seed 20261129
+                                                            Module xqnlqxeoysalx3.so from rpm nss-3.126.0-1.fc43.x86_64
+                                                            Module rhatbio8.so from rpm nss-3.126.0-1.fc43.x86_64
+                                                            Module jozgej7.so from rpm nss-3.126.0-1.fc43.x86_64
+                                                            Module cwuxelsnux1.so from rpm nss-3.126.0-1.fc43.x86_64
+                                                            Module pelqwg6.so from rpm nss-3.126.0-1.fc43.x86_64
+                                                            Module uhdjkyu2.so from rpm nss-3.126.0-1.fc43.x86_64
+                                                            Module unqqwkqi5.so from rpm nss-3.126.0-1.fc43.x86_64
+                                                            Module zqdhiaxhvc7.so from rpm nss-3.126.0-1.fc43.x86_64
+
+##TODO lessence-99ra groups=1
+##WHY digits: 2 values of one slot printed as 2 lines; they are one event
+##FROM nas_dmesg shape, value-hunt e3c3693635, real lines, values invented by lessence --anonymize --seed 20261129
+[   50.316008] 2026-7-9 21:10:4 UTC
+[   39.641226] 2026-7-9 21:9:53 UTC
+
+##TODO lessence-99ra groups=1
+##WHY digits: 2 values of one slot printed as 2 lines; they are one event
+##FROM nas_dmesg shape, value-hunt c96acc1b22, real lines, values invented by lessence --anonymize --seed 20261129
+[    3.912509]  nvme0n1: p1
+[    3.924789]  nvme1n1: p1
+
+##TODO lessence-99ra groups=1
+##WHY digits: 3 values of one slot printed as 3 lines; they are one event
+##FROM nas_dmesg shape, value-hunt 288d713c30, real lines, values invented by lessence --anonymize --seed 20261129
+[   23.598251]  sata1: p1 p2 p5
+[   23.923298]  sata2: p1 p2 p5
+[   39.105203]  sata3: p1 p2 p5
+
+##TODO lessence-99ra groups=1
+##WHY many: 8 values of one slot printed as 8 lines; they are one event
+##FROM nas_dmesg shape, value-hunt d9423d9bcf, real lines, values invented by lessence --anonymize --seed 20261129
+[   55.584987] md: bind<xqnl6x1o9>
+[   55.581624] md: bind<salx3r3a7>
+[   39.860339] md: bind<biox3o9>
+[   49.506208] md: bind<gejs0w7>
+[   55.768365] md: bind<xels5u9>
+[   39.854064] md: bind<dpel6w2>
+[   49.505979] md: bind<ruhd3k9>
+[   55.790730] md: bind<uhun6q8>
+
+##TODO lessence-99ra groups=1
+##WHY digits: 4 values of one slot printed as 4 lines; they are one event
+##FROM nas_dmesg shape, value-hunt f73f3b3d08, real lines, values invented by lessence --anonymize --seed 20261129
+[    4.531231] scsi host0: ahci
+[    4.538027] scsi host1: ahci
+[    4.543016] scsi host2: ahci
+[    4.546509] scsi host3: ahci
+
+##TODO lessence-99ra groups=1
+##WHY many: 8 values of one slot printed as 8 lines; they are one event
+##FROM nas_dmesg shape, value-hunt 5668c86600, real lines, values invented by lessence --anonymize --seed 20261129
+[   48.832876] systemd[1]: Starting XqnlqxEoysalx's slice.
+[   48.677431] systemd[1]: Starting JrhatbioxJozgejs's slice.
+[   49.100936] systemd[1]: Starting CwuxElsnuxd's slice.
+[   48.537598] systemd[1]: Starting PelqwgRuhdj's slice.
+[   49.019248] systemd[1]: Starting KYuhuNqqwkqi's slice.
+[   48.692463] systemd[1]: Starting Pzqdhi0's slice.
+[   48.977417] systemd[1]: Starting XhvcsNxsfqdk's slice.
+[   48.784178] systemd[1]: Starting AnwwlvrdhkdIerphej's slice.
+
+##TODO lessence-99ra groups=1
+##WHY many: 8 values of one slot printed as 8 lines; they are one event
+##FROM rancher_production shape, value-hunt 0f6430f1a4, real lines, values invented by lessence --anonymize --seed 20261129
+2025/09/14 07:25:35 [INFO] Applying CRD xqnlqxeoysa.lxjrhatbio.xjozge.io
+2025/09/14 07:25:35 [INFO] Applying CRD jscw.uxelsnu.xdpelq.io
+2025/09/14 07:25:35 [INFO] Applying CRD wgruhdjkyuhunqqwkqipzqdhi.axhvcsnxsf.qdkanw.io
+2025/09/14 07:25:36 [INFO] Applying CRD wlvrdhkd.ierphej.e-o4p.io
+2025/09/14 07:25:35 [INFO] Applying CRD sinnvnhs.yqyvkxyaig.pjfmdr.io
+2025/09/14 07:25:35 [INFO] Applying CRD bmnoqvgt.ydiqonmrljfx.yuiryp.io
+2025/09/14 07:25:36 [INFO] Applying CRD rhmmlxpixwyvni.nqf.iavnry.io
+2025/09/14 07:25:36 [INFO] Applying CRD oozqxbieohavi.wzt.dhqfhe.io
+
+##TODO lessence-99ra groups=1
+##WHY partial: 3 values of one slot printed as 3 lines; they are one event
+##FROM rancher_production shape, value-hunt ca0d36f502, real lines, values invented by lessence --anonymize --seed 20261129
+2025/09/14 07:25:53 [INFO] Listening on :80
+2025/09/14 07:25:53 [INFO] Listening on :443
+2025/09/14 07:25:28 [INFO] Listening on /tmp/log.sock
+
+##TODO lessence-99ra groups=1
+##WHY many: 8 values of one slot printed as 8 lines; they are one event
+##FROM rancher_production shape, value-hunt ae4df4d061, real lines, values invented by lessence --anonymize --seed 20261129
+2025/09/14 09:12:16 [INFO] update kontainerdriver xqnlqxeoysalxjrhatbioxjozgejscwu
+2025/09/14 09:12:16 [INFO] update kontainerdriver xelsnuxdpelqwgruhdjkyuhunqqwk
+2025/09/14 09:12:16 [INFO] update kontainerdriver qipzqdhiaxhvcsnxsfqdka
+2025/09/14 09:12:16 [INFO] update kontainerdriver nwwlvrdhkdierphejeompsinn
+2025/09/14 09:12:16 [INFO] update kontainerdriver vnhsyqyvkxyaigpjfmdrbm
+2025/09/14 09:12:16 [INFO] update kontainerdriver noqvgtydiqonmrljfxyuiryprh
+2025/09/14 09:12:16 [INFO] update kontainerdriver mmlxpixwyvninqfiavnryo
+2025/09/14 09:12:16 [INFO] update kontainerdriver ozqxbieohaviwztdhqfhecegopuoxex
+
+##TODO lessence-99ra groups=1
+##WHY many: 8 values of one slot printed as 8 lines; they are one event
+##FROM uxg_dmesg_boot shape, value-hunt 5a9ef9b859, real lines, values invented by lessence --anonymize --seed 20261129
+[   35.514144] xqn4: assigned ifindex: 8
+[   35.642753] qxe5: assigned ifindex: 9
+[   35.753880] ysa4: assigned ifindex: 10
+[   35.857398] xjr3: assigned ifindex: 11
+[   11.659217] atb3: assigned ifindex: 4
+[   24.868133] oxj5: assigned ifindex: 6
+[   24.868739] zge3: assigned ifindex: 7
+[    8.509842] xe4_scw7: assigned ifindex: 4
