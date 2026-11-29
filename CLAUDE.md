@@ -147,6 +147,8 @@ explains itself when it fails, so it is not listed here.
 | A changed line under src/folder, normalize or patterns is tested | `make gate` mutants; `check-mutants-pins.sh --repin` re-places pins that only shifted |
 | A new `##CASE` fails on the HEAD build | `make gate` → `cases.vacuous` |
 | The truth layer only grows | commit-msg hook (`Truth-Layer-Change:`) |
+| A `##TODO` that passes is promoted to `##CASE` or its expectation corrected | `known_open_defects` (`make ci`), each block judged on its own |
+| The roadmap's *State* line is as new as the changes pushed | `scripts/check-roadmap-state.sh` in the pre-push hook |
 | Nothing private is published | `check-public-text.sh` in the pre-commit and commit-msg hooks |
 | Workers edit src/ and tests/; one build at a time | `edit-guard.sh`, `build-guard.sh` |
 
