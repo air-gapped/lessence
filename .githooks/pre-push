@@ -24,10 +24,27 @@ printf '%s\n' "$refs" | scripts/check-public-text.sh --outgoing "$1"
 # A push that changes behaviour or decisions carries a roadmap State line as new as it.
 printf '%s\n' "$refs" | scripts/outgoing-commits.sh "$1" | scripts/check-roadmap-state.sh
 
-# A push of docs, settings or beads alone has nothing for make ci to check.
-if printf '%s\n' "$refs" | scripts/outgoing-commits.sh "$1" | scripts/push-needs-ci.sh; then
-    printf "%spre-push:%s running make ci...\n" "$BLUE" "$NC"
-    make ci
-else
-    printf "%spre-push:%s no outgoing commit touches what make ci checks; skipped\n" "$BLUE" "$NC"
-fi
+# make ci reads the working tree, so it checks what is pushed only when the tree
+# holds no other edits to what it builds; a push of scripts or hooks needs only
+# the checks that read them, and docs, settings or beads need none.
+set +e
+printf '%s\n' "$refs" | scripts/outgoing-commits.sh "$1" | scripts/push-needs-ci.sh
+need=$?
+set -e
+case $need in
+    0)
+        dirty=$(git status --porcelain -- src tests benches fuzz Cargo.toml Cargo.lock build.rs | head -5)
+        if [ -n "$dirty" ]; then
+            echo "pre-push: make ci would test uncommitted edits, not the pushed commits:" >&2
+            printf '%s\n' "$dirty" >&2
+            echo "  Commit or stash them first, or push from a clean worktree." >&2
+            exit 1
+        fi
+        printf "%spre-push:%s running make ci...\n" "$BLUE" "$NC"
+        make ci ;;
+    2)
+        printf "%spre-push:%s scripts or hooks only: running make ci-light...\n" "$BLUE" "$NC"
+        make ci-light ;;
+    *)
+        printf "%spre-push:%s no outgoing commit touches what make ci checks; skipped\n" "$BLUE" "$NC" ;;
+esac

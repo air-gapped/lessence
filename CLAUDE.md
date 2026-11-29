@@ -156,6 +156,8 @@ explains itself when it fails, so it is not listed here.
 | The roadmap's *State* line is as new as the changes pushed | `scripts/check-roadmap-state.sh` in the pre-push hook |
 | Nothing private is published | `check-public-text.sh` in the pre-commit and commit-msg hooks |
 | Workers edit src/ and tests/; one build at a time | `edit-guard.sh`, `build-guard.sh` |
+| A worker builds and tests only inside a memory cap | `build-guard.sh` refuses a worker's cargo outside `scripts/bounded.sh` (a systemd scope with `MemoryMax`) |
+| `make ci` on push checks what is pushed | the pre-push hook refuses while uncommitted edits to the code sit in the tree, and runs `make ci-light` for a push of scripts or hooks alone |
 | An analysis script cannot fill the machine's memory | `scripts/script_limits.py` (stops a script past `HUNT_MEM_GIB`, default 6); `check-script-limits.sh` (`make ci`) fails a script that starts commands without it |
 | A decision file keeps what the owner decided apart from what is proposed, and names its evidence | `check-decisions.sh` (`make ci`): front matter `owner_decided:`, `open:`, `evidence:` with existing paths |
 

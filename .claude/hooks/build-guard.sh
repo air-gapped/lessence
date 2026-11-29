@@ -40,7 +40,7 @@ fi
 # A build counts only in command position: at the start of a line or after
 # ; & | (, past any VAR=value prefixes and a time, nice or env wrapper. A
 # script path given as an argument (ocr scan scripts/gate.sh) is not a run.
-heavy='(^|[;&|(])[[:space:]]*([A-Za-z_]+=[^[:space:]]*[[:space:]]+)*((time|nice|env)[[:space:]]+)*(cargo[[:space:]]+(build|test|nextest|clippy|doc|run|bench|mutants|install|check)|make[[:space:]]+(ci|gate|release-check|install|test|clippy|doc|distill|build|mutants|mutants-full)|(\./)?scripts/(gate|release-check|mutants)\.sh)'
+heavy='(^|[;&|(])[[:space:]]*([A-Za-z_]+=[^[:space:]]*[[:space:]]+)*((time|nice|env|(\./)?scripts/bounded\.sh)[[:space:]]+)*(cargo[[:space:]]+(build|test|nextest|clippy|doc|run|bench|mutants|install|check)|make[[:space:]]+(ci|gate|release-check|install|test|clippy|doc|distill|build|mutants|mutants-full)|(\./)?scripts/(gate|release-check|mutants)\.sh)'
 if ! printf '%s
 ' "$executed" | grep -qE "$heavy"; then
     exit 0
@@ -51,9 +51,21 @@ refuse() {
     exit 0
 }
 
+# A worker (a subagent: the hook's input names an agent_id) builds and tests only
+# inside a memory-capped cgroup, so its build can never take the machine or the
+# terminal down; the gate, release-check and mutants stay with the main session.
+if [ -n "$(printf '%s' "$input" | jq -r '.agent_id // empty')" ]; then
+    if printf '%s\n' "$executed" | grep -qE '(make[[:space:]]+(gate|release-check|mutants|mutants-full|install|distill)|scripts/(gate|release-check|mutants)\.sh)'; then
+        refuse "build-guard: the gate, release-check, mutants, install and distill are run by the main session, once per round. Finish your edits and report."
+    fi
+    if ! printf '%s\n' "$executed" | grep -qE '(^|[;&|(])[[:space:]]*([A-Za-z_]+=[^[:space:]]*[[:space:]]+)*(\./)?scripts/bounded\.sh[[:space:]]'; then
+        refuse "build-guard: a worker builds and tests through scripts/bounded.sh, which caps its memory: scripts/bounded.sh cargo check --all-targets, or scripts/bounded.sh cargo nextest run -E 'test(<name>)'."
+    fi
+fi
+
 running=$(pgrep -x -a 'cargo|rustc|cargo-nextest|cargo-mutants' 2>/dev/null | grep -v 'cargo fmt' | head -1 || true)
 if [ -n "$running" ]; then
-    refuse "build-guard: another build or test run is in progress (${running:0:80}). One at a time on this machine. Do not retry in a loop: carry on with edits, or if you are a worker, finish your edits and report; the main session runs the build and tests once."
+    refuse "build-guard: another build or test run is in progress (${running:0:80}). One at a time on this machine. Do not retry in a loop: carry on with edits and try once more when they are done; if it is still busy, report."
 fi
 
 available_gb=$(awk '/^MemAvailable:/ {printf "%d", $2 / 1048576}' /proc/meminfo)

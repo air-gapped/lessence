@@ -114,6 +114,26 @@ heavy_case "scripts named as arguments" allow "ocr scan scripts/gate.sh scripts/
 heavy_case "a build named in single quotes" allow "git commit -m 'make ci passes'"
 rm -rf "$probe_dir" "$busy_dir"
 
+# A worker builds only through scripts/bounded.sh; the main session is unchanged.
+free_dir=$(mktemp -d)
+printf '#!/bin/sh\nexit 1\n' > "$free_dir/pgrep"; chmod +x "$free_dir/pgrep"
+worker_case() { # name expect(deny|allow) command
+    local out
+    out=$(jq -nc --arg c "$3" '{agent_id: "w1", tool_input: {command: $c}}' | PATH="$free_dir:$PATH" LESSENCE_BUILD_MIN_AVAILABLE_GB=0 .claude/hooks/build-guard.sh)
+    cases=$((cases + 1))
+    if [ "$2" = deny ] && [ -z "$out" ]; then echo "hooks selftest: FAIL build-guard should refuse the worker: $1" >&2; exit 1; fi
+    if [ "$2" = allow ] && [ -n "$out" ]; then echo "hooks selftest: FAIL build-guard should allow the worker: $1" >&2; exit 1; fi
+}
+worker_case "bare cargo check" deny "cargo check --all-targets"
+worker_case "bounded cargo check" allow "scripts/bounded.sh cargo check --all-targets"
+worker_case "bounded nextest with a memory prefix" allow "BOUND_MEM=8G scripts/bounded.sh cargo nextest run -E 'test(fold)'"
+worker_case "bounded gate" deny "scripts/bounded.sh make gate"
+worker_case "a worker reading files" allow "grep -n fold src/folder/mod.rs"
+main_out=$(jq -nc '{tool_input: {command: "cargo check"}}' | PATH="$free_dir:$PATH" LESSENCE_BUILD_MIN_AVAILABLE_GB=0 .claude/hooks/build-guard.sh)
+cases=$((cases + 1))
+[ -z "$main_out" ] || { echo "hooks selftest: FAIL build-guard should allow the main session a bare cargo check" >&2; exit 1; }
+rm -rf "$free_dir"
+
 review_guard_case() { # name expect(deny|allow) json
     local out
     out=$(printf '%s' "$3" | .claude/hooks/build-guard.sh)
@@ -262,19 +282,23 @@ pt_git remote set-url --push public /nonexistent-push-target
 pt_stdin="$pt_dir/push" public_text_case "a remote that pushes elsewhere than it fetches is read whole" fail --outgoing public
 pt_git remote set-url --push --delete public /nonexistent-push-target
 
-ci_case() { # path expect(run|skip)
+ci_case() { # path expect(run|light|skip)
     mkdir -p "$pt_dir/$(dirname "$1")"; echo x >> "$pt_dir/$1"
     pt_git add -f -- "$1"; OWNER_APPROVED_PUBLIC_SECURITY_TEXT=1 pt_git commit -qm "touch $1"
     cases=$((cases + 1))
-    local got=skip
-    if pt_git rev-parse HEAD | (cd "$pt_dir" && "$ROOT/scripts/push-needs-ci.sh"); then got=run; fi
+    local got rc=0
+    pt_git rev-parse HEAD | (cd "$pt_dir" && "$ROOT/scripts/push-needs-ci.sh") || rc=$?
+    case $rc in 0) got=run ;; 2) got=light ;; *) got=skip ;; esac
     if [ "$got" != "$2" ]; then
         echo "hooks selftest: FAIL pre-push should $2 make ci for a push touching $1" >&2; exit 1
     fi
 }
-for p in src/a.rs tests/b.rs Cargo.toml Cargo.lock build.rs scripts/c.sh .githooks/pre-push Makefile \
+for p in src/a.rs tests/b.rs Cargo.toml Cargo.lock build.rs \
     .claude/skills/lessence/SKILL.md .claude/skills/lessence/references/flags.md; do
     ci_case "$p" run
+done
+for p in scripts/c.sh .githooks/pre-push Makefile .claude/hooks/x.sh; do
+    ci_case "$p" light
 done
 for p in docs/ROADMAP.md README.md .claude/settings.json .beads/issues.jsonl .claude/skills/lessence/references/reading.md; do
     ci_case "$p" skip

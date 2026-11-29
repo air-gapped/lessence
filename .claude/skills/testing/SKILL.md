@@ -28,7 +28,10 @@ logs by code. The order, each step done before the next:
    whose `src/` and `Cargo.lock` equal HEAD's is such a build. A worker adds
    the blocks to `tests/fixtures/fold_regressions.log` as `##TODO <bead>`;
    value-hunt and fold-hunt (`--cases`) write blocks the same way.
-3. **Fix.** The code changes until the blocks pass.
+3. **Fix.** The code changes until the blocks pass. A worker checks its own
+   edits with `scripts/bounded.sh cargo check --all-targets` and the blocks
+   with `scripts/bounded.sh cargo nextest run -E 'test(fold_regressions)'`
+   before it reports, so compile errors never cost a round.
 4. **Green.** `make ci` (`known_open_defects`) refuses a passing `##TODO`
    until it is promoted to `##CASE`; `make gate` checks that each new
    `##CASE` fails on the base build.

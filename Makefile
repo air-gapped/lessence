@@ -2,7 +2,7 @@
 # `make ci` mirrors .github/workflows/ci.yml except that CI also runs
 # `cargo build --release` (the release profile is checked there) — run it before every commit
 
-.PHONY: ci fmt clippy doc build test deny mutants-pins comment-budget corpus-acceptance goldens docs install clean help \
+.PHONY: ci ci-light script-limits decisions fmt clippy doc build test deny mutants-pins comment-budget corpus-acceptance goldens docs install clean help \
        coverage fuzz fuzz-fold mutants mutants-full check-fuzz-prereqs check-mutants-prereqs \
        gate release-check distill hooks-selftest value-eval
 
@@ -13,6 +13,11 @@
 ## ci: Run the full CI pipeline locally (same as GitHub Actions)
 ci: fmt clippy doc test deny mutants-pins comment-budget corpus-acceptance hooks-selftest script-limits decisions
 	@echo "✓ All CI checks passed"
+
+## ci-light: The checks that read scripts, hooks and the Makefile (pre-push for a push of those alone)
+ci-light: hooks-selftest script-limits decisions corpus-acceptance
+	@python3 -m py_compile scripts/*.py && for f in scripts/*.sh .githooks/* .claude/hooks/*.sh; do bash -n "$$f" || exit 1; done
+	@echo "✓ ci-light passed"
 
 ## script-limits: Every analysis script that starts commands holds a memory ceiling
 script-limits:
