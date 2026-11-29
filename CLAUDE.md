@@ -2,8 +2,7 @@
 
 lessence ("log essence") folds a massive log to its distinct events with
 counts, keeping every unique line. It is built for an agent that must
-understand a log it cannot read in full: `--explain` is the primary interface,
-the text output is a rendering of it. Zero data loss; an over-fold (two events
+understand a log it cannot read in full. Zero data loss; an over-fold (two events
 shown as one) is the worst failure; shape recognisers, never vocabularies.
 
 ```bash
