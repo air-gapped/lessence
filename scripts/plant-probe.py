@@ -18,11 +18,13 @@ not disturb each other: two plants in lines that fold together would each add a
 word to the same slot. Per printed line, up to 3 of its patterns (first, middle,
 last) get up to K word plants each; run r takes plant r of every printed line.
 
-  scripts/plant-probe.py [LOG ...] [--words K] [--jobs N] [--json FILE] [--show N]
+  scripts/plant-probe.py [LOG ...] [--words K] [--jobs N] [--json FILE] [--show N] [--judge]
 
 LOG defaults to every examples/originals/*.log. --words 3 tests 3 word
 positions per pattern (first, middle, last); --show lists N hidden examples
-per cause. Run from the repo root after cargo build --release.
+per cause. --judge asks the decision model (scripts/hunt_lib.py) whether the real words of a
+slot of more than 7 words that took a plant are values or different happenings.
+Run from the repo root after cargo build --release.
 """
 import sys, os, re, json, glob, hashlib, tempfile, subprocess, collections, concurrent.futures as cf
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -121,8 +123,11 @@ def where_hidden(idx, plant):
         if True:
             if True:
                 if typ == 'VARIES':
-                    n = v.get('distinct_count', 0)
-                    return g, f"listed in a slot of {'7 or more' if n > 7 else '2-7'} words"
+                    # a line with several slots lists each one under slots, and all of them together at the top: take the one slot that holds the plant
+                    slot = next((s for s in (v.get('slots') or []) + [v] if plant['now'] in s.get('samples', [])), v)
+                    plant['slot'] = [w for w in slot.get('samples', []) if w != plant['now']]
+                    n = slot.get('distinct_count', 0)
+                    return g, f"listed in a slot of {'more than 7' if n > 7 else '2-7'} words"
                 return g, f'taken as <{typ}>'
     return None, 'not listed anywhere'
 
@@ -180,7 +185,7 @@ def probe(path):
             ok = own if p['kind'] == 'word' else not own
             cause = '' if ok else ('printed apart from its own event' if p['kind'] == 'value' else where_hidden(idx, p)[1])
             results.append(dict(log=name, kind=p['kind'], role=p['role'], line_kind=kind_of(p['line']), was=p['was'], now=p['now'],
-                                pattern=g['normalized'], count=g['count'], ok=ok, cause=cause, planted=p['line']))
+                                pattern=g['normalized'], count=g['count'], ok=ok, cause=cause, planted=p['line'], slot=p.get('slot', [])))
     print(f'done {name}: {len(results)} plants', file=sys.stderr, flush=True)
     return name, results, unreadable, len(base)
 
@@ -203,5 +208,44 @@ if SHOW:
         print(f"\n-- {cause}")
         for r in [r for r in allr if not r['ok'] and r['cause'] == cause][:SHOW]:
             print(f"   {r['log'][:30]:<31}{r['was']!r} -> {r['now']!r}  in  {r['pattern'][:110]}")
+if '--judge' in sys.argv:
+    # A word folded into a slot of many words may be a value (a host, a program name) rather than a hidden
+    # event. The planted word is invented and means nothing, and the slot lessence lists it in need not be
+    # its position, so the decision model judges the real words other patterns of the same log hold at
+    # that position: patterns equal to the planted one except at that word.
+    from hunt_lib import judge, key, norm, MODEL
+    todo = [r for r in allr if not r['ok'] and r['cause'].startswith('listed in a slot of more')]
+    alts = {}
+    for log in {r['log'] for r in todo}:
+        pats = [g['normalized'].split() for g in run(os.path.join(ROOT, 'examples/originals', log), '--threshold', '100')]
+        for t in pats:
+            for j in range(len(t)):
+                alts.setdefault((log, len(t), j, tuple(t[:j]), tuple(t[j + 1:])), set()).add(t[j])
+    asks = {}
+    for r in todo:
+        t = r['pattern'].split()
+        js = [j for j, w in enumerate(t) if r['was'] in w and LETTERS.search(w)]
+        if len(js) != 1: continue
+        j = js[0]
+        others = sorted(alts.get((r['log'], len(t), j, tuple(t[:j]), tuple(t[j + 1:])), set()) - {t[j]})
+        r['alternatives'] = others[:5]
+        if not others: continue
+        a = ' '.join(t); b = ' '.join(t[:j] + [others[0]] + t[j + 1:])
+        r['judge_key'] = key([norm(t[j]), norm(others[0])])
+        asks.setdefault(r['judge_key'], (a, b))
+    cache, calls = judge(asks)
+    verdicts = collections.Counter()
+    for r in todo:
+        if 'judge_key' not in r: r['judged'] = 'no real alternative at that position'
+        else:
+            p = cache.get(r['judge_key'])
+            r['judged'] = None if p is None else 'values' if p < 0.3 else 'different happenings' if p >= 0.7 else 'unsure'
+        verdicts[r['judged']] += 1
+    print(f"\nJUDGED by {MODEL} ({calls} new calls, {len(asks)} word pairs), {len(todo)} plants in slots of more than 7 words: "
+          + ', '.join(f'{k}: {n}' for k, n in verdicts.most_common()))
+    for v in ('different happenings', 'unsure'):
+        print(f'-- {v}')
+        for r in [r for r in todo if r.get('judged') == v][:SHOW]:
+            print(f"   {r['log'][:30]:<31}{r['was']!r} vs {r['alternatives'][:2]}  in  {r['pattern'][:100]}")
 if OUT:
     with open(OUT, 'w') as f: json.dump(allr, f)
