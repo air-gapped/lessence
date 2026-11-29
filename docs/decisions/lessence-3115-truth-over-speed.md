@@ -4,9 +4,9 @@ status: in force
 
 # A fix for a false map line is not refused on speed
 
-Decided 2026-11-28 by the owner: "the percentage limit is only if we have a
-working product. If we have a lying product, what good do the percentage
-limits do?"
+Decided 2026-11-28 by the owner: speed limits protect a product only while
+its output is true; a change that removes a false map line is not refused on
+speed.
 
 A change that makes the map truer is committed when its speed cost is over
 the gate's limit, and the cost is stated in the commit and the report. That
