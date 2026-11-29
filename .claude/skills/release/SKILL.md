@@ -69,6 +69,12 @@ gh run watch "$(gh run list --workflow release-build.yml --limit 1 --json databa
 #    the one FAIL release-check may carry, and the handoff states it.
 gh workflow run release-build.yml --ref main -f tag=vX.Y.Z
 gh run watch "$(gh run list --workflow release-build.yml --limit 1 --json databaseId -q '.[0].databaseId')" --exit-status
+
+# 8. After the release run, by hand: read the Actions annotations. Deprecated
+#    inputs and runner-image migrations appear only in the run summary and
+#    the check-runs API, never in gh run view. Fix each deprecation; report
+#    each runner migration to the PM.
+for rid in $(gh run list --limit 12 --json databaseId --jq '.[].databaseId'); do for jid in $(gh api "repos/air-gapped/lessence/actions/runs/$rid/jobs" --jq '.jobs[].id'); do gh api "repos/air-gapped/lessence/check-runs/$jid/annotations" --jq '.[] | "[\(.annotation_level)] \(.message[:160])"'; done; done | sort | uniq -c | sort -rn
 ```
 
 Never tag by hand and never `gh release create` by hand: the workflow
