@@ -70,6 +70,16 @@ No target other than `make distill` reads an original corpus.
    `GATE_PERF_RELEASE_MAX` (default 2.0), so steps that each pass the
    per-change limit cannot add up unseen. A clone without tags skips this
    and prints that it did.
+   A truth fix (`docs/decisions/lessence-3115-truth-over-speed.md`) passes
+   either limit when the run sets `GATE_TRUTH_FIX=<bead>` and
+   `scripts/gate-truth-fix.sh` confirms all three: `cases.new_failing_on_base`
+   > 0; `target/gate/review.json` says `pass` for this
+   `staged_diff_sha256`; the bead's description or a comment has a line
+   starting `False line:` with the line it removes. A missing condition
+   keeps the limit and is named in the FAIL. The flow: the first run fails on
+   perf; the fold-reviewer agent records its verdict on that run; the second
+   run, with `GATE_TRUTH_FIX`, passes and prints `slower by X%` for the
+   commit body. `gate.json` → `truth_fix` (`null` when not declared).
 7. Peak RSS (`/usr/bin/time -v`, `scripts/gate-rss.sh`) on the same corpus
    for the baseline default, the new default and the new `--overview all`.
    FAIL when either new number is more than 32 MiB over the baseline default.
@@ -119,6 +129,9 @@ No target other than `make distill` reads an original corpus.
   "modes": [{"corpus": "", "base": 0, "new": 0}],
   "perf": {"cpu": 0, "instructions_base": 0, "instructions_new": 0,
            "spread_pct": 0.0, "delta_pct": 0.0, "threshold_pct": 1.0},
+  "truth_fix": {"bead": "", "delta_pct": 0.0, "since_release_delta_pct": 0.0, "slower_by_pct": 0.0,
+                "conditions": {"case_fails_on_head": true, "review_pass": true, "bead_names_false_line": true},
+                "applied": true},
   "rss_kb": {"base_default": 0, "new_default": 0, "new_overview_all": 0, "allowance_kb": 32768},
   "size": {"tokenizer": {"name": "tiktoken", "encoding": "cl100k_base", "version": ""},
            "baseline": "overview-size-baseline.json", "baseline_sha256": "",
@@ -223,7 +236,10 @@ test by accident and `make release-check` always runs all of them.
   `Truth-Layer-Change: <bead> <reason>` in the message; otherwise exit 1
   naming the change. A `feat:`/`fix:`/`perf:` commit that stages a change
   under `src/` must also stage one under `.claude/skills/lessence/` or
-  carry `Skill-Unchanged: <reason>`; otherwise exit 1.
+  carry `Skill-Unchanged: <reason>`; otherwise exit 1. When `gate.json`
+  for the staged change has `truth_fix.applied: true`, the message must
+  say `slower by <X>%` (`scripts/gate-truth-fix.sh message`); otherwise
+  exit 1. The pre-commit hook takes that run's `verdict: PASS` as any other.
 - `pre-commit` and `commit-msg` both run `scripts/check-public-text.sh`:
   exit 1 on a staged file named like a security working document, on an
   added line of Markdown or of the issue export that describes a weakness,

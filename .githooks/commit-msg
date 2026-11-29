@@ -19,6 +19,7 @@
 set -e
 
 msg_file="$1"
+case "$msg_file" in /*) ;; *) msg_file="$PWD/$msg_file" ;; esac
 first_line=$(sed -n '1p' "$msg_file")
 
 "$(git rev-parse --show-toplevel)/scripts/check-public-text.sh" --message "$msg_file"
@@ -102,6 +103,15 @@ if git rev-parse --verify -q HEAD >/dev/null; then
             exit 1
         fi
     fi
+fi
+
+# ── A truth fix states its cost (docs/decisions/lessence-3115-truth-over-speed.md)
+#
+# When the gate run for the staged change passed a speed limit as a truth
+# fix (gate.json truth_fix.applied), the message says "slower by <X>%".
+top="$(git rev-parse --show-toplevel)"
+if (cd "$top" && scripts/gate-diff-hash.sh --staged-inputs); then
+    (cd "$top" && scripts/gate-truth-fix.sh message "$msg_file") || exit 1
 fi
 
 # Skip empty messages and merge/fixup/squash flows (those start with #)

@@ -520,13 +520,48 @@ if [ "${#vacuous[@]}" -gt 0 ] && [ -z "${GATE_VACUOUS_INFORMATIONAL:-}" ]; then
     verdict="FAIL"
     fail_reasons+=("vacuous new case(s): ${vacuous[*]}")
 fi
+cases_new_failing_on_base=$((n_new - ${#vacuous[@]}))
+
+# A truth fix (docs/decisions/lessence-3115-truth-over-speed.md): a change
+# that removes a false line of output passes the perf limits when the run
+# names its bead in GATE_TRUTH_FIX and scripts/gate-truth-fix.sh confirms a
+# new ##CASE fails on HEAD, a fold-review pass for this change, and a
+# "False line:" marker in the bead. Otherwise the limits apply as before.
+truth_fix_json=null
+truth_fix_line=""
+truth_fix_missing=""
+truth_fix_how="if this change removes a false line of output: put 'False line: <the line>' in its bead, spawn the fold-reviewer agent (it records its verdict), then run GATE_TRUTH_FIX=<bead> make gate again"
+if [ -n "${GATE_TRUTH_FIX:-}" ]; then
+    slower_by="$(awk -v a="$delta_pct" -v pa="$perf_fail" -v b="$release_delta_pct" -v pb="$release_perf_fail" \
+        'BEGIN { m = ""; if (pa == 1) m = a; if (pb == 1 && (m == "" || b + 0 > m + 0)) m = b; if (m == "") m = 0; printf "%.2f", m }')"
+    tf_rc=0
+    tf_conditions="$("$ROOT/scripts/gate-truth-fix.sh" conditions "$GATE_TRUTH_FIX" "$cases_new_failing_on_base" \
+        "$("$ROOT/scripts/gate-diff-hash.sh")" 2>"$GATE_DIR/truth-fix.missing")" || tf_rc=$?
+    [ "$tf_rc" -le 1 ] || die2 "scripts/gate-truth-fix.sh could not check GATE_TRUTH_FIX=$GATE_TRUTH_FIX: $(cat "$GATE_DIR/truth-fix.missing")"
+    truth_fix_missing="$(tr '\n' ';' < "$GATE_DIR/truth-fix.missing" | sed 's/;$//; s/;/; /g')"
+    rm -f "$GATE_DIR/truth-fix.missing"
+    tf_applied=false
+    if [ "$tf_rc" -eq 0 ] && { [ "$perf_fail" -eq 1 ] || [ "$release_perf_fail" -eq 1 ]; }; then
+        tf_applied=true
+        perf_fail=0
+        release_perf_fail=0
+        truth_fix_line="truth fix ${GATE_TRUTH_FIX}: over the speed limit and passed; write 'slower by ${slower_by}%' in the commit body"
+    elif [ "$tf_rc" -eq 0 ]; then
+        truth_fix_line="truth fix ${GATE_TRUTH_FIX}: all three conditions hold; no speed limit was exceeded"
+    else
+        truth_fix_line="truth fix ${GATE_TRUTH_FIX}: not applied, missing: ${truth_fix_missing}"
+    fi
+    truth_fix_json="{\"bead\": $(json_str "$GATE_TRUTH_FIX"), \"delta_pct\": ${delta_pct}, \"since_release_delta_pct\": ${release_delta_pct}, \"slower_by_pct\": ${slower_by}, \"conditions\": ${tf_conditions}, \"applied\": ${tf_applied}}"
+fi
+truth_fix_hint="${truth_fix_how}"
+[ -z "$truth_fix_missing" ] || truth_fix_hint="truth fix not applied, missing: ${truth_fix_missing}"
 if [ "$perf_fail" -eq 1 ]; then
     verdict="FAIL"
-    fail_reasons+=("perf regression: ${delta_pct}% > ${GATE_PERF_MAX}%")
+    fail_reasons+=("perf regression: ${delta_pct}% > ${GATE_PERF_MAX}%; ${truth_fix_hint}")
 fi
 if [ "$release_perf_fail" -eq 1 ]; then
     verdict="FAIL"
-    fail_reasons+=("slower than ${release_ref} by ${release_delta_pct}% > ${GATE_PERF_RELEASE_MAX}%: the sum of changes since the release is over the budget; the owner decides whether to accept it (GATE_PERF_RELEASE_MAX) or what to speed up")
+    fail_reasons+=("slower than ${release_ref} by ${release_delta_pct}% > ${GATE_PERF_RELEASE_MAX}%: the sum of changes since the release is over the budget; the owner decides whether to accept it (GATE_PERF_RELEASE_MAX) or what to speed up; ${truth_fix_hint}")
 fi
 if [ "$mutants_missed" -gt 0 ]; then
     verdict="FAIL"
@@ -587,6 +622,7 @@ if [ -n "$release_bin" ]; then
 else
     echo "perf since the last release: not measured (no tag in this clone)"
 fi
+[ -z "$truth_fix_line" ] || echo "$truth_fix_line"
 echo "mutants: ${mutants_line}"
 if [ "$rss_ok" -eq 1 ]; then
     printf "rss: base=%sK default=%sK overview-all=%sK (allowance +%sK)\n" \
@@ -622,8 +658,6 @@ import json, sys
 print(",".join(json.dumps(l.rstrip("\n")) for l in sys.stdin))
 ')"
 fi
-cases_new_failing_on_base=$((n_new - ${#vacuous[@]}))
-
 cat > "$GATE_DIR/gate.json.tmp" <<JSON
 {
   "time": "${now}",
@@ -642,6 +676,7 @@ cat > "$GATE_DIR/gate.json.tmp" <<JSON
              "new_overview_all": ${rss_all:-null}, "allowance_kb": ${RSS_ALLOWANCE_KB}},
   "size": ${size_json},
   "mutants": ${mutants_json},
+  "truth_fix": ${truth_fix_json},
   "order_rules": {"ran": $([ "$order_line" = "no change under src/normalize.rs or src/patterns" ] && echo false || echo true), "failed": $([ "$order_fail" -eq 1 ] && echo true || echo false)},
   "verdict": "${verdict}"
 }

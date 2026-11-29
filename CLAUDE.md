@@ -30,7 +30,11 @@ make gate           # FAILS on exactly eight things: a changed line under src/fo
                     # src/patterns changed, a detector-order dependence on a corpus line
                     # that DETECTOR_ORDER does not declare (about a minute). The golden
                     # diff it prints is material for you to READ, not a verdict — a changed
-                    # golden never fails the gate. ≤15 lines, target/gate/gate.json (seconds)
+                    # golden never fails the gate. ≤15 lines, target/gate/gate.json (seconds).
+                    # A fix for a false line passes the perf limits with
+                    # GATE_TRUTH_FIX=<bead> once a new ##CASE fails on HEAD, the
+                    # fold-reviewer recorded pass for this change and the bead has a
+                    # "False line:" line; the commit body then says "slower by X%"
 make goldens        # re-record the goldens the last `make gate` reports as changed, after
                     # reading its diff; without it `make ci` fails on the stale golden
 make distill        # examples/distilled/<name>.log + .golden from each examples/originals/<name>.log
@@ -109,6 +113,7 @@ not a claim.
 | output changed on purpose | `gate.json` → `golden[]`: templates added / removed / recounted, per corpus. **Read the diff — the gate does not judge it.** A re-bless makes any output "correct", so `golden: 0 changed` straight after `BLESS=1 make distill` proves only that you just wrote those files |
 | not slower | `gate.json` → `perf.delta_pct`: `instructions:u` on distilled kubelet, single thread, one pinned P-core; threshold +1% |
 | not slower since the release | `gate.json` → `perf.since_release.delta_pct`: the same measurement against the newest tag's build; threshold +2% (`GATE_PERF_RELEASE_MAX`) |
+| slower, as a truth fix | `gate.json` → `truth_fix`: the bead, both perf deltas, the three conditions and `applied`; the commit body says "slower by X%" |
 | a new test can fail | `gate.json` → `cases.new_failing_on_base` |
 | memory did not grow | `gate.json` → `rss_kb`: peak RSS of the default run and `--overview all` vs the baseline's default, allowance +32 MiB |
 | the default output did not bloat | `gate.json` → `size`: stdout/stderr bytes and tiktoken `cl100k_base` tokens per corpus vs `tests/fixtures/overview-size-baseline.json` + max(128, 1%). Same caveat as the goldens — `GATE_BLESS_SIZE=1` makes any size "correct" |

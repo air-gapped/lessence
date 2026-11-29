@@ -148,6 +148,44 @@ review_case "golden changed, review passes" pass "$moved" '{"staged_diff_sha256"
 review_case "review for another change" fail "$moved" '{"staged_diff_sha256":"bb","verdict":"pass","summary":"k ok"}'
 review_case "reviewer found a defect" fail "$moved" '{"staged_diff_sha256":"aa","verdict":"fail","summary":"k: a folds with b"}'
 
+# A truth fix passes the speed limits only when all three conditions hold
+# (scripts/gate-truth-fix.sh conditions, called by scripts/gate.sh).
+truth_case() { # name expect(pass|fail) new_failing_on_base review-json bead-json
+    printf '%s' "$4" > "$review_dir/tf-review.json"
+    printf '%s' "$5" > "$review_dir/tf-bead.json"
+    cases=$((cases + 1))
+    if scripts/gate-truth-fix.sh conditions lessence-t1 "$3" aa "$review_dir/tf-review.json" "$review_dir/tf-bead.json" >/dev/null 2>&1; then got=pass; else got=fail; fi
+    if [ "$got" != "$2" ]; then
+        echo "hooks selftest: FAIL truth fix should $2: $1" >&2; exit 1
+    fi
+}
+tf_pass='{"staged_diff_sha256":"aa","verdict":"pass","summary":"k ok"}'
+tf_bead='[{"id":"lessence-t1","description":"Splits two events.","comments":[{"text":"False line: [42] x <VARIES> done"}]}]'
+truth_case "all three hold" pass 1 "$tf_pass" "$tf_bead"
+truth_case "marker in the description" pass 2 "$tf_pass" '{"id":"lessence-t1","description":"a\nfalse LINE: [3] y"}'
+truth_case "no new case fails on HEAD" fail 0 "$tf_pass" "$tf_bead"
+truth_case "review for another change" fail 1 '{"staged_diff_sha256":"bb","verdict":"pass","summary":"k ok"}' "$tf_bead"
+truth_case "review found a defect" fail 1 '{"staged_diff_sha256":"aa","verdict":"fail","summary":"k: a with b"}' "$tf_bead"
+truth_case "bead names no false line" fail 1 "$tf_pass" '[{"id":"lessence-t1","description":"False line:","comments":[]}]'
+truth_case "another bead" fail 1 "$tf_pass" '[{"id":"lessence-t2","description":"False line: [42] x"}]'
+
+# The commit message of an applied truth fix states its cost
+# (scripts/gate-truth-fix.sh message, called by the commit-msg hook).
+truth_msg_case() { # name expect(pass|fail) gate-json message
+    printf '%s' "$3" > "$review_dir/tf-gate.json"
+    printf '%s\n' "$4" > "$review_dir/tf-msg"
+    cases=$((cases + 1))
+    if scripts/gate-truth-fix.sh message "$review_dir/tf-msg" "$review_dir/tf-gate.json" aa >/dev/null 2>&1; then got=pass; else got=fail; fi
+    if [ "$got" != "$2" ]; then
+        echo "hooks selftest: FAIL truth-fix message should $2: $1" >&2; exit 1
+    fi
+}
+tf_applied='{"staged_diff_sha256":"aa","truth_fix":{"bead":"lessence-t1","slower_by_pct":1.40,"applied":true}}'
+truth_msg_case "applied, cost stated" pass "$tf_applied" $'fix: split x from y\n\nslower by 1.40%, as a truth fix.'
+truth_msg_case "applied, no cost" fail "$tf_applied" $'fix: split x from y\n\nA truth fix.'
+truth_msg_case "applied for another change" pass '{"staged_diff_sha256":"bb","truth_fix":{"applied":true}}' "fix: y"
+truth_msg_case "not declared" pass '{"staged_diff_sha256":"aa","truth_fix":null}' "fix: y"
+
 # check-public-text.sh in a scratch repository with its own lists.
 # PUBLIC_TEXT_SCRIPT and GITLEAKS_CONFIG select the files under test.
 public_text_script="${PUBLIC_TEXT_SCRIPT:-$ROOT/scripts/check-public-text.sh}"
@@ -259,6 +297,29 @@ roadmap_case "a src change with an old State line" fail 2000-01-01 src/r.rs
 roadmap_case "a decision with an old State line" fail 2000-01-01 docs/decisions/x.md
 roadmap_case "a src change with today's State line" pass "$today" src/r.rs
 roadmap_case "a README change with an old State line" pass 2000-01-01 README.md
+
+# The pre-commit hook takes the gate's verdict: a perf FAIL with no truth fix
+# applied is refused, a PASS that a truth fix gave is accepted.
+cp "$ROOT/scripts/gate-diff-hash.sh" "$ROOT/scripts/check-fold-review.sh" "$pt_dir/scripts/"
+printf '/target/\n' >> "$pt_dir/.git/info/exclude"
+mkdir -p "$pt_dir/target/gate"
+pt_git rm -rqf .beads; OWNER_APPROVED_PUBLIC_SECURITY_TEXT=1 pt_git commit -qm "no beads"
+echo truth >> "$pt_dir/src/a.rs"; pt_git add src/a.rs
+pt_sha=$(cd "$pt_dir" && scripts/gate-diff-hash.sh)
+pt_head=$(pt_git rev-parse HEAD)
+pc_out=$(mktemp)
+precommit_case() { # name expect(pass|fail) verdict truth-fix-json
+    jq -n --arg v "$3" --arg s "$pt_sha" --arg h "$pt_head" --argjson tf "$4" \
+        '{verdict: $v, staged_diff_sha256: $s, git_head: $h, golden: [], truth_fix: $tf}' > "$pt_dir/target/gate/gate.json"
+    cases=$((cases + 1))
+    if (cd "$pt_dir" && "$ROOT/.githooks/pre-commit") >"$pc_out" 2>&1; then got=pass; else got=fail; fi
+    if [ "$got" != "$2" ] || { [ "$2" = fail ] && ! grep -q "verdict is '$3'" "$pc_out"; }; then
+        echo "hooks selftest: FAIL pre-commit should $2 on the gate verdict: $1" >&2; cat "$pc_out" >&2; exit 1
+    fi
+}
+precommit_case "perf over the limit, truth fix not applied" fail FAIL '{"bead":"lessence-t1","applied":false}'
+precommit_case "perf over the limit, truth fix applied" pass PASS '{"bead":"lessence-t1","applied":true}'
+pt_git reset -q --hard; rm -f "$pc_out"
 rm -rf "$pt_dir"
 
 if command -v gitleaks >/dev/null 2>&1; then
