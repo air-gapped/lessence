@@ -18,12 +18,13 @@ not disturb each other: two plants in lines that fold together would each add a
 word to the same slot. Per printed line, up to 3 of its patterns (first, middle,
 last) get up to K word plants each; run r takes plant r of every printed line.
 
-  scripts/plant-probe.py [LOG ...] [--words K] [--jobs N] [--json FILE] [--show N] [--judge]
+  scripts/plant-probe.py [LOG ...] [--words K] [--jobs N] [--json FILE] [--show N] [--judge] [--from FILE]
 
 LOG defaults to every examples/originals/*.log. --words 3 tests 3 word
 positions per pattern (first, middle, last); --show lists N hidden examples
 per cause. --judge asks the decision model (scripts/hunt_lib.py) whether the real words of a
 slot of more than 7 words that took a plant are values or different happenings.
+--from FILE reads the plants of an earlier --json run instead of planting again.
 Run from the repo root after cargo build --release.
 """
 import sys, os, re, json, glob, hashlib, tempfile, subprocess, collections, concurrent.futures as cf
@@ -39,7 +40,7 @@ from hunt_lib import ROOT, BIN, SEED
 def opt(name, default):
     return type(default)(sys.argv[sys.argv.index(name) + 1]) if name in sys.argv else default
 K, JOBS, SHOW, OUT = opt('--words', 3), opt('--jobs', 4), opt('--show', 3), opt('--json', '')
-flag_values = {sys.argv[i + 1] for i, a in enumerate(sys.argv[:-1]) if a in ('--words', '--jobs', '--json', '--show')}
+flag_values = {sys.argv[i + 1] for i, a in enumerate(sys.argv[:-1]) if a in ('--words', '--jobs', '--json', '--show', '--from')}
 LOGS = [a for a in sys.argv[1:] if not a.startswith('--') and a not in flag_values] or sorted(glob.glob(os.path.join(ROOT, 'examples/originals/*.log')))
 PH = re.compile(r'<[A-Z0-9_]+>')
 LETTERS = re.compile(r'[A-Za-z]{3,}')
@@ -124,6 +125,18 @@ def fields(template):
     as well as at spaces, so "msg":"Loading TLS" is the words msg, "Loading, TLS and not one fragment."""
     return [w for w in re.split(r'[\s,{}\[\]]+|(?<=")\s*:\s*(?=["<\w-])|=', template) if w]
 
+LOG_TEXT = {}
+def field_values(r):
+    """The other values the planted field holds anywhere in the log, or None when the field has no key."""
+    raw = r['planted']; at = raw.find(r['now'])
+    m = re.search(r'"?([\w.@/-]+)"?\s*[:=]\s*"?[^"=:,{}\s]*$', raw[:at])
+    if not m: return None
+    k = re.escape(m.group(1))
+    if r['log'] not in LOG_TEXT:
+        with open(os.path.join(ROOT, 'examples/originals', r['log']), encoding='utf-8', errors='replace') as f: LOG_TEXT[r['log']] = f.read()
+    vals = set(re.findall(r'"?' + k + r'"?\s*[:=]\s*"?([^",}\s]+)', LOG_TEXT[r['log']]))
+    return sorted(v for v in vals if r['was'] not in v)[:5]
+
 def where_hidden(idx, plant):
     """The group that took a hidden word plant, and how it shows it."""
     hit = idx.get(plant['now'])
@@ -200,8 +213,13 @@ def probe(path):
     print(f'done {name}: {len(results)} plants', file=sys.stderr, flush=True)
     return name, results, unreadable, len(base)
 
-with cf.ThreadPoolExecutor(JOBS) as ex: done = list(ex.map(probe, LOGS))
-allr = [r for _, rs, _, _ in done for r in rs]
+FROM = opt('--from', '')
+if FROM:   # judge or report an earlier run's plants again without planting
+    with open(FROM) as f: allr = json.load(f)
+    done = [(n, [r for r in allr if r['log'] == n], 0, 0) for n in sorted({r['log'] for r in allr})]
+else:
+    with cf.ThreadPoolExecutor(JOBS) as ex: done = list(ex.map(probe, LOGS))
+    allr = [r for _, rs, _, _ in done for r in rs]
 print(f"{'log':<44}{'patterns':>9}{'word plants':>12}{'hidden':>8}{'value plants':>13}{'split':>7}")
 for name, rs, unread, n in done:
     w = [r for r in rs if r['kind'] == 'word']; v = [r for r in rs if r['kind'] == 'value']
@@ -245,6 +263,14 @@ if '--judge' in sys.argv:
         if '_at' not in r: continue
         t = fields(r['pattern']); j = r.pop('_at')[1]
         others = sorted(alts.get((r['log'], len(t), j, around(t, j)), set()) - {t[j]})
+        if not others and r['line_kind'] != 'plain':
+            # A JSON or key=value line rarely has a twin that differs in one field only, so its field's
+            # other values are read from the whole log instead. One value across the log: the counting rule
+            # (a slot of few words splits) decides without a model, whatever the field means - often a
+            # node label such as a cluster name; more values go to the model.
+            others = field_values(r)
+            if others == []: r['judged'] = 'one value in the whole log: splits by the counting rule'; continue
+            others = others or []
         r['alternatives'] = others[:5]
         if not others: continue
         a = r['pattern']; b = r['pattern'].replace(t[j], others[0], 1)
@@ -253,7 +279,8 @@ if '--judge' in sys.argv:
     cache, calls = judge(asks)
     verdicts = collections.Counter()
     for r in todo:
-        if 'judge_key' not in r: r['judged'] = 'no real alternative at that position'
+        if r.get('judged'): pass
+        elif 'judge_key' not in r: r['judged'] = 'no real alternative at that position'
         else:
             p = cache.get(r['judge_key'])
             r['judged'] = None if p is None else 'values' if p < 0.3 else 'different happenings' if p >= 0.7 else 'unsure'
