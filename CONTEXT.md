@@ -46,8 +46,8 @@ nothing is meant to.**
 
 Other terms as this repo uses them:
 
-- **corpus** — one log under `examples/`. `originals/` is raw material, studied
-  once and never read by a gate; `distilled/` is what every gate runs on.
+- **corpus** — one log under `examples/`. `originals/` is raw material, read by
+  studies and the value eval and never by a gate; `distilled/` is what every gate runs on.
 - **golden** — `examples/distilled/<name>.golden`, every template of that corpus
   with its count. See the next section for what it does and does not prove.
 - **group** — a cluster of lines the folder considers one event.
@@ -62,7 +62,8 @@ Other terms as this repo uses them:
 
 ## What the gates prove — and what they do not
 
-`scripts/gate.sh` sets its verdict to FAIL on exactly these conditions:
+`scripts/gate.sh` sets its verdict to FAIL on the eight conditions `CLAUDE.md`
+lists under `make gate`. Five of them, in more detail:
 
 1. a newly added `##CASE` that is **vacuous** — it passes on the baseline
    binary, so it could never have caught anything (counted but not failed

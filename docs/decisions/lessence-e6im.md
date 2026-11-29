@@ -1,5 +1,5 @@
 ---
-status: in force
+status: superseded by docs/decisions/lessence-c1p4.md (2026-11-29)
 ---
 
 # A watched resource varies within one event

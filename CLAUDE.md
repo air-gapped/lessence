@@ -90,8 +90,8 @@ These define correct behaviour. Add to them; never weaken them.
   repetition dropped rather than scaled (`CONTEXT.md`, "Vocabulary": distilled
   is coverage, miniature is proportion and is deliberately gone — that file is
   the definition, this is a pointer). The
-  originals in `examples/originals/` are raw material only — studied once,
-  distilled by `make distill`, never read by a gate. A gate fails loudly when
+  originals in `examples/originals/` are raw material — read by studies and
+  the value eval, distilled by `make distill`, never read by a gate. A gate fails loudly when
   a distilled corpus is missing; no test passes by absence.
 
 The commit-msg hook refuses a commit that removes or edits an existing

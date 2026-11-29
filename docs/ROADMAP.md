@@ -16,7 +16,9 @@ than no map, so this comes before speed and before usefulness. Check: an
 over-fold hunt on examples/originals, with ground truth by shell, finds no
 line that holds two events; value-eval false counts that equal one group's
 count are 0. (2026-11-28: one over-fold found by the eval and fixed in
-b26ddbd, also present in v0.9.0; the hunt has not run yet.)
+b26ddbd, also present in v0.9.0. The hunt ran on 2026-11-29: 36 of 82 originals
+hold two kinds of message in one line, mostly a state word in a slot; the fix is
+docs/decisions/lessence-c1p4.md.)
 
 ## Stage 2: the map helps
 

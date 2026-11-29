@@ -19,7 +19,7 @@ The bar, per solver model:
 - If C beats S on mean score, the report says so in one plain line
   (`C BEATS S` in the output, `c_beats_s` in value.json), whatever else
   passes.
-- Stage 1 of docs/ROADMAP.md is decided by this bank, not by the four-log
+- Stage 2 of docs/ROADMAP.md (the map helps) is decided by this bank, not by the four-log
   bank of lessence-q9k0: its earlier check (S over R on four logs) no
   longer decides it.
 

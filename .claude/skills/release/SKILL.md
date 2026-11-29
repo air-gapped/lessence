@@ -110,9 +110,9 @@ The skill check used to be a GitHub check on the release-please PR branch. With
 no PR to hang it on it moved into `release-check`, because a check that only
 fires on a branch nobody creates is a check that never runs.
 
-**Perf against the last published release is separate** and is not in
-`release-check`: measure it before the release and state the cumulative
-number in the handoff.
+**Perf against the last published release** is measured by `make
+release-check`, which runs the gate against that release's build; state the
+cumulative number in the handoff.
 
 ## Version rules
 

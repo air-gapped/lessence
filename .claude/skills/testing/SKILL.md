@@ -41,9 +41,8 @@ and hide behind CI where no one watches them.
 3. Spawn the binary with `crate::common::lessence()` (it wraps
    `env!("CARGO_BIN_EXE_lessence")`), never `./target/release/lessence` or a
    bare `Command::new`. The hardcoded path breaks under cargo-mutants and
-   ties tests to a build profile; a bare `Command` lets every default run
-   save its report in the user's `$XDG_STATE_HOME` instead of
-   `target/test-reports/`.
+   ties tests to a build profile; a bare `Command` escapes the test
+   environment the wrapper sets up.
 4. Timing-sensitive tests run in a nextest serial group (`.config/nextest.toml`)
    with `max-threads = 1` to eliminate CPU contention flakes.
 
@@ -109,8 +108,9 @@ Threshold 8.0 gives 2x headroom for noise.
 ### Synthetic Log Generator
 
 `tests/fixtures/log_generator.rs` generates deterministic kubelet-style logs
-at configurable sizes. Use for constitutional compliance tests instead of
-depending on gitignored corpus files:
+at configurable sizes. Use it to test scaling and speed. It is not
+evidence about real logs: behaviour claims are checked on the distilled
+corpora, and a missing corpus fails the test rather than passing it:
 
 ```rust
 #[path = "../fixtures/log_generator.rs"]
