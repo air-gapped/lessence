@@ -34,6 +34,8 @@ git log --oneline <last-tag>..HEAD
 
 # 3. Bump the version and write the changelog section BY HAND.
 #    Users read this. Say what changed for them, not what moved in the code.
+#    Read each line of the notes as a CLI user. A line a user would not
+#    notice (tests, CI, refactors, internal cleanup) is dropped.
 $EDITOR Cargo.toml CHANGELOG.md
 cargo build --release        # refresh Cargo.lock
 make gate                    # the pre-commit hook wants it for Cargo.toml
