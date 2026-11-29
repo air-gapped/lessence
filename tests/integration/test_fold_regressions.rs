@@ -347,27 +347,25 @@ fn known_fold_regressions() {
 }
 
 #[test]
-#[ignore = "documents open defects; promote each ##TODO to ##CASE as it is fixed"]
 fn known_open_defects() {
     let cases: Vec<Case> = parse(&CORPUS)
         .into_iter()
         .filter(|c| c.todo_known_open_defect)
         .collect();
-    let failures = check(&cases);
-    let fixed = cases.len() - failures.len();
-    eprintln!(
-        "\n{} open defects documented, {} of them now pass and should be promoted to ##CASE\n",
+    let passing: Vec<String> = par_map_in_case_order(&cases, |c| {
+        passes_on_its_own(c).then(|| format!("{} — {}", c.bead, c.why))
+    });
+    assert!(
+        passing.is_empty(),
+        "{} of {} ##TODO blocks now pass:\n{}\neither the fix landed: turn its ##TODO into ##CASE (the commit needs Truth-Layer-Change), or its expectation is wrong: correct it",
+        passing.len(),
         cases.len(),
-        fixed
+        passing.join("\n")
     );
-    if fixed > 0 {
-        let passing: Vec<_> = cases
-            .iter()
-            .filter(|c| !failures.iter().any(|f| f.starts_with(&c.bead)))
-            .map(|c| c.bead.as_str())
-            .collect();
-        eprintln!("promote: {passing:?}\n");
-    }
+}
+
+fn passes_on_its_own(case: &Case) -> bool {
+    check(std::slice::from_ref(case)).is_empty()
 }
 
 fn unescape_ansi_escape_and_tab(text: &str) -> String {
