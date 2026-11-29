@@ -28,6 +28,12 @@ Run from the repo root after cargo build --release.
 """
 import sys, os, re, json, glob, hashlib, tempfile, subprocess, collections, concurrent.futures as cf
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import resource
+# a hard ceiling on this script's own memory: past it the script fails with MemoryError instead of
+# filling the machine (2026-11-29: an index that copied every JSON field took 22 GiB and the OOM
+# killer took the terminal with it). lessence runs in child processes and is not counted here.
+MEM_GIB = float(os.environ.get('PLANT_PROBE_MEM_GIB', '6'))
+resource.setrlimit(resource.RLIMIT_AS, (int(MEM_GIB * 2**30), int(MEM_GIB * 2**30)))
 from hunt_lib import ROOT, BIN, SEED
 
 def opt(name, default):
@@ -112,6 +118,11 @@ def word_index(groups):
         for typ, v in g.get('variation', {}).items():
             for w in LETTERS.findall(json.dumps(v)): idx.setdefault(w, (g, typ))
     return idx
+
+def fields(template):
+    """A template's words the way its line is built: JSON and key=value lines split at their separators
+    as well as at spaces, so "msg":"Loading TLS" is the words msg, "Loading, TLS and not one fragment."""
+    return [w for w in re.split(r'[\s,{}\[\]]+|(?<=")\s*:\s*(?=["<\w-])|=', template) if w]
 
 def where_hidden(idx, plant):
     """The group that took a hidden word plant, and how it shows it."""
@@ -215,22 +226,28 @@ if '--judge' in sys.argv:
     # that position: patterns equal to the planted one except at that word.
     from hunt_lib import judge, key, norm, MODEL
     todo = [r for r in allr if not r['ok'] and r['cause'].startswith('listed in a slot of more')]
+    # Only the positions a plant needs are indexed, and a pattern's words around a position are held
+    # as a hash, not a copy: a JSON line of 500 fields copied at every position is 250,000 words.
+    def around(t, j): return hash((tuple(t[:j]), tuple(t[j + 1:])))
+    need = collections.defaultdict(set)
+    for r in todo:
+        t = fields(r['pattern'])
+        js = [j for j, w in enumerate(t) if r['was'] in w and LETTERS.search(w)]
+        if len(js) == 1: r['_at'] = (len(t), js[0]); need[r['log']].add(r['_at'])
     alts = {}
-    for log in {r['log'] for r in todo}:
-        pats = [g['normalized'].split() for g in run(os.path.join(ROOT, 'examples/originals', log), '--threshold', '100')]
-        for t in pats:
-            for j in range(len(t)):
-                alts.setdefault((log, len(t), j, tuple(t[:j]), tuple(t[j + 1:])), set()).add(t[j])
+    for log, at in need.items():
+        for g in run(os.path.join(ROOT, 'examples/originals', log), '--threshold', '100'):
+            t = fields(g['normalized'])
+            for n, j in at:
+                if len(t) == n: alts.setdefault((log, n, j, around(t, j)), set()).add(t[j])
     asks = {}
     for r in todo:
-        t = r['pattern'].split()
-        js = [j for j, w in enumerate(t) if r['was'] in w and LETTERS.search(w)]
-        if len(js) != 1: continue
-        j = js[0]
-        others = sorted(alts.get((r['log'], len(t), j, tuple(t[:j]), tuple(t[j + 1:])), set()) - {t[j]})
+        if '_at' not in r: continue
+        t = fields(r['pattern']); j = r.pop('_at')[1]
+        others = sorted(alts.get((r['log'], len(t), j, around(t, j)), set()) - {t[j]})
         r['alternatives'] = others[:5]
         if not others: continue
-        a = ' '.join(t); b = ' '.join(t[:j] + [others[0]] + t[j + 1:])
+        a = r['pattern']; b = r['pattern'].replace(t[j], others[0], 1)
         r['judge_key'] = key([norm(t[j]), norm(others[0])])
         asks.setdefault(r['judge_key'], (a, b))
     cache, calls = judge(asks)
