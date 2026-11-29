@@ -236,6 +236,15 @@ strip = true
 # min_collapse feeding `count - 3`) instead of silently wrapping.
 overflow-checks = true
 
+# Dev builds keep line tables (backtraces name file and line) but not full
+# debug info; dependencies carry none. target/debug reached 29 GB with the
+# default full debug info. The test profile inherits the dependency setting.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.bench]
 debug = true
 # Bench inherits from release, which sets strip = true. We want debug
