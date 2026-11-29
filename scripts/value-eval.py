@@ -19,6 +19,8 @@ CLAUDE_CODE_OAUTH_TOKEN from the environment or
 import argparse, concurrent.futures as cf, hashlib, json, os, random, re, shutil, stat
 import subprocess, sys, tempfile, time
 from pathlib import Path
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import script_limits  # memory ceiling
 
 ROOT = Path(__file__).resolve().parent.parent
 BANK = ROOT / "examples" / "value-eval"

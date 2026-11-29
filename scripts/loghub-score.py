@@ -18,6 +18,8 @@ Run from the repo root after cargo build --release:
 LOGHUB_DIR defaults to ~/projects/github.com/logpai/loghub.
 """
 import sys, os, re, csv, json, glob, collections, subprocess
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import script_limits  # memory ceiling
 BIN = os.path.join(os.getcwd(), 'target/release/lessence')
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
 show = sys.argv[sys.argv.index('--show') + 1] if '--show' in sys.argv else None

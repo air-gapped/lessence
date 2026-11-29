@@ -8,7 +8,9 @@ An over-fold is a printed line whose <VARIES> slot holds two or more words of
 one such set. The answer this sweep gives the plan: which threshold, if any,
 still matters once slots are gated by how many different words they hold.
 """
-import json, glob, subprocess, sys, concurrent.futures as cf
+import json, glob, subprocess, sys, os, concurrent.futures as cf
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import script_limits  # memory ceiling
 cache = json.load(open('target/fold-hunt-cache.json'))
 different = [frozenset(k.split('|', 1)[1].split('/')) for k, p in cache.items() if p >= 0.7]
 def norm(w): return w.strip('"\'():,[]').lower()

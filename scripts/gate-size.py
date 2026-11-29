@@ -25,6 +25,11 @@ measurement either way.
 import hashlib
 import json
 import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import script_limits  # noqa: E402  memory ceiling
+import os
 import re
 import subprocess
 import sys

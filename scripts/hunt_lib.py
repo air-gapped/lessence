@@ -1,6 +1,7 @@
 """Shared by scripts/fold-hunt.py and scripts/value-hunt.py: the decision model,
 scrubbing before a line leaves the machine, lessence runs and code-made test values."""
 import os, re, json, time, tempfile, subprocess, urllib.request, concurrent.futures as cf
+import script_limits  # memory ceiling for every script that imports hunt_lib
 ROOT = os.getcwd()
 BIN = os.path.join(ROOT, 'target/release/lessence')
 CACHE = os.path.join(ROOT, 'target/fold-hunt-cache.json')
