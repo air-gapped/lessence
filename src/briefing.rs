@@ -21,20 +21,33 @@ pub struct Briefing {
     pub histogram: Option<Histogram>,
 }
 
+/// The log's time span. `first` and `last` are the earliest and the latest
+/// stamp, as written, among the lines whose stamps read on one clock (the
+/// clock most stamped lines read on); `first_line` and `last_line` are the
+/// stamps on the first and the last stamped line, whatever their order.
 #[derive(Serialize, Debug, Clone, Default, PartialEq)]
 pub struct Span {
     pub first: Option<String>,
     pub last: Option<String>,
+    pub first_line: Option<String>,
+    pub last_line: Option<String>,
     pub duration_seconds: Option<u64>,
     pub lines_per_second: Option<f64>,
+    pub stamped_lines: usize,
+    pub compared_lines: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub year_inferred: Option<bool>,
+    pub in_time_order: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub year_known: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zone_known: Option<bool>,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct Histogram {
     pub bucket_seconds: u64,
     pub buckets: Vec<u64>,
+    pub lines: u64,
     pub busiest_index: usize,
     pub busiest_count: u64,
     pub busiest_pct: f64,
@@ -80,18 +93,18 @@ impl HistogramBuilder {
         })
     }
 
-    pub fn build(&self, first_epoch: i64, last_epoch: i64) -> Option<Histogram> {
+    /// The buckets between the earliest and the latest stamp; the busiest
+    /// share is out of every input line, stamped or not.
+    pub fn build(
+        &self,
+        first_epoch: i64,
+        last_epoch: i64,
+        total_lines: usize,
+    ) -> Option<Histogram> {
         let grid = self.grid(first_epoch, last_epoch)?;
-        let display_bucket_seconds = grid.bucket_seconds;
         let mut buckets = vec![0u64; grid.len];
         for (&key, &count) in &self.buckets {
-            let start = key * grid.collected_seconds as i64;
-            let rolled_into_next_year = add_one_year_utc(start).filter(|_| start < first_epoch);
-            let start = match rolled_into_next_year {
-                Some(next_year) if next_year <= last_epoch => next_year,
-                _ => start,
-            };
-            buckets[grid.index_at(start)] += count;
+            buckets[grid.index(key)] += count;
         }
 
         let (busiest_index, &busiest_count) = buckets
@@ -99,14 +112,15 @@ impl HistogramBuilder {
             .enumerate()
             .max_by_key(|&(_, &c)| c)
             .unwrap_or((0, &0));
-        let total: u64 = buckets.iter().sum();
+        let lines: u64 = buckets.iter().sum();
 
         Some(Histogram {
-            bucket_seconds: display_bucket_seconds as u64,
+            bucket_seconds: grid.bucket_seconds as u64,
             buckets,
+            lines,
             busiest_index,
             busiest_count,
-            busiest_pct: pct(busiest_count as usize, total as usize),
+            busiest_pct: pct(busiest_count as usize, total_lines),
         })
     }
 }
@@ -128,10 +142,6 @@ impl Grid {
         let offset = (start - self.origin).max(0);
         ((offset / self.bucket_seconds) as usize).min(self.len - 1)
     }
-}
-
-pub(crate) fn bunched_clause(pct: u64, from: &str, to: &str) -> String {
-    format!("{pct}% in {from}\u{2013}{to}")
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -602,7 +612,57 @@ fn bare_epoch_units_per_second(digits: usize) -> Option<i64> {
     }
 }
 
-pub(crate) fn epoch_seconds(ts: &str) -> Option<i64> {
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Clock {
+    pub year: bool,
+    pub zone: bool,
+}
+
+impl Clock {
+    const COUNT: usize = 4;
+    const ALL: [Clock; Clock::COUNT] = [
+        Clock {
+            year: false,
+            zone: false,
+        },
+        Clock {
+            year: false,
+            zone: true,
+        },
+        Clock {
+            year: true,
+            zone: false,
+        },
+        Clock {
+            year: true,
+            zone: true,
+        },
+    ];
+
+    fn index(self) -> usize {
+        usize::from(self.year) * 2 + usize::from(self.zone)
+    }
+
+    pub(crate) fn states_an_instant(self) -> bool {
+        self.year && self.zone
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Reading {
+    pub seconds: i64,
+    pub clock: Clock,
+}
+
+const YEAR_OF_A_STAMP_WITHOUT_ONE: i32 = 2000;
+
+const YEARLESS_STAMPS_COMPARE_WITHIN_SECONDS: i64 = 182 * 86_400;
+
+pub(crate) fn comparable(earliest: i64, latest: i64, clock: Clock) -> bool {
+    clock.year || latest - earliest <= YEARLESS_STAMPS_COMPARE_WITHIN_SECONDS
+}
+
+pub(crate) fn read_stamp(ts: &str) -> Option<Reading> {
     let trimmed = ts.trim();
     let bytes = trimmed.as_bytes();
     if bytes.is_empty() {
@@ -611,15 +671,21 @@ pub(crate) fn epoch_seconds(ts: &str) -> Option<i64> {
 
     if bytes.iter().all(u8::is_ascii_digit) {
         let n: i64 = trimmed.parse().ok()?;
-        return bare_epoch_units_per_second(bytes.len()).map(|units| n / units);
+        return bare_epoch_units_per_second(bytes.len()).map(|units| Reading {
+            seconds: n / units,
+            clock: Clock {
+                year: true,
+                zone: true,
+            },
+        });
     }
 
-    parse_klog_epoch(bytes)
-        .or_else(|| parse_iso_epoch(bytes))
-        .or_else(|| parse_slash_date_epoch(bytes))
-        .or_else(|| parse_clf_epoch(bytes))
-        .or_else(|| parse_compact_epoch(bytes))
-        .or_else(|| parse_syslog_or_asctime_epoch(trimmed))
+    parse_klog(bytes)
+        .or_else(|| parse_iso(bytes))
+        .or_else(|| parse_slash_date(bytes))
+        .or_else(|| parse_clf(bytes))
+        .or_else(|| parse_compact(bytes))
+        .or_else(|| parse_syslog_or_asctime(trimmed))
 }
 
 fn d2(b: &[u8]) -> Option<u32> {
@@ -655,17 +721,6 @@ fn month_abbrev(w: &[u8]) -> Option<u32> {
         .map(|i| i as u32 + 1)
 }
 
-fn process_utc_year() -> i32 {
-    static YEAR: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
-    *YEAR.get_or_init(|| {
-        i32::from(
-            jiff::tz::Offset::UTC
-                .to_datetime(jiff::Timestamp::now())
-                .year(),
-        )
-    })
-}
-
 thread_local! {
     static LAST_DATE_MIDNIGHT: std::cell::Cell<Option<(i32, u32, u32, i64)>> =
         const { std::cell::Cell::new(None) };
@@ -697,7 +752,17 @@ fn ymd_hms_to_epoch(year: i32, month: u32, day: u32, hour: u32, min: u32, sec: u
     Some(midnight + i64::from(hour) * 3600 + i64::from(min) * 60 + i64::from(sec))
 }
 
-fn parse_klog_epoch(b: &[u8]) -> Option<i64> {
+fn reading(seconds: i64, year: bool, zone: Option<i64>) -> Reading {
+    Reading {
+        seconds: seconds - zone.unwrap_or(0),
+        clock: Clock {
+            year,
+            zone: zone.is_some(),
+        },
+    }
+}
+
+fn parse_klog(b: &[u8]) -> Option<Reading> {
     if b.len() < 14 || !matches!(b[0], b'E' | b'W' | b'I' | b'F') {
         return None;
     }
@@ -715,10 +780,11 @@ fn parse_klog_epoch(b: &[u8]) -> Option<i64> {
         return None;
     }
     let sec = d2(&b[12..14])?;
-    ymd_hms_to_epoch(process_utc_year(), month, day, hour, min, sec)
+    let seconds = ymd_hms_to_epoch(YEAR_OF_A_STAMP_WITHOUT_ONE, month, day, hour, min, sec)?;
+    Some(reading(seconds, false, None))
 }
 
-fn parse_iso_epoch(b: &[u8]) -> Option<i64> {
+fn parse_iso(b: &[u8]) -> Option<Reading> {
     if b.len() < 19 {
         return None;
     }
@@ -743,10 +809,11 @@ fn parse_iso_epoch(b: &[u8]) -> Option<i64> {
         return None;
     }
     let sec = d2(&b[17..19])?;
-    Some(ymd_hms_to_epoch(year, month, day, hour, min, sec)? - utc_offset_seconds(&b[19..]))
+    let seconds = ymd_hms_to_epoch(year, month, day, hour, min, sec)?;
+    Some(reading(seconds, true, utc_offset_seconds(&b[19..])))
 }
 
-fn utc_offset_seconds(rest: &[u8]) -> i64 {
+fn utc_offset_seconds(rest: &[u8]) -> Option<i64> {
     let mut rest = rest;
     if rest.first() == Some(&b'.') || rest.first() == Some(&b',') {
         let digits = rest[1..].iter().take_while(|c| c.is_ascii_digit()).count();
@@ -756,22 +823,22 @@ fn utc_offset_seconds(rest: &[u8]) -> i64 {
         rest = &rest[1..];
     }
     let sign = match rest.first() {
+        Some(b'Z' | b'z') => return Some(0),
         Some(b'+') => 1,
         Some(b'-') => -1,
-        _ => return 0,
+        _ if rest.starts_with(b"UTC") || rest.starts_with(b"GMT") => return Some(0),
+        _ => return None,
     };
-    let hours = rest.get(1..3).and_then(d2);
+    let hours = rest.get(1..3).and_then(d2)?;
     let minutes_at = if rest.get(3) == Some(&b':') { 4 } else { 3 };
-    let minutes = rest.get(minutes_at..minutes_at + 2).and_then(d2);
-    match (hours, minutes) {
-        (Some(h), Some(m)) if h <= 23 && m <= 59 => {
-            sign * (i64::from(h) * 3600 + i64::from(m) * 60)
-        }
-        _ => 0,
+    let minutes = rest.get(minutes_at..minutes_at + 2).and_then(d2)?;
+    if hours > 23 || minutes > 59 {
+        return None;
     }
+    Some(sign * (i64::from(hours) * 3600 + i64::from(minutes) * 60))
 }
 
-fn parse_slash_date_epoch(b: &[u8]) -> Option<i64> {
+fn parse_slash_date(b: &[u8]) -> Option<Reading> {
     if b.len() < 19 {
         return None;
     }
@@ -796,10 +863,11 @@ fn parse_slash_date_epoch(b: &[u8]) -> Option<i64> {
         return None;
     }
     let sec = d2(&b[17..19])?;
-    ymd_hms_to_epoch(year, month, day, hour, min, sec)
+    let seconds = ymd_hms_to_epoch(year, month, day, hour, min, sec)?;
+    Some(reading(seconds, true, utc_offset_seconds(&b[19..])))
 }
 
-fn parse_clf_epoch(bracketed: &[u8]) -> Option<i64> {
+fn parse_clf(bracketed: &[u8]) -> Option<Reading> {
     let b = bracketed.strip_prefix(b"[").unwrap_or(bracketed);
     let b = b.strip_suffix(b"]").unwrap_or(b);
     if b.len() < 20 {
@@ -826,10 +894,11 @@ fn parse_clf_epoch(bracketed: &[u8]) -> Option<i64> {
         return None;
     }
     let sec = d2(&b[18..20])?;
-    Some(ymd_hms_to_epoch(year, month, day, hour, min, sec)? - utc_offset_seconds(&b[20..]))
+    let seconds = ymd_hms_to_epoch(year, month, day, hour, min, sec)?;
+    Some(reading(seconds, true, utc_offset_seconds(&b[20..])))
 }
 
-fn parse_compact_epoch(b: &[u8]) -> Option<i64> {
+fn parse_compact(b: &[u8]) -> Option<Reading> {
     if b.len() != 15 {
         return None;
     }
@@ -842,10 +911,11 @@ fn parse_compact_epoch(b: &[u8]) -> Option<i64> {
     let hour = d2(&b[9..11])?;
     let min = d2(&b[11..13])?;
     let sec = d2(&b[13..15])?;
-    ymd_hms_to_epoch(year, month, day, hour, min, sec)
+    let seconds = ymd_hms_to_epoch(year, month, day, hour, min, sec)?;
+    Some(reading(seconds, true, None))
 }
 
-fn parse_syslog_or_asctime_epoch(s: &str) -> Option<i64> {
+fn parse_syslog_or_asctime(s: &str) -> Option<Reading> {
     let mut fields = s.split_ascii_whitespace();
     let mut first = fields.next()?;
     let month = if let Some(m) = month_abbrev(first.as_bytes()) {
@@ -863,51 +933,149 @@ fn parse_syslog_or_asctime_epoch(s: &str) -> Option<i64> {
     let hour = d2(&tb[0..2])?;
     let min = d2(&tb[3..5])?;
     let sec = d2(&tb[6..8])?;
-    let year = match fields.next() {
-        Some(y) if y.len() == 4 && y.bytes().all(|c| c.is_ascii_digit()) => y.parse().ok()?,
-        _ => process_utc_year(),
+    let stated_year = match fields.next() {
+        Some(y) if y.len() == 4 && y.bytes().all(|c| c.is_ascii_digit()) => Some(y.parse().ok()?),
+        _ => None,
     };
-    ymd_hms_to_epoch(year, month, day, hour, min, sec)
+    let year = stated_year.unwrap_or(YEAR_OF_A_STAMP_WITHOUT_ONE);
+    let seconds = ymd_hms_to_epoch(year, month, day, hour, min, sec)?;
+    Some(reading(seconds, stated_year.is_some(), None))
 }
 
-fn add_one_year_utc(epoch: i64) -> Option<i64> {
-    let utc = jiff::tz::Offset::UTC;
-    let dt = utc.to_datetime(jiff::Timestamp::from_second(epoch).ok()?);
-    let bumped_date =
-        jiff::civil::Date::new(dt.year().checked_add(1)?, dt.month(), dt.day()).ok()?;
-    Some(
-        utc.to_timestamp(bumped_date.to_datetime(dt.time()))
-            .ok()?
-            .as_second(),
-    )
+fn replace_text(buf: &mut String, text: &str) {
+    buf.clear();
+    buf.push_str(text);
 }
 
-pub(crate) fn span_epochs(first: &str, last: &str) -> Option<(i64, i64)> {
-    let first_epoch = epoch_seconds(first)?;
-    let mut last_epoch = epoch_seconds(last)?;
-    if last_epoch < first_epoch && !(carries_year(first) && carries_year(last)) {
-        last_epoch = add_one_year_utc(last_epoch).unwrap_or(last_epoch);
+#[derive(Debug, Default)]
+struct ClockSpan {
+    lines: usize,
+    earliest: Option<i64>,
+    earliest_text: String,
+    latest: Option<i64>,
+    latest_text: String,
+    previous: Option<i64>,
+    backwards: bool,
+    histogram: HistogramBuilder,
+}
+
+impl ClockSpan {
+    fn record(&mut self, seconds: i64, stamp: &str) {
+        self.lines += 1;
+        if self.previous.is_some_and(|p| seconds < p) {
+            self.backwards = true;
+        }
+        self.previous = Some(seconds);
+        if self.earliest.is_none_or(|e| seconds < e) {
+            self.earliest = Some(seconds);
+            replace_text(&mut self.earliest_text, stamp);
+        }
+        if self.latest.is_none_or(|l| seconds >= l) {
+            self.latest = Some(seconds);
+            replace_text(&mut self.latest_text, stamp);
+        }
+        self.histogram.record(seconds);
     }
-    Some((first_epoch, last_epoch))
-}
 
-pub(crate) fn span_year_inferred(first: Option<&str>, last: Option<&str>) -> Option<bool> {
-    match (first, last) {
-        (None, None) => None,
-        (f, l) => Some(f.is_some_and(|t| !carries_year(t)) || l.is_some_and(|t| !carries_year(t))),
+    fn range(&self, clock: Clock) -> Option<(i64, i64)> {
+        let (earliest, latest) = (self.earliest?, self.latest?);
+        comparable(earliest, latest, clock).then_some((earliest, latest))
     }
 }
 
-pub(crate) fn span_duration_seconds(first: &str, last: &str) -> Option<u64> {
-    let (first_epoch, last_epoch) = span_epochs(first, last)?;
-    u64::try_from(last_epoch - first_epoch).ok()
+#[derive(Debug, Default)]
+pub struct SpanBuilder {
+    first_line: Option<String>,
+    last_line: String,
+    stamped_lines: usize,
+    by_clock: [ClockSpan; Clock::COUNT],
+}
+
+impl SpanBuilder {
+    pub(crate) fn record(&mut self, stamp: &str) -> Option<Reading> {
+        self.stamped_lines += 1;
+        if self.first_line.is_none() {
+            self.first_line = Some(stamp.to_string());
+        }
+        replace_text(&mut self.last_line, stamp);
+        let reading = read_stamp(stamp)?;
+        self.by_clock[reading.clock.index()].record(reading.seconds, stamp);
+        Some(reading)
+    }
+
+    fn compared(&self) -> Option<(Clock, &ClockSpan)> {
+        Clock::ALL
+            .into_iter()
+            .map(|clock| (clock, &self.by_clock[clock.index()]))
+            .filter(|(_, span)| span.lines > 0)
+            .max_by_key(|(clock, span)| (span.lines, clock.index()))
+    }
+
+    pub(crate) fn grid(&self) -> Option<(Clock, Grid)> {
+        let (clock, span) = self.compared()?;
+        let (earliest, latest) = span.range(clock)?;
+        span.histogram
+            .grid(earliest, latest)
+            .map(|grid| (clock, grid))
+    }
+
+    pub fn build(&self, total_lines: usize) -> (Span, Option<Histogram>) {
+        let mut out = Span {
+            first_line: self.first_line.clone(),
+            last_line: (self.stamped_lines > 0).then(|| self.last_line.clone()),
+            stamped_lines: self.stamped_lines,
+            ..Span::default()
+        };
+        let Some((clock, span)) = self.compared() else {
+            return (out, None);
+        };
+        out.compared_lines = span.lines;
+        out.year_known = Some(clock.year);
+        out.zone_known = Some(clock.zone);
+        out.in_time_order = Some(!span.backwards);
+        let Some((earliest, latest)) = span.range(clock) else {
+            return (out, None);
+        };
+        out.first = Some(span.earliest_text.clone());
+        out.last = Some(span.latest_text.clone());
+        let duration = u64::try_from(latest - earliest).ok();
+        out.duration_seconds = duration;
+        out.lines_per_second = duration
+            .filter(|&d| d > 0)
+            .map(|d| span.lines as f64 / d as f64);
+        (out, span.histogram.build(earliest, latest, total_lines))
+    }
 }
 
 #[derive(Debug, Default)]
 struct TemplateAcc {
     count: usize,
-    first_epoch: Option<i64>,
-    last_epoch: Option<i64>,
+    range: Option<(i64, i64)>,
+    clock: Option<Clock>,
+    mixed: bool,
+}
+
+impl TemplateAcc {
+    fn absorb(&mut self, range: Option<(i64, i64, Clock)>) {
+        let Some((earliest, latest, clock)) = range else {
+            return;
+        };
+        if self.clock.is_some_and(|c| c != clock) {
+            self.mixed = true;
+            return;
+        }
+        self.clock = Some(clock);
+        self.range = Some(match self.range {
+            Some((e, l)) => (e.min(earliest), l.max(latest)),
+            None => (earliest, latest),
+        });
+    }
+
+    fn stated_range(&self) -> Option<(i64, i64, Clock)> {
+        let (earliest, latest) = self.range.filter(|_| !self.mixed)?;
+        let clock = self.clock?;
+        comparable(earliest, latest, clock).then_some((earliest, latest, clock))
+    }
 }
 
 #[derive(Debug, Default)]
@@ -917,26 +1085,22 @@ pub struct TemplateCounts {
 }
 
 impl TemplateCounts {
-    pub fn record(
+    pub(crate) fn record(
         &mut self,
         template: &str,
         count: usize,
-        first_epoch: Option<i64>,
-        last_epoch: Option<i64>,
+        range: Option<(i64, i64, Clock)>,
     ) {
         if let Some(existing) = self.map.get_mut(template) {
             existing.count += count;
-            existing.first_epoch = min_opt(existing.first_epoch, first_epoch);
-            existing.last_epoch = max_opt(existing.last_epoch, last_epoch);
+            existing.absorb(range);
         } else if self.map.len() < TOP_TEMPLATES_TRACKED_CAP {
-            self.map.insert(
-                template.to_string(),
-                TemplateAcc {
-                    count,
-                    first_epoch,
-                    last_epoch,
-                },
-            );
+            let mut acc = TemplateAcc {
+                count,
+                ..TemplateAcc::default()
+            };
+            acc.absorb(range);
+            self.map.insert(template.to_string(), acc);
         } else {
             self.truncated = true;
         }
@@ -957,16 +1121,17 @@ impl TemplateCounts {
         let shown: Vec<TemplateEntry> = entries
             .into_iter()
             .take(TOP_TEMPLATES_SHOWN)
-            .map(|(template, acc)| TemplateEntry {
-                count: acc.count,
-                pct: pct(acc.count, total_lines),
-                template: template.clone(),
-                first_epoch: acc.first_epoch,
-                last_epoch: acc.last_epoch,
-                span_seconds: match (acc.first_epoch, acc.last_epoch) {
-                    (Some(f), Some(l)) => u64::try_from(l - f).ok(),
-                    _ => None,
-                },
+            .map(|(template, acc)| {
+                let range = acc.stated_range();
+                let instant = range.filter(|&(_, _, clock)| clock.states_an_instant());
+                TemplateEntry {
+                    count: acc.count,
+                    pct: pct(acc.count, total_lines),
+                    template: template.clone(),
+                    first_epoch: instant.map(|(e, _, _)| e),
+                    last_epoch: instant.map(|(_, l, _)| l),
+                    span_seconds: range.and_then(|(e, l, _)| u64::try_from(l - e).ok()),
+                }
             })
             .collect();
         let shown_sum: usize = shown.iter().map(|e| e.count).sum();
@@ -981,24 +1146,6 @@ impl TemplateCounts {
             singletons,
             singleton_pct: pct(singletons, total_lines),
         }
-    }
-}
-
-fn min_opt(a: Option<i64>, b: Option<i64>) -> Option<i64> {
-    match (a, b) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (Some(a), None) => Some(a),
-        (None, Some(b)) => Some(b),
-        (None, None) => None,
-    }
-}
-
-fn max_opt(a: Option<i64>, b: Option<i64>) -> Option<i64> {
-    match (a, b) {
-        (Some(a), Some(b)) => Some(a.max(b)),
-        (Some(a), None) => Some(a),
-        (None, Some(b)) => Some(b),
-        (None, None) => None,
     }
 }
 
@@ -1027,128 +1174,6 @@ fn fmt_pct(value: f64) -> String {
     let s = format!("{value:.1}%");
     s.strip_suffix(".0%")
         .map_or(s.clone(), |head| format!("{head}%"))
-}
-
-fn truncate_chars(s: &str, max_chars: usize) -> String {
-    let mut it = s.chars();
-    let head: String = it.by_ref().take(max_chars).collect();
-    if it.next().is_some() {
-        format!("{head}…")
-    } else {
-        head
-    }
-}
-
-fn render_span_line(span: &Span) -> String {
-    match (&span.first, &span.last) {
-        (Some(first), Some(last)) => {
-            let mut line = format!("span:    {first} \u{2192} {last}");
-            if let Some(duration) = span.duration_seconds {
-                let humanized = humanize_duration(duration);
-                match span.lines_per_second {
-                    Some(lps) => line.push_str(&format!("  ({humanized}, {lps:.3} lines/s)")),
-                    None => line.push_str(&format!("  ({humanized})")),
-                }
-            }
-            line
-        }
-        _ => "span:    (no timestamps detected)".to_string(),
-    }
-}
-
-const HUMANIZED_LARGEST_UNITS: usize = 2;
-
-fn humanize_duration(mut seconds: u64) -> String {
-    const UNITS: [(&str, u64); 4] = [("d", 86_400), ("h", 3_600), ("m", 60), ("s", 1)];
-    let mut parts = Vec::new();
-    for (name, unit_seconds) in UNITS {
-        if seconds >= unit_seconds {
-            parts.push(format!("{}{name}", seconds / unit_seconds));
-            seconds %= unit_seconds;
-        }
-        if parts.len() == HUMANIZED_LARGEST_UNITS {
-            break;
-        }
-    }
-    if parts.is_empty() {
-        "0s".to_string()
-    } else {
-        parts.join(" ")
-    }
-}
-
-fn render_shape_line(hist: &Histogram, span_first_epoch: i64, dated: bool) -> String {
-    const BLOCKS: [char; 8] = [
-        '\u{2581}', '\u{2582}', '\u{2583}', '\u{2584}', '\u{2585}', '\u{2586}', '\u{2587}',
-        '\u{2588}',
-    ];
-    let sparkline: String = hist
-        .buckets
-        .iter()
-        .map(|&count| {
-            if count == 0 || hist.busiest_count == 0 {
-                ' '
-            } else {
-                let scaled = (count as f64 / hist.busiest_count as f64 * BLOCKS.len() as f64)
-                    .ceil()
-                    .clamp(1.0, BLOCKS.len() as f64) as usize;
-                BLOCKS[scaled - 1]
-            }
-        })
-        .collect();
-
-    let busiest_start = span_first_epoch + hist.busiest_index as i64 * hist.bucket_seconds as i64;
-    let busiest_time = epoch_to_display(busiest_start, dated);
-    let width = humanize_duration(hist.bucket_seconds);
-    format!(
-        "shape:   {sparkline}  busiest {busiest_time} +{width} holds {} ({})",
-        fmt_count(hist.busiest_count as usize),
-        fmt_pct(hist.busiest_pct)
-    )
-}
-
-pub(crate) fn carries_year(ts: &str) -> bool {
-    let b = ts.as_bytes();
-    let mut i = 0;
-    while i < b.len() {
-        if !b[i].is_ascii_digit() {
-            i += 1;
-            continue;
-        }
-        let start = i;
-        while i < b.len() && b[i].is_ascii_digit() {
-            i += 1;
-        }
-        let run = &ts[start..i];
-        if start > 0 && b[start - 1] == b'.' {
-            continue;
-        }
-        match run.len() {
-            8 if is_plausible_year(&run[..4]) => return true,
-            4 => {
-                if is_plausible_year(run) {
-                    return true;
-                }
-            }
-            digits if bare_epoch_units_per_second(digits).is_some() => return true,
-            _ => {}
-        }
-    }
-    false
-}
-
-fn is_plausible_year(four_digits: &str) -> bool {
-    matches!(four_digits.parse::<u32>(), Ok(1900..=2100))
-}
-
-fn epoch_to_display(epoch: i64, dated: bool) -> String {
-    let fmt = if dated {
-        "%Y-%m-%d %H:%M"
-    } else {
-        "%m-%d %H:%M"
-    };
-    jiff::Timestamp::from_second(epoch)
-        .map_or_else(|_| epoch.to_string(), |ts| ts.strftime(fmt).to_string())
 }
 
 fn render_format_line(f: &FormatSniff) -> String {
@@ -1208,99 +1233,6 @@ fn render_levels_line(levels: &Levels, total_lines: usize) -> String {
     )
 }
 
-fn render_template_span(span_seconds: Option<u64>) -> String {
-    match span_seconds {
-        Some(0) => "in <1s".to_string(),
-        Some(s) => format!("over {}", humanize_duration(s)),
-        None => String::new(),
-    }
-}
-
-fn render_templates_block(t: &TopTemplates) -> String {
-    let mut out = String::new();
-    out.push_str(&format!(
-        "top templates ({} of {}, {} of all lines):\n",
-        t.shown.len(),
-        t.total_groups,
-        fmt_pct(t.shown_share_pct)
-    ));
-    let pct_strs: Vec<String> = t.shown.iter().map(|e| fmt_pct(e.pct)).collect();
-    let count_strs: Vec<String> = t.shown.iter().map(|e| fmt_count(e.count)).collect();
-    let span_strs: Vec<String> = t
-        .shown
-        .iter()
-        .map(|e| render_template_span(e.span_seconds))
-        .collect();
-    let pct_width = pct_strs.iter().map(String::len).max().unwrap_or(0);
-    let count_width = count_strs.iter().map(String::len).max().unwrap_or(0);
-    let span_width = span_strs.iter().map(String::len).max().unwrap_or(0);
-    for (i, entry) in t.shown.iter().enumerate() {
-        out.push_str(&format!(
-            "   {:>pct_width$}  {:>count_width$}  {:<span_width$}  {}\n",
-            pct_strs[i],
-            count_strs[i],
-            span_strs[i],
-            truncate_chars(&entry.template, 100),
-        ));
-    }
-    out
-}
-
-fn render_rare_line(t: &TopTemplates) -> Option<String> {
-    if t.singletons == 0 {
-        return None;
-    }
-    Some(format!(
-        "rare:    {} templates occur once ({} of lines)",
-        fmt_count(t.singletons),
-        fmt_pct(t.singleton_pct)
-    ))
-}
-
-fn render_tokens_line(tokens: &[TokenClass]) -> String {
-    let width = 100usize;
-    let indent = " ".repeat(9);
-    let n = tokens.len();
-    let words: Vec<String> = tokens
-        .iter()
-        .enumerate()
-        .map(|(i, t)| {
-            let tilde = if t.distinct.is_exact() { "" } else { "~" };
-            let core = format!(
-                "{} {}/{tilde}{}",
-                t.class,
-                fmt_count(t.occurrences),
-                fmt_count(t.distinct.value() as usize)
-            );
-            if i + 1 < n { format!("{core},") } else { core }
-        })
-        .collect();
-
-    let mut lines = Vec::new();
-    let mut current = String::from("tokens:  ");
-    let mut current_has_word = false;
-    for word in words {
-        let extra = if current_has_word {
-            1 + word.chars().count()
-        } else {
-            word.chars().count()
-        };
-        if current_has_word && current.chars().count() + extra > width {
-            lines.push(current);
-            current = format!("{indent}{word}");
-            current_has_word = true;
-        } else {
-            if current_has_word {
-                current.push(' ');
-            }
-            current.push_str(&word);
-            current_has_word = true;
-        }
-    }
-    lines.push(current);
-    lines.join("\n")
-}
-
 pub fn render_text(b: &Briefing) -> String {
     let mut out = String::new();
     out.push('\n');
@@ -1309,30 +1241,10 @@ pub fn render_text(b: &Briefing) -> String {
         b.source.as_deref().unwrap_or("stdin"),
         fmt_count(b.lines)
     ));
-    out.push_str(&render_span_line(&b.span));
-    out.push('\n');
-    if let Some(hist) = &b.histogram
-        && let Some(first) = &b.span.first
-        && let Some(first_epoch) = epoch_seconds(first)
-    {
-        out.push_str(&render_shape_line(hist, first_epoch, carries_year(first)));
-        out.push('\n');
-    }
     out.push_str(&render_format_line(&b.format));
     out.push('\n');
     out.push_str(&render_levels_line(&b.levels, b.lines));
     out.push('\n');
-    out.push_str(&render_templates_block(&b.templates));
-    if let Some(rare) = render_rare_line(&b.templates) {
-        out.push_str(&rare);
-        out.push('\n');
-    }
-    if b.tokens.is_empty() {
-        out.push_str("tokens:  none detected\n");
-    } else {
-        out.push_str(&render_tokens_line(&b.tokens));
-        out.push('\n');
-    }
     out.push_str("---\n");
     out
 }
@@ -1352,16 +1264,6 @@ mod tests {
             builder.bucket_seconds, 8,
             "the same width a group's counts reach"
         );
-    }
-
-    #[test]
-    fn add_one_year_utc_has_no_29_february_in_a_non_leap_year() {
-        assert_eq!(add_one_year_utc(1_709_208_000), None);
-    }
-
-    #[test]
-    fn add_one_year_utc_keeps_month_day_and_clock() {
-        assert_eq!(add_one_year_utc(1_757_423_229), Some(1_788_959_229));
     }
 
     #[test]
@@ -1412,53 +1314,6 @@ mod tests {
     #[test]
     fn format_from_line_mismatched_brackets_are_not_json() {
         assert_eq!(format_from_line(&[], "{1,2]"), FormatClass::Plain);
-    }
-
-    #[test]
-    fn carries_year_true_for_iso8601() {
-        assert!(carries_year("2025-09-20T09:10:38Z"));
-    }
-
-    #[test]
-    fn carries_year_false_for_klog_mmdd_starting_with_zero() {
-        assert!(!carries_year("E0909 13:07:09.181236"));
-    }
-
-    #[test]
-    fn carries_year_false_for_syslog_bsd() {
-        assert!(!carries_year("Sep  9 13:07:09"));
-    }
-
-    #[test]
-    fn carries_year_false_for_klog_microseconds() {
-        assert!(
-            !carries_year("E0909 13:07:09.181236"),
-            "a sliding window finds 1812 inside .181236"
-        );
-    }
-
-    #[test]
-    fn carries_year_false_for_four_digit_mmdd() {
-        assert!(!carries_year("0909 13:07:09"));
-    }
-
-    #[test]
-    fn carries_year_true_for_epoch_seconds() {
-        assert!(carries_year("1757424429"));
-    }
-
-    #[test]
-    fn carries_year_true_for_asctime() {
-        assert!(carries_year("Sat Sep  9 13:07:09 2025"));
-    }
-
-    #[test]
-    fn epoch_to_display_omits_year_when_not_carried() {
-        let dated = epoch_to_display(1_757_424_429, true);
-        let undated = epoch_to_display(1_757_424_429, false);
-        assert!(dated.starts_with("2025-"), "{dated}");
-        assert!(!undated.starts_with("2025-"), "{undated}");
-        assert!(dated.ends_with(&undated), "{dated} should extend {undated}");
     }
 
     #[test]
@@ -1782,8 +1637,8 @@ mod tests {
     #[test]
     fn template_counts_sums_a_template_recorded_twice() {
         let mut tc = TemplateCounts::default();
-        tc.record("connection <VARIES>", 5, None, None);
-        tc.record("connection <VARIES>", 7, None, None);
+        tc.record("connection <VARIES>", 5, None);
+        tc.record("connection <VARIES>", 7, None);
         let top = tc.build(12);
         assert_eq!(top.total_groups, 1);
         assert_eq!(
@@ -1797,10 +1652,10 @@ mod tests {
     fn template_counts_cap_truncates_new_templates() {
         let mut tc = TemplateCounts::default();
         for i in 0..TOP_TEMPLATES_TRACKED_CAP {
-            tc.record(&format!("template-{i}"), 1, None, None);
+            tc.record(&format!("template-{i}"), 1, None);
         }
         assert!(!tc.is_truncated());
-        tc.record("one-too-many", 1, None, None);
+        tc.record("one-too-many", 1, None);
         assert!(tc.is_truncated(), "new template dropped, sets truncated");
         assert_eq!(
             tc.build(TOP_TEMPLATES_TRACKED_CAP + 1).total_groups,
@@ -1812,10 +1667,10 @@ mod tests {
     fn template_counts_cap_keeps_updating_existing_keys() {
         let mut tc = TemplateCounts::default();
         for i in 0..TOP_TEMPLATES_TRACKED_CAP {
-            tc.record(&format!("template-{i}"), 1, None, None);
+            tc.record(&format!("template-{i}"), 1, None);
         }
-        tc.record("one-too-many", 1, None, None);
-        tc.record("template-0", 41, None, None);
+        tc.record("one-too-many", 1, None);
+        tc.record("template-0", 41, None);
         assert_eq!(
             tc.build(TOP_TEMPLATES_TRACKED_CAP + 42).total_groups,
             TOP_TEMPLATES_TRACKED_CAP,
@@ -1831,8 +1686,8 @@ mod tests {
     #[test]
     fn template_counts_ties_break_by_template_ascending() {
         let mut tc = TemplateCounts::default();
-        tc.record("zzz", 3, None, None);
-        tc.record("aaa", 3, None, None);
+        tc.record("zzz", 3, None);
+        tc.record("aaa", 3, None);
         let top = tc.build(6);
         assert_eq!(top.shown[0].template, "aaa");
         assert_eq!(top.shown[1].template, "zzz");
@@ -1845,9 +1700,7 @@ mod tests {
             span: Span {
                 first: Some("E0909 13:07:09.181236".to_string()),
                 last: Some("E0920 14:52:55.728948".to_string()),
-                duration_seconds: None,
-                lines_per_second: None,
-                year_inferred: Some(true),
+                ..Span::default()
             },
             format: FormatSniff {
                 json: 0,
@@ -1913,20 +1766,6 @@ mod tests {
     }
 
     #[test]
-    fn render_text_span_shows_arrow_between_timestamps() {
-        let out = render_text(&fixture_briefing());
-        assert!(out.contains("span:    E0909 13:07:09.181236 \u{2192} E0920 14:52:55.728948"));
-    }
-
-    #[test]
-    fn render_text_span_no_timestamps_message() {
-        let mut b = fixture_briefing();
-        b.span = Span::default();
-        let out = render_text(&b);
-        assert!(out.contains("span:    (no timestamps detected)"));
-    }
-
-    #[test]
     fn render_text_format_all_plain_hundred_percent_no_decimal() {
         let out = render_text(&fixture_briefing());
         assert!(out.contains("format:  plain 3,951 (100%)"));
@@ -1946,28 +1785,6 @@ mod tests {
         b.levels = Levels::default();
         let out = render_text(&b);
         assert!(out.contains("levels:  none detected"));
-    }
-
-    #[test]
-    fn render_text_top_templates_header() {
-        let out = render_text(&fixture_briefing());
-        assert!(out.contains("top templates (2 of 205, 71.2% of all lines):"));
-    }
-
-    #[test]
-    fn render_text_template_line_truncates_long_template() {
-        let mut b = fixture_briefing();
-        b.templates.shown[0].template = "x".repeat(150);
-        let out = render_text(&b);
-        let truncated = format!("{}…", "x".repeat(100));
-        assert!(out.contains(&truncated));
-        assert!(!out.contains(&"x".repeat(101)));
-    }
-
-    #[test]
-    fn render_text_tokens_line_lists_classes() {
-        let out = render_text(&fixture_briefing());
-        assert!(out.contains("tokens:  timestamps 6,063/3,940, uuids 5,352/~3,000"));
     }
 
     #[test]
@@ -1993,7 +1810,7 @@ mod tests {
     #[test]
     fn epoch_seconds_bare_10_digit_is_seconds() {
         assert_eq!(
-            epoch_seconds("1757423229"),
+            secs("1757423229"),
             Some(1_757_423_229),
             "2025-09-09T13:07:09Z"
         );
@@ -2001,30 +1818,23 @@ mod tests {
 
     #[test]
     fn epoch_seconds_bare_13_digit_is_millis() {
-        assert_eq!(epoch_seconds("1757423229000"), Some(1_757_423_229));
+        assert_eq!(secs("1757423229000"), Some(1_757_423_229));
     }
 
     #[test]
     fn epoch_seconds_bare_16_digit_is_micros() {
-        assert_eq!(epoch_seconds("1757423229000000"), Some(1_757_423_229));
+        assert_eq!(secs("1757423229000000"), Some(1_757_423_229));
     }
 
     #[test]
     fn epoch_seconds_bare_19_digit_is_nanos() {
-        assert_eq!(epoch_seconds("1757423229000000000"), Some(1_757_423_229));
-    }
-
-    #[test]
-    fn epoch_seconds_klog_uses_process_utc_year() {
-        let got = epoch_seconds("E0909 13:07:09.181236").unwrap();
-        let expected = ymd_hms_to_epoch(process_utc_year(), 9, 9, 13, 7, 9).unwrap();
-        assert_eq!(got, expected);
+        assert_eq!(secs("1757423229000000000"), Some(1_757_423_229));
     }
 
     #[test]
     fn epoch_seconds_iso8601_t_separator() {
         assert_eq!(
-            epoch_seconds("2025-09-09T13:07:09"),
+            secs("2025-09-09T13:07:09"),
             ymd_hms_to_epoch(2025, 9, 9, 13, 7, 9)
         );
     }
@@ -2032,7 +1842,7 @@ mod tests {
     #[test]
     fn epoch_seconds_iso8601_space_separator() {
         assert_eq!(
-            epoch_seconds("2025-09-09 13:07:09"),
+            secs("2025-09-09 13:07:09"),
             ymd_hms_to_epoch(2025, 9, 9, 13, 7, 9)
         );
     }
@@ -2040,7 +1850,7 @@ mod tests {
     #[test]
     fn epoch_seconds_slash_date() {
         assert_eq!(
-            epoch_seconds("2025/09/09 13:07:09"),
+            secs("2025/09/09 13:07:09"),
             ymd_hms_to_epoch(2025, 9, 9, 13, 7, 9)
         );
     }
@@ -2048,22 +1858,15 @@ mod tests {
     #[test]
     fn epoch_seconds_apache_clf() {
         assert_eq!(
-            epoch_seconds("09/Sep/2025:13:07:09"),
+            secs("09/Sep/2025:13:07:09"),
             ymd_hms_to_epoch(2025, 9, 9, 13, 7, 9)
         );
     }
 
     #[test]
-    fn epoch_seconds_syslog_bsd_no_year_uses_process_utc_year() {
-        let got = epoch_seconds("Sep  9 13:07:09").unwrap();
-        let expected = ymd_hms_to_epoch(process_utc_year(), 9, 9, 13, 7, 9).unwrap();
-        assert_eq!(got, expected);
-    }
-
-    #[test]
     fn epoch_seconds_asctime_with_weekday_and_year() {
         assert_eq!(
-            epoch_seconds("Tue Sep 9 13:07:09 2025"),
+            secs("Tue Sep 9 13:07:09 2025"),
             ymd_hms_to_epoch(2025, 9, 9, 13, 7, 9)
         );
     }
@@ -2071,25 +1874,25 @@ mod tests {
     #[test]
     fn epoch_seconds_compact() {
         assert_eq!(
-            epoch_seconds("20250909T130709"),
+            secs("20250909T130709"),
             ymd_hms_to_epoch(2025, 9, 9, 13, 7, 9)
         );
     }
 
     #[test]
     fn epoch_seconds_rejects_unrecognized_shape() {
-        assert_eq!(epoch_seconds("not a timestamp"), None);
+        assert_eq!(secs("not a timestamp"), None);
     }
 
     #[test]
     fn epoch_seconds_rejects_empty_string() {
-        assert_eq!(epoch_seconds(""), None);
+        assert_eq!(secs(""), None);
     }
 
     #[test]
     fn epoch_seconds_rejects_bad_all_digit_length() {
         assert_eq!(
-            epoch_seconds("12345678901"),
+            secs("12345678901"),
             None,
             "11 digits matches none of 10/13/16/19"
         );
@@ -2097,36 +1900,7 @@ mod tests {
 
     #[test]
     fn epoch_seconds_rejects_invalid_calendar_date() {
-        assert_eq!(epoch_seconds("2025-13-09T13:07:09"), None, "month 13");
-    }
-
-    #[test]
-    fn span_duration_seconds_same_shape_returns_difference() {
-        assert_eq!(
-            span_duration_seconds("2025-09-09T13:07:09", "2025-09-09T14:07:09"),
-            Some(3600)
-        );
-    }
-
-    #[test]
-    fn span_duration_seconds_year_less_new_year_wrap_rolls_last_forward() {
-        let duration = span_duration_seconds("Dec 31 23:00:00", "Jan  1 01:00:00").unwrap();
-        assert_eq!(duration, 2 * 3600);
-    }
-
-    #[test]
-    fn span_duration_seconds_none_when_unparseable() {
-        assert_eq!(
-            span_duration_seconds("garbage", "2025-09-09T13:07:09"),
-            None
-        );
-    }
-
-    #[test]
-    fn humanize_duration_two_largest_units() {
-        assert_eq!(humanize_duration(11 * 86_400 + 3_600), "11d 1h");
-        assert_eq!(humanize_duration(47), "47s");
-        assert_eq!(humanize_duration(0), "0s");
+        assert_eq!(secs("2025-13-09T13:07:09"), None, "month 13");
     }
 
     #[test]
@@ -2175,124 +1949,37 @@ mod tests {
     #[test]
     fn template_counts_singletons_counted_and_percented() {
         let mut tc = TemplateCounts::default();
-        tc.record("a", 1, None, None);
-        tc.record("b", 1, None, None);
-        tc.record("c", 3, None, None);
+        tc.record("a", 1, None);
+        tc.record("b", 1, None);
+        tc.record("c", 3, None);
         let top = tc.build(5);
         assert_eq!(top.singletons, 2);
         assert!((top.singleton_pct - 40.0).abs() < f64::EPSILON);
     }
 
     #[test]
-    fn render_rare_line_absent_when_no_singletons() {
-        let t = TopTemplates {
-            total_groups: 1,
-            shown: vec![],
-            shown_share_pct: 0.0,
-            truncated: false,
-            singletons: 0,
-            singleton_pct: 0.0,
-        };
-        assert!(render_rare_line(&t).is_none());
-    }
-
-    #[test]
-    fn year_inferred_true_for_klog_span() {
-        assert_eq!(
-            span_year_inferred(Some("E0909 13:07:09.181236"), Some("E0920 14:52:55.728948")),
-            Some(true)
-        );
-    }
-
-    #[test]
-    fn year_inferred_true_for_syslog_span() {
-        assert_eq!(
-            span_year_inferred(Some("Sep  9 13:07:09"), Some("Sep 10 01:00:00")),
-            Some(true)
-        );
-    }
-
-    #[test]
-    fn year_inferred_false_for_iso_span() {
-        assert_eq!(
-            span_year_inferred(Some("2025-09-20T09:10:38Z"), Some("2025-09-21T09:10:38Z")),
-            Some(false)
-        );
-    }
-
-    #[test]
-    fn year_inferred_true_when_only_one_endpoint_lacks_a_year() {
-        assert_eq!(
-            span_year_inferred(Some("2025-09-20T09:10:38Z"), Some("E0921 09:10:38.000001")),
-            Some(true)
-        );
-        assert_eq!(
-            span_year_inferred(Some("E0921 09:10:38.000001"), Some("2025-09-20T09:10:38Z")),
-            Some(true)
-        );
-    }
-
-    #[test]
-    fn year_inferred_absent_without_a_span() {
-        assert_eq!(span_year_inferred(None, None), None);
-        let json = serde_json::to_value(Span::default()).unwrap();
-        assert!(json.get("year_inferred").is_none(), "{json}");
-    }
-
-    #[test]
-    fn year_inferred_serialises_as_bool() {
-        let span = Span {
-            first: Some("Sep  9 13:07:09".into()),
-            year_inferred: Some(true),
-            ..Span::default()
-        };
-        let json = serde_json::to_value(span).unwrap();
-        assert_eq!(json["year_inferred"], serde_json::Value::Bool(true));
-    }
-    #[test]
     fn epoch_seconds_iso8601_applies_numeric_offset() {
         assert_eq!(
-            epoch_seconds("2025-09-09T15:07:09+02:00"),
-            epoch_seconds("2025-09-09T13:07:09Z")
+            secs("2025-09-09T15:07:09+02:00"),
+            secs("2025-09-09T13:07:09Z")
         );
         assert_eq!(
-            epoch_seconds("2025-09-09T15:07:09.123+0200"),
-            epoch_seconds("2025-09-09T13:07:09Z")
+            secs("2025-09-09T15:07:09.123+0200"),
+            secs("2025-09-09T13:07:09Z")
         );
     }
 
     #[test]
     fn epoch_seconds_bracketed_clf_applies_offset() {
         assert_eq!(
-            epoch_seconds("[09/Sep/2025:13:07:09 -0700]"),
+            secs("[09/Sep/2025:13:07:09 -0700]"),
             ymd_hms_to_epoch(2025, 9, 9, 20, 7, 9)
         );
     }
 
     #[test]
     fn epoch_seconds_rejects_hour_past_23() {
-        assert_eq!(epoch_seconds("2025-09-09T25:00:00Z"), None);
-    }
-
-    #[test]
-    fn span_of_dated_records_out_of_order_is_not_rolled_a_year() {
-        assert_eq!(
-            span_duration_seconds("2025-09-09T13:07:10", "2025-09-09T13:07:09"),
-            None
-        );
-    }
-
-    #[test]
-    fn histogram_places_rolled_over_january_records_after_december() {
-        let first = "Dec 31 23:00:00";
-        let last = "Jan  1 01:00:00";
-        let mut builder = HistogramBuilder::default();
-        builder.record(epoch_seconds(first).unwrap());
-        builder.record(epoch_seconds(last).unwrap());
-        let (f, l) = span_epochs(first, last).unwrap();
-        let hist = builder.build(f, l).unwrap();
-        assert_eq!(hist.buckets[0], 1, "{:?}", hist.buckets);
-        assert_eq!(*hist.buckets.last().unwrap(), 1, "{:?}", hist.buckets);
+        assert_eq!(secs("2025-09-09T25:00:00Z"), None);
     }
 
     #[test]
@@ -2322,9 +2009,252 @@ mod tests {
         );
     }
 
+    fn secs(ts: &str) -> Option<i64> {
+        read_stamp(ts).map(|r| r.seconds)
+    }
+
+    fn clock_of(ts: &str) -> Clock {
+        read_stamp(ts).unwrap_or_else(|| panic!("{ts} reads")).clock
+    }
+
+    const NO_YEAR_NO_ZONE: Clock = Clock {
+        year: false,
+        zone: false,
+    };
+    const YEAR_NO_ZONE: Clock = Clock {
+        year: true,
+        zone: false,
+    };
+    const YEAR_AND_ZONE: Clock = Clock {
+        year: true,
+        zone: true,
+    };
+
     #[test]
-    fn carries_year_reads_compact_dates_and_skips_fractions() {
-        assert!(carries_year("20250909T130709"));
-        assert!(!carries_year("E0909 13:07:09.2025"));
+    fn a_klog_or_syslog_stamp_states_no_year_and_no_zone() {
+        for ts in ["E0909 13:07:09.181236", "Sep  9 13:07:09"] {
+            assert_eq!(clock_of(ts), NO_YEAR_NO_ZONE, "{ts}");
+        }
+    }
+
+    #[test]
+    fn a_stamp_without_a_year_is_never_placed_on_the_current_one() {
+        let fixed = ymd_hms_to_epoch(YEAR_OF_A_STAMP_WITHOUT_ONE, 9, 9, 13, 7, 9);
+        assert_eq!(secs("E0909 13:07:09.181236"), fixed);
+        assert_eq!(secs("Sep  9 13:07:09"), fixed);
+        assert_eq!(
+            secs("Feb 29 10:00:00"),
+            ymd_hms_to_epoch(2000, 2, 29, 10, 0, 0),
+            "29 February reads without a year"
+        );
+    }
+
+    #[test]
+    fn a_stamp_states_its_zone_only_when_it_writes_one() {
+        assert_eq!(clock_of("2025-09-09T13:07:09Z"), YEAR_AND_ZONE);
+        assert_eq!(clock_of("2025-09-09T13:07:09.5+02:00"), YEAR_AND_ZONE);
+        assert_eq!(clock_of("2025-09-09 13:07:09 UTC"), YEAR_AND_ZONE);
+        assert_eq!(clock_of("1757423229"), YEAR_AND_ZONE);
+        assert_eq!(clock_of("[17/May/2015:08:05:32 +0000]"), YEAR_AND_ZONE);
+        assert_eq!(clock_of("2025-09-09 13:07:09"), YEAR_NO_ZONE);
+        assert_eq!(clock_of("2025-09-09 13:07:09,194"), YEAR_NO_ZONE);
+        assert_eq!(clock_of("2025-09-09 13:07:09 - started"), YEAR_NO_ZONE);
+        assert_eq!(clock_of("2025/09/09 13:07:09"), YEAR_NO_ZONE);
+        assert_eq!(clock_of("20250909T130709"), YEAR_NO_ZONE);
+        assert_eq!(clock_of("Tue Sep 9 13:07:09 2025"), YEAR_NO_ZONE);
+    }
+
+    fn span_of(stamps: &[&str], total_lines: usize) -> (Span, Option<Histogram>) {
+        let mut b = SpanBuilder::default();
+        for s in stamps {
+            b.record(s);
+        }
+        b.build(total_lines)
+    }
+
+    #[test]
+    fn the_span_runs_from_the_earliest_to_the_latest_stamp_not_the_first_and_last_line() {
+        let (span, _) = span_of(
+            &[
+                "2025-09-09T13:07:09Z",
+                "2025-09-09T13:06:00Z",
+                "2025-09-09T13:08:00Z",
+                "2025-09-09T13:07:30Z",
+            ],
+            4,
+        );
+        assert_eq!(span.first.as_deref(), Some("2025-09-09T13:06:00Z"));
+        assert_eq!(span.last.as_deref(), Some("2025-09-09T13:08:00Z"));
+        assert_eq!(span.first_line.as_deref(), Some("2025-09-09T13:07:09Z"));
+        assert_eq!(span.last_line.as_deref(), Some("2025-09-09T13:07:30Z"));
+        assert_eq!(span.duration_seconds, Some(120));
+        assert_eq!(span.in_time_order, Some(false));
+        assert_eq!(span.lines_per_second, Some(4.0 / 120.0));
+    }
+
+    #[test]
+    fn stamps_in_time_order_say_so() {
+        let (span, _) = span_of(
+            &[
+                "2025-09-09T13:07:09Z",
+                "2025-09-09T13:07:09Z",
+                "2025-09-09T13:08:00Z",
+            ],
+            3,
+        );
+        assert_eq!(span.in_time_order, Some(true));
+        assert_eq!(span.duration_seconds, Some(51));
+        assert_eq!(span.year_known, Some(true));
+        assert_eq!(span.zone_known, Some(true));
+    }
+
+    #[test]
+    fn a_yearless_span_is_never_rolled_into_a_next_year() {
+        let (span, _) = span_of(&["I0829 01:12:02.473461", "I0828 06:31:20.695206"], 2);
+        assert_eq!(span.first.as_deref(), Some("I0828 06:31:20.695206"));
+        assert_eq!(span.last.as_deref(), Some("I0829 01:12:02.473461"));
+        assert_eq!(span.duration_seconds, Some(67_242));
+        assert_eq!(span.year_known, Some(false));
+        assert_eq!(span.zone_known, Some(false));
+    }
+
+    #[test]
+    fn a_yearless_span_longer_than_half_a_year_is_unknown_since_it_may_cross_a_year_end() {
+        let (span, hist) = span_of(&["Jan  1 01:01:19", "Aug 29 05:26:17"], 2);
+        assert_eq!(span.first, None);
+        assert_eq!(span.last, None);
+        assert_eq!(span.duration_seconds, None);
+        assert!(hist.is_none(), "{hist:?}");
+        assert_eq!(span.first_line.as_deref(), Some("Jan  1 01:01:19"));
+        assert_eq!(span.compared_lines, 2);
+        let (within, _) = span_of(&["Jan  1 01:01:19", "Jul  1 01:01:19"], 2);
+        assert_eq!(within.duration_seconds, Some(182 * 86_400));
+    }
+
+    #[test]
+    fn stamps_on_two_clocks_are_not_compared_and_the_span_is_the_clock_most_lines_read_on() {
+        let (span, _) = span_of(
+            &[
+                "2026-08-29T01:14:22Z",
+                "2026/08/28 01:15:18",
+                "2026/08/28 01:15:40",
+            ],
+            3,
+        );
+        assert_eq!(span.first.as_deref(), Some("2026/08/28 01:15:18"));
+        assert_eq!(span.last.as_deref(), Some("2026/08/28 01:15:40"));
+        assert_eq!(span.compared_lines, 2);
+        assert_eq!(span.stamped_lines, 3);
+        assert_eq!(span.zone_known, Some(false));
+        assert_eq!(span.first_line.as_deref(), Some("2026-08-29T01:14:22Z"));
+    }
+
+    #[test]
+    fn the_busiest_share_is_out_of_every_line_not_only_the_stamped_ones() {
+        let (_, hist) = span_of(
+            &[
+                "2026-08-26 17:21:55,194",
+                "2026-08-26 17:21:56,000",
+                "2026-08-29 01:11:46,011",
+            ],
+            10,
+        );
+        let hist = hist.expect("three stamps on one clock make a histogram");
+        assert_eq!(hist.lines, 3);
+        assert_eq!(hist.busiest_count, 2);
+        assert!((hist.busiest_pct - 20.0).abs() < 1e-9, "{hist:?}");
+    }
+
+    #[test]
+    fn stamps_that_run_backwards_are_bucketed_between_the_earliest_and_the_latest() {
+        let (_, hist) = span_of(
+            &[
+                "2026-08-29T01:14:22Z",
+                "2026-08-28T01:15:18Z",
+                "2026-08-28T01:15:40Z",
+            ],
+            3,
+        );
+        let hist = hist.expect("a histogram");
+        assert_eq!(hist.buckets.len(), 24, "{hist:?}");
+        assert_eq!(hist.buckets[0], 2, "{hist:?}");
+        assert_eq!(hist.buckets[23], 1, "{hist:?}");
+        assert_eq!(hist.busiest_count, 2);
+    }
+
+    #[test]
+    fn a_log_without_stamps_has_no_clock_facts() {
+        let (span, hist) = span_of(&[], 3);
+        assert_eq!(span, Span::default());
+        assert!(hist.is_none());
+        let json = serde_json::to_value(&span).unwrap();
+        assert!(json.get("year_known").is_none(), "{json}");
+        assert!(json.get("in_time_order").is_none(), "{json}");
+    }
+
+    #[test]
+    fn an_unread_stamp_is_kept_as_written_and_compared_with_nothing() {
+        let (span, hist) = span_of(&["01:11:59.623"], 1);
+        assert_eq!(span.first_line.as_deref(), Some("01:11:59.623"));
+        assert_eq!(span.last_line.as_deref(), Some("01:11:59.623"));
+        assert_eq!(span.first, None);
+        assert_eq!(span.stamped_lines, 1);
+        assert_eq!(span.compared_lines, 0);
+        assert!(hist.is_none());
+    }
+
+    #[test]
+    fn a_template_states_epochs_only_for_stamps_with_a_year_and_a_zone() {
+        let mut tc = TemplateCounts::default();
+        tc.record("a", 2, Some((100, 160, NO_YEAR_NO_ZONE)));
+        tc.record("b", 2, Some((1_000, 1_007, YEAR_AND_ZONE)));
+        tc.record("c", 2, Some((1_000, 1_009, YEAR_NO_ZONE)));
+        let top = tc.build(6);
+        let entry = |t: &str| top.shown.iter().find(|e| e.template == t).unwrap().clone();
+        let a = entry("a");
+        assert_eq!(
+            (a.first_epoch, a.last_epoch, a.span_seconds),
+            (None, None, Some(60))
+        );
+        let b = entry("b");
+        assert_eq!(
+            (b.first_epoch, b.last_epoch, b.span_seconds),
+            (Some(1_000), Some(1_007), Some(7))
+        );
+        let c = entry("c");
+        assert_eq!(
+            (c.first_epoch, c.last_epoch, c.span_seconds),
+            (None, None, Some(9))
+        );
+    }
+
+    #[test]
+    fn a_template_seen_on_two_clocks_states_no_range() {
+        let mut tc = TemplateCounts::default();
+        tc.record("a", 1, Some((100, 100, NO_YEAR_NO_ZONE)));
+        tc.record("a", 1, Some((5, 5, YEAR_AND_ZONE)));
+        tc.record("b", 1, Some((100, 100, YEAR_AND_ZONE)));
+        tc.record("b", 1, Some((90, 130, YEAR_AND_ZONE)));
+        let top = tc.build(4);
+        assert_eq!(top.shown[0].template, "a");
+        assert_eq!(top.shown[0].span_seconds, None);
+        assert_eq!(top.shown[1].span_seconds, Some(40));
+        assert_eq!(top.shown[1].first_epoch, Some(90));
+    }
+
+    #[test]
+    fn the_text_briefing_states_no_time_and_no_tables() {
+        let out = render_text(&fixture_briefing());
+        for gone in [
+            "span:",
+            "shape:",
+            "top templates",
+            "rare:",
+            "tokens:",
+            "E0909",
+        ] {
+            assert!(!out.contains(gone), "{gone} left the text briefing: {out}");
+        }
+        assert_eq!(out.lines().count(), 5, "{out}");
     }
 }

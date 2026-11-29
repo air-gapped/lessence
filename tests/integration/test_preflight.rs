@@ -135,33 +135,46 @@ const ISO_INVENTED: &str = "\
 ";
 
 #[test]
-fn year_inferred_true_for_klog_in_preflight_and_summary() {
+fn year_unknown_for_klog_in_preflight_and_summary() {
     let pre = run_preflight(KLOG_INVENTED, &[]);
-    assert_eq!(pre["span"]["year_inferred"], serde_json::Value::Bool(true));
+    assert_eq!(pre["span"]["year_known"], serde_json::Value::Bool(false));
+    assert_eq!(pre["span"]["zone_known"], serde_json::Value::Bool(false));
     let sum = run_json_summary(KLOG_INVENTED);
     assert_eq!(
-        sum["briefing"]["span"]["year_inferred"],
-        serde_json::Value::Bool(true),
-        "{sum}"
-    );
-}
-
-#[test]
-fn year_inferred_false_for_iso8601_in_preflight_and_summary() {
-    let pre = run_preflight(ISO_INVENTED, &[]);
-    assert_eq!(pre["span"]["year_inferred"], serde_json::Value::Bool(false));
-    let sum = run_json_summary(ISO_INVENTED);
-    assert_eq!(
-        sum["briefing"]["span"]["year_inferred"],
+        sum["briefing"]["span"]["year_known"],
         serde_json::Value::Bool(false),
         "{sum}"
     );
+    let shown = sum["briefing"]["templates"]["shown"][0].clone();
+    assert!(
+        shown["first_epoch"].is_null(),
+        "no epoch is stated for a stamp without a year: {shown}"
+    );
+    assert_eq!(shown["span_seconds"], 3, "{shown}");
 }
 
 #[test]
-fn year_inferred_absent_without_timestamps() {
+fn year_and_zone_known_for_iso8601_in_preflight_and_summary() {
+    let pre = run_preflight(ISO_INVENTED, &[]);
+    assert_eq!(pre["span"]["year_known"], serde_json::Value::Bool(true));
+    assert_eq!(pre["span"]["zone_known"], serde_json::Value::Bool(true));
+    let sum = run_json_summary(ISO_INVENTED);
+    assert_eq!(
+        sum["briefing"]["span"]["year_known"],
+        serde_json::Value::Bool(true),
+        "{sum}"
+    );
+    assert_eq!(
+        sum["briefing"]["templates"]["shown"][0]["first_epoch"], 1_712_909_701,
+        "{sum}"
+    );
+}
+
+#[test]
+fn year_known_absent_without_timestamps() {
     let pre = run_preflight("plain line one\nplain line two\nplain line three\n", &[]);
-    assert!(pre["span"].get("year_inferred").is_none(), "{pre}");
+    assert!(pre["span"].get("year_known").is_none(), "{pre}");
+    assert!(pre["span"].get("zone_known").is_none(), "{pre}");
 }
 
 fn run_raw(args: &[&str], input: &str) -> std::process::Output {

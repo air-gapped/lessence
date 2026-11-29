@@ -197,26 +197,31 @@ template shows a placeholder or a literal word whose scope is unclear.
 
 ## Reading a group's time range
 
-A group's first and last timestamp are shown as the log wrote them. Its
-spread between them is in the JSON `time_range.buckets`: member counts per
-bucket on the briefing histogram's grid (same `bucket_seconds`, same
-indices), present when 3 or more members carry a timestamp in more than one
-bucket. Lines without a parseable timestamp are not counted. A group is
-**bunched** when it has at least 10 timestamped members over at least 4
-buckets of its own span, and the shortest run of buckets holding 90% of them
-covers at most a quarter of that span, both in buckets and in the seconds
-between the run's first and last member. A bunched group's marker, in the
-folded text and in the overview, names the run:
+The text shows a group's timestamps exactly as the log wrote them: the
+stamp on its first line and the stamp on its last line, nothing computed.
+When a line carries two clocks, its own is the one a time field holds
+(`time`, `ts`, `timestamp`, `@timestamp`, `@t`, `datetime`, `asctime`);
+otherwise the first stamp on the line.
 
-```
-[+98 similar | 2026-09-09T09:00:00Z → 2026-09-09T16:58:14Z | 98% in 16:55–16:58 | ipv4×4]
-[100x] id=0 2026-09-09T09:00:00Z → 2026-09-09T16:58:14Z | 98% in 16:55–16:58
+Everything computed from the stamps is in the JSON. `time_range.first_seen`
+and `last_seen` are the group's earliest and latest stamp. `time_range.buckets`
+counts members per bucket on the briefing histogram's grid (same
+`bucket_seconds`, same indices), present when 3 or more members carry a
+stamp on the briefing's clock in more than one bucket. Lines without a
+readable stamp are not counted. A group is **bunched** (`time_range.bunched`)
+when it has at least 10 such members over at least 4 buckets of its own span,
+and the shortest run of buckets holding 90% of them covers at most a quarter
+of that span, both in buckets and in the seconds between the run's first and
+last member:
+
+```json
+"bunched":{"first_bucket":23,"last_bucket":23,"members":98,"pct":98,"from":"16:55","to":"16:58"}
 ```
 
-The percentage is rounded down. The times are clock times when every member
-falls on one date, and carry the date otherwise (the year only when the log's
-stamps state one). A run inside one day names that day once:
-`2026-08-26 07:53–12:39`. The rule is fixed; no flag changes it.
+`pct` is rounded down. `from` and `to` are clock times when every member
+falls on one date, and carry the date otherwise (the year only when the
+stamps state one); they are in UTC when the stamps state a zone, and the
+log's own wall clock when they do not. The rule is fixed; no flag changes it.
 
 ## CI Integration
 

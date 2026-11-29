@@ -8,15 +8,9 @@ $ lessence kubelet.log
 
 --- lessence briefing: kubelet_2k.log (2,000 lines)
 map: 64 events below, every one on its own line (errors and warnings first); if you cut this output with head, the rest is missing — read it all, or read the raw log at the L<n> line numbers; report: no report saved; --report DIR keeps one
-span:    E0909 13:07:09.181236 → E0909 13:21:46.847407  (14m 37s, 2.281 lines/s)
-shape:   █▇▇▆▆▆▆▅▇▆█▅▇▅▇▆▆▇▅▇▆▇▅▅  busiest 09-09 13:07 +37s holds 70 (5.8%)
 format:  plain 2,000 (100%)
 levels:  error 925 (78.9%), warn 68 (5.8%), info 179 (15.3%) — on 1,172 lines (59%)
-top templates (10 of 64, 67.2% of all lines):
-   13.1%  261                	Is the agent running?
-   13.1%  261                	rpc error: code = Unknown desc = failed to setup network for sandbox "<HASH>": plugin type=<QUOTED_…
-    8.7%  174                 > pod="<NAMESPACE>/<POD_NAME>"
-...
+---
 report: no report saved; --report DIR keeps one  input: complete  groups: 64 total, 64 selected, 64 printed, 0 omitted
 [1x] id=47 error L401 E0909 13:09:50.908718 → E0909 13:09:50.908718  <TIMESTAMP>    <PID> event.go:307] "Unable to write event (retry limit exceeded!)" event=<  variation: not recorded (not computed for this group, or none)
 [1x] id=56 error L837 E0909 13:13:19.169101 → E0909 13:13:19.169101  <TIMESTAMP>    <PID> event.go:307] "Unable to write event (retry limit exceeded!)" event="<EVENT_OBJECT>,InvolvedObject:ObjectReference{Kind:Pod,Namespace:<NAMESPACE>,Name:<POD_NAME>,UID:<UUID>,APIVersion:v1,ResourceVersion:<NUMBER>,FieldPath:spec.initContainers{config},},Reason:BackOff,Message:Back-off restarting failed container config in pod cilium-kh8lj_kube-system(<UUID>),Source:EventSource{Component:kubelet,Host:epyc,},FirstTimestamp:<TIMESTAMP> UTC m=+<DECIMAL>,LastTimestamp:<TIMESTAMP> UTC m=+<DECIMAL>,Count:1,Type:Warning,EventTime:<TIMESTAMP> UTC,Series:nil,Action:,Related:nil,ReportingController:kubelet,ReportingInstance:epyc,}"  variation: not recorded (not computed for this group, or none)
@@ -35,7 +29,7 @@ log: the **briefing** (the summary block at the top), the **locator** (the line
 counting the groups), and every **group** (one distinct event) on one line.
 Error and warn groups come first, then the rarest, then the rest. Each line
 carries the count, the level, the first source line (`L1234`, ready for
-`sed -n 1234p`), the time span, the whole template and the top values of each
+`sed -n 1234p`), the timestamps of its first and last line as written, the whole template and the top values of each
 varying slot. Folding makes it short; nothing is left out. A default run saves
 no file.
 

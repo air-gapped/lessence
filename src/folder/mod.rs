@@ -470,11 +470,9 @@ pub struct FoldingStats {
     pub level_debug: usize,
     pub level_trace: usize,
     pub level_lines_with_level: usize,
-    pub span_first: Option<String>,
-    pub span_last: Option<String>,
+    pub span: crate::briefing::SpanBuilder,
     pub template_counts: crate::briefing::TemplateCounts,
-    pub histogram: crate::briefing::HistogramBuilder,
-    pub(crate) timeline_grid: Option<crate::briefing::Grid>,
+    pub(crate) timeline_grid: Option<(crate::briefing::Clock, crate::briefing::Grid)>,
     pub(crate) cardinality: ahash::AHashMap<StatsBucket, crate::briefing::ExactThenHll>,
 }
 
@@ -513,17 +511,8 @@ impl FoldingStats {
         level
     }
 
-    fn record_span(&mut self, tokens: &[Token]) -> Option<i64> {
-        let ts = first_timestamp_in(tokens)?;
-        if self.span_first.is_none() {
-            self.span_first = Some(ts.clone());
-        }
-        let epoch = crate::briefing::epoch_seconds(&ts);
-        if let Some(epoch) = epoch {
-            self.histogram.record(epoch);
-        }
-        self.span_last = Some(ts);
-        epoch
+    fn record_span(&mut self, tokens: &[Token], line: &str) -> Option<crate::briefing::Reading> {
+        self.span.record(own_timestamp_in(tokens, line)?)
     }
 
     fn token_classes(&self) -> [(&'static str, StatsBucket, usize); 23] {
@@ -675,6 +664,8 @@ struct LineRef {
 struct TimeRange {
     first_seen: Option<String>,
     last_seen: Option<String>,
+    first_line: Option<String>,
+    last_line: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     bucket_seconds: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -744,21 +735,90 @@ fn token_type_name(token: &Token) -> &'static str {
     token.facts().machine_name
 }
 
-fn first_timestamp_in(tokens: &[Token]) -> Option<String> {
-    tokens.iter().find_map(|t| match t {
-        Token::Timestamp(s) => Some(s.clone()),
-        _ => None,
+const TIME_FIELD_KEYS: [&str; 7] = [
+    "time",
+    "ts",
+    "timestamp",
+    "@timestamp",
+    "@t",
+    "datetime",
+    "asctime",
+];
+
+fn key_before_value(head: &str) -> Option<&str> {
+    let head = head.strip_suffix('"').unwrap_or(head).trim_end();
+    let head = head
+        .strip_suffix(':')
+        .or_else(|| head.strip_suffix('='))?
+        .trim_end();
+    let head = head.strip_suffix('"').unwrap_or(head);
+    let start = head
+        .char_indices()
+        .rev()
+        .find(|&(_, c)| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '@' | '.' | '-')))
+        .map_or(0, |(at, c)| at + c.len_utf8());
+    Some(&head[start..]).filter(|key| !key.is_empty())
+}
+
+fn held_by_a_time_field(line: &str, stamp: &str) -> bool {
+    line.match_indices(stamp).any(|(at, _)| {
+        key_before_value(&line[..at])
+            .is_some_and(|key| TIME_FIELD_KEYS.iter().any(|t| t.eq_ignore_ascii_case(key)))
     })
 }
 
-fn group_epoch_range(group: &PatternGroup) -> (Option<i64>, Option<i64>) {
-    let first = first_timestamp_in(&group.first().tokens)
-        .as_deref()
-        .and_then(crate::briefing::epoch_seconds);
-    let last = first_timestamp_in(&group.last().tokens)
-        .as_deref()
-        .and_then(crate::briefing::epoch_seconds);
-    (first, last)
+fn own_timestamp_in<'t>(tokens: &'t [Token], line: &str) -> Option<&'t str> {
+    let mut stamps = tokens.iter().filter_map(|t| match t {
+        Token::Timestamp(s) => Some(s.as_str()),
+        _ => None,
+    });
+    let first = stamps.next()?;
+    let Some(second) = stamps.next() else {
+        return Some(first);
+    };
+    [first, second]
+        .into_iter()
+        .chain(stamps)
+        .find(|stamp| held_by_a_time_field(line, stamp))
+        .or(Some(first))
+}
+
+fn line_stamp(line: &LogLine) -> Option<String> {
+    own_timestamp_in(&line.tokens, &line.original).map(str::to_string)
+}
+
+#[derive(Clone, Copy)]
+struct StampRange<'g> {
+    earliest: &'g str,
+    latest: &'g str,
+}
+
+fn group_range(group: &PatternGroup) -> Option<(i64, i64, crate::briefing::Clock)> {
+    group
+        .timeline
+        .range()
+        .filter(|&(earliest, latest, clock)| crate::briefing::comparable(earliest, latest, clock))
+}
+
+fn member_stamp_at<'g>(
+    mut members: impl Iterator<Item = &'g LogLine>,
+    seconds: i64,
+    clock: crate::briefing::Clock,
+) -> Option<&'g str> {
+    members.find_map(|line| {
+        let stamp = own_timestamp_in(&line.tokens, &line.original)?;
+        crate::briefing::read_stamp(stamp)
+            .filter(|r| r.seconds == seconds && r.clock == clock)
+            .map(|_| stamp)
+    })
+}
+
+fn group_stamp_range(group: &PatternGroup) -> Option<StampRange<'_>> {
+    let (earliest_at, latest_at, clock) = group_range(group)?;
+    Some(StampRange {
+        earliest: member_stamp_at(group.lines.iter(), earliest_at, clock)?,
+        latest: member_stamp_at(group.lines.iter().rev(), latest_at, clock)?,
+    })
 }
 
 const ROLLUP_K: usize = 7;
@@ -2891,23 +2951,11 @@ fn seed_for_group(normalized: &str) -> u64 {
     fnv1a(normalized.as_bytes())
 }
 
-#[cfg(test)]
 fn render_compact_marker(
     count: usize,
     rollup: &GroupRollup,
     first_ts: Option<&str>,
     last_ts: Option<&str>,
-    inline_threshold: usize,
-) -> String {
-    render_compact_marker_with(count, rollup, first_ts, last_ts, None, inline_threshold)
-}
-
-fn render_compact_marker_with(
-    count: usize,
-    rollup: &GroupRollup,
-    first_ts: Option<&str>,
-    last_ts: Option<&str>,
-    bunched: Option<&str>,
     inline_threshold: usize,
 ) -> String {
     let mut out = format!("[+{count} similar");
@@ -2917,10 +2965,6 @@ fn render_compact_marker_with(
         out.push_str(a);
         out.push_str(" → ");
         out.push_str(b);
-        if let Some(clause) = bunched {
-            out.push_str(" | ");
-            out.push_str(clause);
-        }
     }
 
     let worthy: Vec<(&&'static str, &VariationEntry)> = rollup
@@ -3508,7 +3552,7 @@ impl PatternFolder {
         &mut self,
         normalized_line: LogLine,
         location: Option<LineLocation>,
-        epoch: Option<i64>,
+        epoch: Option<crate::briefing::Reading>,
     ) {
         let mut edits = Vec::new();
         let mut false_claim = false;
@@ -3562,7 +3606,9 @@ impl PatternFolder {
 
         if let Some(index) = match_index {
             if let Some(epoch) = epoch {
-                self.buffer[index].timeline.record(epoch);
+                self.buffer[index]
+                    .timeline
+                    .record(epoch.seconds, epoch.clock);
             }
             let location = location
                 .unwrap_or_else(|| LineLocation::new(SourceId::STDIN, self.position_counter));
@@ -3600,7 +3646,7 @@ impl PatternFolder {
             group.nearest = nearest;
             group.refugee = false_claim;
             if let Some(epoch) = epoch {
-                group.timeline.record(epoch);
+                group.timeline.record(epoch.seconds, epoch.clock);
             }
             if let Some(line_no) = distill_line_no {
                 group.member_line_nos.push(line_no);
@@ -3774,11 +3820,7 @@ impl PatternFolder {
     }
 
     fn fix_timeline_grid(&mut self) {
-        let span = match (&self.stats.span_first, &self.stats.span_last) {
-            (Some(first), Some(last)) => crate::briefing::span_epochs(first, last),
-            _ => None,
-        };
-        self.stats.timeline_grid = span.and_then(|(f, l)| self.stats.histogram.grid(f, l));
+        self.stats.timeline_grid = self.stats.span.grid();
     }
 
     pub fn finish(&mut self) -> Result<Vec<String>> {
@@ -3892,13 +3934,10 @@ impl PatternFolder {
             } else {
                 self.json_omitted_error_warn += usize::from(group.is_error_or_warn());
                 self.account_savings(&group);
-                let (first_epoch, last_epoch) = group_epoch_range(&group);
-                self.stats.template_counts.record(
-                    group.template(),
-                    group.count(),
-                    first_epoch,
-                    last_epoch,
-                );
+                let range = group_range(&group);
+                self.stats
+                    .template_counts
+                    .record(group.template(), group.count(), range);
             }
         }
 
@@ -4014,7 +4053,9 @@ impl PatternFolder {
         normalized_line.level = self
             .stats
             .record_briefing_line(&normalized_line.tokens, &normalized_line.original);
-        let epoch = self.stats.record_span(&normalized_line.tokens);
+        let epoch = self
+            .stats
+            .record_span(&normalized_line.tokens, &normalized_line.original);
 
         self.cluster_line_timed(normalized_line, location, epoch);
         Ok(())

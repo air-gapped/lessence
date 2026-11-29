@@ -196,10 +196,6 @@ fn readme_headline_example() {
             size_re.replace(&l, "size: <n> bytes").into_owned()
         })
         .collect();
-    let at =
-        |pred: &dyn Fn(&str) -> bool| lines.iter().position(|l| pred(l)).expect("overview shape");
-    let top = at(&|l| l.starts_with("top templates"));
-    let locator = at(&|l| l.starts_with("report: "));
     let third_group = lines
         .iter()
         .enumerate()
@@ -219,12 +215,9 @@ fn readme_headline_example() {
             block.push('\n');
         }
     };
-    let briefing_head_and_three_top_templates = 0..top + 4;
-    let locator_and_first_two_groups = locator..third_group;
+    let briefing_locator_and_first_two_groups = 0..third_group;
     let locator_again = last_locator..last_locator + 1;
-    show(&mut block, briefing_head_and_three_top_templates);
-    block.push_str("...\n");
-    show(&mut block, locator_and_first_two_groups);
+    show(&mut block, briefing_locator_and_first_two_groups);
     block.push_str("...\n");
     show(&mut block, locator_again);
     block.pop();

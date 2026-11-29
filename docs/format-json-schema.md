@@ -72,7 +72,9 @@ Two record types, discriminated by the `type` field:
   },
   "time_range": {
     "first_seen": "E0909 13:07:09",
-    "last_seen": "E0909 13:45:17"
+    "last_seen": "E0909 13:45:17",
+    "first_line": "E0909 13:07:09",
+    "last_line": "E0909 13:45:17"
   },
   "variation": {
     "HASH": {
@@ -115,11 +117,13 @@ Two record types, discriminated by the `type` field:
 | `last.source` | string \| null | Source of the group's last representative, with the same semantics as `first.source`. A group can span input files. |
 | `last.line` | string | The most recent line added to this group (before it flushed). Same semantics as `first.line`. |
 | `last.line_no` | integer | Exact 1-indexed line number within `last.source`, or within stdin when `source` is null. |
-| `time_range.first_seen` | string \| null | Raw string of the first `Token::Timestamp` in the group's first line, or null if no timestamp was detected. Not parsed. |
-| `time_range.last_seen` | string \| null | Same, for the group's last line. |
+| `time_range.first_seen` | string \| null | The group's earliest stamp, as written: each member's own stamp (see `first_line`) is read, and the earliest to the second is kept. `null` when no member's stamp can be read, when the members' stamps read on two clocks (one states a zone or a year the other does not), or when yearless stamps lie more than 182 days apart, so that they may cross a year end. |
+| `time_range.last_seen` | string \| null | The group's latest stamp, as written; `null` with `first_seen`. |
+| `time_range.first_line` | string \| null | The stamp on the group's first line, exactly as written; the text map and the folded text print it. A line with two or more stamps is stamped by the one a time field holds (`time`, `ts`, `timestamp`, `@timestamp`, `@t`, `datetime`, `asctime`, any case), else by its first. `null` when the line has no stamp. |
+| `time_range.last_line` | string \| null | The same for the group's last line. |
 | `time_range.bucket_seconds` | integer, optional | Width of a bucket in `time_range.buckets`: always the briefing's `histogram.bucket_seconds`. Present together with `buckets`. |
-| `time_range.buckets` | array of integers, optional | The group's timestamped members per bucket, on the briefing histogram's grid: same length, and `buckets[i]` covers the same seconds as `briefing.histogram.buckets[i]` (from `span.first`, lines outside the span clamped to the first or last bucket as there). Never exceeds the log-wide count in any bucket; sums to the members whose timestamp places on a clock. Absent when fewer than 3 members do, or when they all fall in one bucket. |
-| `time_range.bunched` | object, optional | Present only when the group is bunched: at least 10 timestamped members over at least 4 buckets of its own span (first to last non-empty bucket), and the shortest run of consecutive buckets holding ≥ 90% of them covers at most a quarter of that span — in buckets, and in the seconds between the run's first and last member against the group's. Fields: `first_bucket`, `last_bucket` (inclusive indices into `buckets`), `members` (in the run), `pct` (`members` as a percentage of timestamped members, rounded down), `from`, `to` (the run's first and last member's time as the text clause writes them: `HH:MM` when the group stays on one date, else with the date, the year only when the stamps carry one; seconds when the two would otherwise read the same). The text marker and the overview print it as `98% in 16:55–16:58`. |
+| `time_range.buckets` | array of integers, optional | The group's timestamped members per bucket, on the briefing histogram's grid: same length, and `buckets[i]` covers the same seconds as `briefing.histogram.buckets[i]` (from the earliest stamp `span.first`). Only a group whose members' stamps all read on the briefing's clock has buckets. Never exceeds the log-wide count in any bucket; sums to the members whose timestamp places on a clock. Absent when fewer than 3 members do, or when they all fall in one bucket. |
+| `time_range.bunched` | object, optional | Present only when the group is bunched: at least 10 timestamped members over at least 4 buckets of its own span (first to last non-empty bucket), and the shortest run of consecutive buckets holding ≥ 90% of them covers at most a quarter of that span — in buckets, and in the seconds between the run's first and last member against the group's. Fields: `first_bucket`, `last_bucket` (inclusive indices into `buckets`), `members` (in the run), `pct` (`members` as a percentage of timestamped members, rounded down), `from`, `to` (the run's first and last member's time: `HH:MM` when the group stays on one date, else with the date, the year only when the stamps state one; seconds when the two would otherwise read the same; in UTC when the stamps state a zone, else the log's own wall clock). The text prints no run. |
 | `variation` | object | Per-token-type rollup metadata. See below. |
 
 ### `variation` sub-schema
@@ -328,9 +332,10 @@ one exception: `summary.elapsed_ms`. All other fields are reproducible:
   normalized template via FNV-1a. Same template → same seed → same
   draw. Drawn samples are additionally sorted lexicographically to
   neutralise HashSet iteration order.
-- `first_seen` / `last_seen` are raw strings from the input. Trusted
-  as input order, not parsed — so concurrent multi-source logs where
-  input order ≠ chronological order will show that in the field.
+- `first_seen` / `last_seen` / `first_line` / `last_line` are strings
+  copied from the input. `first_seen` and `last_seen` are chosen by the
+  time they state, `first_line` and `last_line` by line order — in a
+  multi-source log out of time order the two pairs differ.
 
 To verify determinism:
 
@@ -513,9 +518,15 @@ both gone; `Briefing` replaces them everywhere.
   "span": {
     "first": "E0909 13:07:09.181236",
     "last": "E0920 14:52:55.728948",
+    "first_line": "E0909 13:07:09.181236",
+    "last_line": "E0920 14:52:55.728948",
     "duration_seconds": 956746,
-    "lines_per_second": 0.004129622700277817,
-    "year_inferred": true
+    "lines_per_second": 0.0041,
+    "stamped_lines": 3951,
+    "compared_lines": 3930,
+    "in_time_order": true,
+    "year_known": false,
+    "zone_known": false
   },
   "format": {"json": 0, "logfmt": 50, "plain": 3901, "dominant": "plain", "mixed": false},
   "levels": {
@@ -529,8 +540,8 @@ both gone; `Briefing` replaces them everywhere.
         "count": 713,
         "pct": 18.046064287522146,
         "template": "<TIMESTAMP>    <PID> reconciler_common.go:<LINE>] \"operationExecutor...\"",
-        "first_epoch": 1788986556,
-        "last_epoch": 1789897999,
+        "first_epoch": null,
+        "last_epoch": null,
         "span_seconds": 911443
       }
     ],
@@ -545,9 +556,10 @@ both gone; `Briefing` replaces them everywhere.
   "histogram": {
     "bucket_seconds": 924398,
     "buckets": [441, 30, 30, 95],
+    "lines": 596,
     "busiest_index": 0,
     "busiest_count": 441,
-    "busiest_pct": 23.824959481361425
+    "busiest_pct": 11.16
   }
 }
 ```
@@ -558,17 +570,21 @@ both gone; `Briefing` replaces them everywhere.
 |---|---|---|
 | `source` | string \| null | Input filename, or `null` for stdin. |
 | `lines` | integer | Total input lines. |
-| `span.first` / `span.last` | string \| null | Raw first/last timestamp string, unparsed. `null` on both when no line carried a recognised timestamp — nothing else in `span` is meaningful then. |
-| `span.duration_seconds` | integer \| null | `last - first` in seconds. `null` when either endpoint is missing or the pair is unparseable. |
-| `span.year_inferred` | boolean | `true` when `span.first` or `span.last` carries no year (klog, BSD syslog), so the epochs in the briefing were placed on the current UTC year; `false` when both endpoints state their own year. Absent when `span` has no timestamps. See "Year inference". |
-| `span.lines_per_second` | number \| null | `lines / duration_seconds`. `null` when duration is `null` or 0. A low rate on a long span (kubelet: 0.004 lines/s over 11 days) says this is a sparse control-plane log, not a busy one — don't expect a hot loop. |
+| `span.first` / `span.last` | string \| null | The earliest and the latest stamp, as written, among the compared lines (to the second). `null` when no stamp could be read, or when the compared stamps carry no year and lie more than 182 days apart (they may cross a year end). |
+| `span.first_line` / `span.last_line` | string \| null | The stamp on the first and on the last stamped line, as written, whatever its time. `null` when no line carried a recognised timestamp. |
+| `span.stamped_lines` | integer | Lines that carry a stamp of their own (see `time_range.first_line` for which stamp a line with two clocks gets). |
+| `span.compared_lines` | integer | The stamped lines the span compares: those whose stamps read on one clock, the one most stamped lines read on. A stamp states a year or not, and a zone or not; stamps that differ in either are never compared, and a stamp with no date at all (`01:11:19.28`) is read on none. |
+| `span.in_time_order` | boolean | `false` when a compared stamp is earlier than the one before it. Absent with no compared line. |
+| `span.year_known` / `span.zone_known` | boolean | Whether the compared stamps state a year and a zone. lessence supplies neither: with `year_known: false` the durations hold, and no date is absolute. Absent with no compared line. See "Stamps without a year or a zone". |
+| `span.duration_seconds` | integer \| null | `last - first` in seconds. `null` with `first`. |
+| `span.lines_per_second` | number \| null | `compared_lines / duration_seconds`. `null` when duration is `null` or 0. A low rate on a long span (kubelet: 0.004 lines/s over 11 days) says this is a sparse control-plane log, not a busy one — don't expect a hot loop. |
 | `format.json` / `.logfmt` / `.plain` | integer | Line counts by surface format. |
 | `format.dominant` | string | `"json"`, `"logfmt"`, or `"plain"` — the largest of the three. Decide `jq` vs `awk`/`grep` from this before the first command. |
 | `format.mixed` | boolean | `true` when more than one format is present in meaningful proportion — a single pipeline won't parse every line uniformly. |
 | `levels.fatal`/`error`/`warn`/`info`/`debug`/`trace` | integer | Counts by severity. |
 | `levels.lines_with_level` | integer | How many lines carried a recognisable level at all — the denominator for the per-severity percentages, and usually less than `lines`. Compare it to `lines`: a low ratio means most lines are unleveled and a `grep -i error` sweep alone will miss context. |
 | `templates.total_groups` | integer | Total distinct templates found, shown or not. |
-| `templates.shown` | array | Up to 10 templates, by count descending, each with `count`, `pct` (of all lines), `template`, and `first_epoch`/`last_epoch`/`span_seconds` (all `null` together when no member carried a timestamp). `span_seconds: 0` means every member landed in the same second — read as "in <1s" (an instant, likely one triggering event); a large `span_seconds` means "over &lt;duration&gt;" (routine, recurring). Rank by `span_seconds`, not `count`, to find the one-off among the housekeeping. |
+| `templates.shown` | array | Up to 10 templates, by count descending, each with `count`, `pct` (of all lines), `template`, and `span_seconds` (the seconds between its earliest and latest member's stamp; `null` when no member's stamp can be read or its stamps read on two clocks) and `first_epoch`/`last_epoch` (Unix seconds of those two, given only when the stamps state a year and a zone, else `null`). `span_seconds: 0` means every member landed in the same second — read as "in <1s" (an instant, likely one triggering event); a large `span_seconds` means "over &lt;duration&gt;" (routine, recurring). Rank by `span_seconds`, not `count`, to find the one-off among the housekeeping. |
 | `templates.shown_share_pct` | number | Percent of all lines the shown templates account for together. |
 | `templates.truncated` | boolean | `true` once distinct templates exceeded the internal cap (8192) — `total_groups` undercounts past that point. |
 | `templates.singletons` | integer | Templates occurring exactly once — the tail the top-10 table can't show. Nonzero means there is rare signal worth a second pass even after reading the top templates. |
@@ -577,29 +593,25 @@ both gone; `Briefing` replaces them everywhere.
 | `tokens[].occurrences` | integer | Total times this class appeared across all lines. |
 | `tokens[].distinct` | integer | Distinct values seen — exact while `distinct_exact` is `true`; an HLL estimate (accurate to a few percent) once the class crosses 2048 distinct values. |
 | `tokens[].distinct_exact` | boolean | `false` marks an HLL estimate (rendered with a `~` in text mode). |
-| `histogram` | object \| null | `null` when `span.duration_seconds` is `null` — a histogram needs a clock. Otherwise a run-length time histogram, oldest-first, at most 24 buckets spanning `span.first..=span.last`. |
+| `histogram` | object \| null | `null` when `span.duration_seconds` is `null` — a histogram needs a clock. Otherwise the compared lines per time bucket, oldest first, at most 24 buckets spanning `span.first..=span.last` (earliest to latest, whatever the line order). |
 | `histogram.bucket_seconds` | integer | Width of each bucket in seconds. |
+| `histogram.lines` | integer | Lines in the buckets: `span.compared_lines`. |
 | `histogram.buckets` | array of integers | Line count per bucket, oldest first. |
 | `histogram.busiest_index` | integer | Index into `buckets` of the busiest one. |
 | `histogram.busiest_count` | integer | Its line count. |
-| `histogram.busiest_pct` | number | That count as a percent of all bucketed lines. |
+| `histogram.busiest_pct` | number | That count as a percent of every input line (`lines`), stamped or not. |
 
-### Year inference
+### Stamps without a year or a zone
 
-`span.duration_seconds` and the histogram's bucket placement are unaffected by
-the source format's year handling. Two raw timestamp shapes carry no year of
-their own — klog/glog (`E0909 13:07:09`) and syslog BSD (`Sep  9 13:07:09`) —
-so `epoch_seconds` stamps them with the current UTC year to place them on a
-clock; the duration/histogram arithmetic is correct regardless, since it only
-needs a consistent clock, not the *right* year. The text renderer's busiest-
-bucket label reflects this: `--preflight`'s JSON has no such label to worry
-about (it reports only the epoch-derived numbers above), but the stderr
-briefing's `shape:` line prints `MM-DD HH:MM` instead of `YYYY-MM-DD HH:MM`
-for a year-less source, rather than printing an inferred year as if the log
-had stated it.
-
-When `span.year_inferred` is `true`, `templates.shown[].first_epoch` and
-`last_epoch` are good for differences and ordering, not as absolute dates.
+klog/glog (`E0909 13:07:09`), BSD syslog (`Sep  9 13:07:09`) and many
+application formats (`2025-09-09 13:07:09,194`) state no year, no zone, or
+neither. lessence never supplies one: no current year, no year roll-over, no
+assumed zone. Stamps on one clock are compared with each other only, so
+durations, ordering, the histogram and a group's buckets hold, and
+`span.year_known` / `span.zone_known` say what the stamps did not state.
+Unix seconds (`templates.shown[].first_epoch`, `last_epoch`) are given only
+for stamps that state both. Yearless stamps more than 182 days apart may cross
+a year end; their span is `null`.
 
 ## See also
 

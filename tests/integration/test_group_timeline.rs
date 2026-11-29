@@ -106,7 +106,7 @@ fn marker_with<'a>(text: &'a str, word: &str) -> &'a str {
 }
 
 #[test]
-fn a_bursty_group_gets_the_clause_and_its_buckets() {
+fn a_bursty_group_gets_its_buckets_in_json_and_only_its_written_stamps_in_text() {
     let log = steady_heartbeat_and_bunched_refusal_log();
     let recs = records(&["--format", "json", "--threads", "1"], &log);
     let refused = group_matching(&recs, "refused");
@@ -133,19 +133,17 @@ fn a_bursty_group_gets_the_clause_and_its_buckets() {
     let text = run(&["--no-report", "-q", "--threads", "1"], &log);
     let marker = marker_with(&text, "refused");
     assert!(
-        marker.starts_with(
-            "[+98 similar | 2026-09-09T09:00:00Z → 2026-09-09T16:58:14Z | 98% in 16:55\u{2013}16:58 | "
-        ),
+        marker.starts_with("[+98 similar | 2026-09-09T09:00:00Z → 2026-09-09T16:58:14Z | "),
         "{marker}"
     );
+    assert!(!marker.contains("% in "), "{marker}");
 
     let overview = run(&["-q", "--threads", "1"], &log);
     assert!(
-        overview.contains(
-            "[100x] id=0 error L1 2026-09-09T09:00:00Z → 2026-09-09T16:58:14Z | 98% in 16:55\u{2013}16:58  "
-        ),
-        "the default overview carries the same bunched clause on the group's line: {overview}"
+        overview.contains("[100x] id=0 error L1 2026-09-09T09:00:00Z → 2026-09-09T16:58:14Z  "),
+        "the default overview prints the first and last line's stamps as written: {overview}"
     );
+    assert!(!overview.contains("% in "), "{overview}");
 }
 
 #[test]
@@ -304,6 +302,162 @@ fn the_timeline_is_the_same_at_every_thread_count_and_mode() {
     }
     let text = |threads: &str| run(&["--no-report", "-q", "--threads", threads], &log);
     let t1 = text("1");
-    assert!(t1.contains("% in "), "{t1}");
+    assert!(!t1.contains("% in "), "{t1}");
     assert_eq!(text("4"), t1);
+}
+
+fn distilled_corpora() -> Option<Vec<std::path::PathBuf>> {
+    let dir = crate::common::require_example("examples/distilled")?;
+    drop(dir);
+    let mut corpora: Vec<std::path::PathBuf> = std::fs::read_dir("examples/distilled")
+        .expect("examples/distilled must be readable")
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "log"))
+        .collect();
+    corpora.sort();
+    assert!(!corpora.is_empty(), "examples/distilled holds no corpora");
+    Some(corpora)
+}
+
+fn map_line_stamp(line: &str) -> Option<(usize, &str)> {
+    let rest = line.split_once("x] id=")?.1;
+    let mut fields = rest.splitn(3, ' ');
+    let _id = fields.next()?;
+    let _level = fields.next()?;
+    let rest = fields.next()?;
+    let (line_no, rest) = rest.strip_prefix('L')?.split_once(' ')?;
+    let (first, _) = rest.split_once(" → ")?;
+    Some((line_no.parse().ok()?, first))
+}
+
+fn marker_stamps(marker: &str) -> Option<(&str, &str)> {
+    let rest = marker.strip_prefix("[+")?.split_once(" similar | ")?.1;
+    let (first, rest) = rest.split_once(" → ")?;
+    let last = match rest.split_once(" | ") {
+        Some((last, _)) => last,
+        None => rest.strip_suffix(']')?,
+    };
+    Some((first, last))
+}
+
+#[test]
+fn every_stamp_the_text_prints_is_written_on_the_line_it_names_in_every_distilled_corpus() {
+    let Some(corpora) = distilled_corpora() else {
+        return;
+    };
+    let misplaced = std::sync::Mutex::new(Vec::new());
+    let checked = std::sync::atomic::AtomicUsize::new(0);
+    crate::common::sweep_corpora(&corpora, |corpus| {
+        let name = corpus.file_name().unwrap().to_string_lossy().into_owned();
+        let raw = std::fs::read_to_string(corpus).expect("read corpus");
+        let raw_lines: Vec<&str> = raw.lines().collect();
+        let mut wrong = Vec::new();
+        let mut count = 0usize;
+
+        let output = crate::common::lessence()
+            .args(["-q", "--threads", "1"])
+            .arg(corpus)
+            .output()
+            .expect("run the default overview");
+        assert!(output.status.success(), "{name}: the default run failed");
+        for line in String::from_utf8_lossy(&output.stdout).lines() {
+            let Some((line_no, first)) = map_line_stamp(line) else {
+                continue;
+            };
+            if first == "-" {
+                continue;
+            }
+            count += 1;
+            if !raw_lines
+                .get(line_no.wrapping_sub(1))
+                .is_some_and(|l| l.contains(first))
+            {
+                wrong.push(format!(
+                    "{name}: map line names L{line_no} with {first:?}: {line:.160}"
+                ));
+            }
+        }
+
+        let output = crate::common::lessence()
+            .args(["--no-report", "-q", "--threads", "1"])
+            .arg(corpus)
+            .output()
+            .expect("run the folded text");
+        assert!(
+            output.status.success(),
+            "{name}: the folded text run failed"
+        );
+        let text = String::from_utf8_lossy(&output.stdout);
+        let lines: Vec<&str> = text.lines().collect();
+        for (at, marker) in lines.iter().enumerate() {
+            let Some((first, last)) = marker_stamps(marker) else {
+                continue;
+            };
+            count += 1;
+            let above = at.checked_sub(1).and_then(|i| lines.get(i));
+            let below = lines.get(at + 1);
+            if !above.is_some_and(|l| l.contains(first)) || !below.is_some_and(|l| l.contains(last))
+            {
+                wrong.push(format!(
+                    "{name}: marker {marker:.160} names stamps its first and last line do not write"
+                ));
+            }
+        }
+
+        let output = crate::common::lessence()
+            .args(["--format", "json", "-q", "--threads", "1"])
+            .arg(corpus)
+            .output()
+            .expect("run the json");
+        assert!(output.status.success(), "{name}: the json run failed");
+        for record in String::from_utf8_lossy(&output.stdout).lines() {
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(record) else {
+                continue;
+            };
+            if v["type"] != "group" {
+                continue;
+            }
+            let tr = &v["time_range"];
+            for (stamp, line) in [
+                ("first_line", &v["first"]["line"]),
+                ("last_line", &v["last"]["line"]),
+            ] {
+                if let Some(s) = tr[stamp].as_str() {
+                    count += 1;
+                    if !line.as_str().is_some_and(|l| l.contains(s)) {
+                        wrong.push(format!(
+                            "{name}: group {} {stamp} {s:?} is not on its line",
+                            v["id"]
+                        ));
+                    }
+                }
+            }
+            for stamp in ["first_seen", "last_seen"] {
+                if let Some(s) = tr[stamp].as_str() {
+                    count += 1;
+                    if !raw.contains(s) {
+                        wrong.push(format!(
+                            "{name}: group {} {stamp} {s:?} is in no line",
+                            v["id"]
+                        ));
+                    }
+                }
+            }
+        }
+
+        checked.fetch_add(count, std::sync::atomic::Ordering::Relaxed);
+        misplaced.lock().unwrap().extend(wrong);
+    });
+    let mut misplaced = misplaced.into_inner().unwrap();
+    misplaced.sort();
+    assert!(
+        checked.into_inner() > 0,
+        "no stamp was printed on any distilled corpus"
+    );
+    assert!(
+        misplaced.is_empty(),
+        "lessence-xnt5: every stamp the text prints is written, as printed, on the line it names:\n{}",
+        misplaced.join("\n")
+    );
 }

@@ -2,7 +2,7 @@
 name: lessence
 description: >-
   lessence ("log essence") folds a large log into its distinct events with
-  counts, line numbers and time ranges, keeping every unique line. Use it
+  counts, line numbers and timestamps, keeping every unique line. Use it
   instead of tail/head/grep sampling when diagnosing any large log: tail -50
   is blind to the rest of the file; lessence shows every event and declares
   anything it omits.
@@ -15,8 +15,8 @@ when_to_use: >-
   crash-looping pods, test failures, or anything not normal in log output.
   When tempted to tail -N, head -N, or sample a log over ~200 lines: run
   lessence first for the map, then read the raw lines of the events that
-  matter. Its briefing already reports line counts, levels and time spans,
-  so no wc/head/tail recon pass is needed. Does NOT trigger for short output
+  matter. It already reports line counts, levels and each event's first and
+  last timestamp, so no wc/head/tail recon pass is needed. Does NOT trigger for short output
   (under ~50 lines), live following (tail -f), or when the task is ONLY a
   known-keyword search — plain grep suffices there; if the question is even
   partly exploratory ("anything else weird?"), use lessence.
@@ -26,7 +26,8 @@ license: MIT
 # lessence: the map of a log, then the lines that matter
 
 lessence gives the map: every distinct event of the log, with its count,
-level, first line number and time span. The answer is in the raw lines of
+level, first line number and the timestamps of its first and last line.
+The answer is in the raw lines of
 the few events that matter; lessence tells you which lines to read.
 
 **Run lessence with no pipe after it.** Never put `| head`, `| tail` or
@@ -54,18 +55,20 @@ under DIR, names it on the `report:` line and adds jq recipes.
 [6x] id=163 info L346 I0909 20:42:35.018774 → I0914 09:34:32.806964  <TIMESTAMP>    <PID> kubelet_network_linux.go:50] "Initialized iptables rules." protocol=<VARIES>  variation: ... VARIES=2 ["IPv4"|"IPv6"]
 ```
 
-`[count]x`, `id`, level, `L<n>` (the first line in the source), first and
-last timestamp, the template, the values per slot.
+`[count]x`, `id`, level, `L<n>` (the first line in the source), the
+timestamps on its first and last line exactly as written, the template, the
+values per slot.
 
 **2. Pick events.** From the briefing and the event lines:
 
 - errors and warnings (they are at the top);
-- rare events: `[1x]`, and the `rare:` line of the briefing;
-- bursts: a span of seconds among events that run all day
-  (`31 in <1s`), or `98% in 16:55–16:58` on an event;
+- rare events: `[1x]`;
+- bursts: an event whose first and last stamps are seconds apart among
+  events that run all day (the JSON `time_range.bunched` names the run);
 - anything you did not expect for this system.
 
-A big count over the whole span is usually routine. Judge by span, not count.
+A big count whose first and last stamps cover the whole log is usually
+routine. Judge by time, not count.
 
 **3. Read the raw lines** of each picked event, in the log itself.
 
@@ -124,10 +127,15 @@ many hosts is one event; the hosts are in its `HOST` values.
 ## Reading the map
 
 - **Briefing** (first block): `format:` decides jq or grep for step 3;
-  `levels:` how many errors there are to read; `top templates` with
-  count and span; `rare:` how many events occur once; `tokens:` per
-  class `occurrences/distinct`: low distinct (`uuids 1,285/101`) is a
-  facet to group by, distinct near occurrences is a per-request id to grep.
+  `levels:` how many errors there are to read. The time span, the busiest
+  stretch, the top templates and the token classes are in the JSON
+  briefing (`--preflight`, or the `--format json` summary): token
+  `occurrences/distinct` with low distinct (`uuids 1,285/101`) is a facet to
+  group by, distinct near occurrences is a per-request id to grep.
+- **Times are as written.** The stamps on an event line are those of its
+  first and last line, which in a log out of time order are not its earliest
+  and latest; the JSON `time_range.first_seen`/`last_seen` are. A stamp with
+  no year or zone is never given one (`span.year_known`, `zone_known`).
 - **A template is a claim** about every member. A placeholder replaces a
   value; words, field names and levels stay literal. `<VARIES>` marks where
   members differ in an untokenised word; its values and counts are on the

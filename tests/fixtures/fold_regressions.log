@@ -5512,3 +5512,71 @@ ERROR replica quorum lost on shard
 [pod/ledger-ab/ledger] {"level":"warn","ts":"2031-04-02T07:13:05.123456Z","caller":"rpc/guard.go:88","msg":"call stats","start time":"2031-04-02T07:13:04.654321Z","time spent":"312.5ms","remote":"10.9.8.7:43211","response type":"/ledgerpb.Store/Fetch","request count":0,"request size":89,"response count":0,"response size":30,"request content":"key:\"/vault/notes/beta\" range_end:\"/vault/notes/betb\" limit:500 revision:7788123 "}
 [pod/ledger-ab/ledger] {"level":"warn","ts":"2031-04-02T07:14:05.123456Z","caller":"rpc/guard.go:88","msg":"call stats","start time":"2031-04-02T07:14:04.654321Z","time spent":"412.5ms","remote":"10.9.8.7:44211","response type":"/ledgerpb.Store/Fetch","request count":0,"request size":95,"response count":0,"response size":30,"request content":"key:\"/vault/notes/beta\" range_end:\"/vault/notes/betb\" limit:500 revision:7788123 "}
 [pod/ledger-ab/ledger] {"level":"warn","ts":"2031-04-02T07:15:05.123456Z","caller":"rpc/guard.go:88","msg":"call stats","start time":"2031-04-02T07:15:04.654321Z","time spent":"512.5ms","remote":"10.9.8.7:45211","response type":"/ledgerpb.Store/Fetch","request count":0,"request size":71,"response count":0,"response size":30,"request content":"key:\"/vault/notes/beta\" range_end:\"/vault/notes/betb\" limit:500 revision:7788123 "}
+
+##CASE lessence-xnt5 out_present="span":{"first":"[17/Mar/2031:08:05:07 +0000]","last":"[17/Mar/2031:08:05:32 +0000]"
+##WHY the span runs from the earliest stamp to the latest, not from the first line to the last
+##FROM nginx access sample shape: lines out of time order; the span named the first and last line
+##FLAGS --format json
+203.0.113.9 - - [17/Mar/2031:08:05:32 +0000] "GET /alpha HTTP/1.1" 200 512 "-" "probe/1.0"
+203.0.113.9 - - [17/Mar/2031:08:05:07 +0000] "GET /beta HTTP/1.1" 200 512 "-" "probe/1.0"
+203.0.113.9 - - [17/Mar/2031:08:05:19 +0000] "GET /gamma HTTP/1.1" 404 128 "-" "probe/1.0"
+
+##CASE lessence-xnt5 out_present="span":{"first":"2031-03-04T01:11:35Z","last":"2031-03-04T01:11:35Z"
+##WHY a stamp with no date is never compared with a dated one
+##FROM redis sentinel shape: a clock-only stamp on the last line became the end of the span
+##FLAGS --format json
+[pod/cache-node-0/metrics] time="2031-03-04T01:11:35Z" level=error msg="cannot reach store"
+[pod/cache-node-0/store]  01:11:19.28 INFO  ==> waiting for the primary
+[pod/cache-node-0/store]  01:11:36.46 INFO  ==> found a previous primary
+
+##CASE lessence-xnt5 overview_present=L1 2031-03-04T07:00:55.650Z → 2031-03-04T07:00:55.650Z
+##WHY a line with two clocks names the one its time field holds, not a deadline before it
+##FROM gitlab gitaly shape: a request deadline field before the time field
+{"level":"info","msg":"call finished","rpc.deadline":"2031-03-04T07:01:05.009","rpc.start_time":"2031-03-04T07:00:55.649","time":"2031-03-04T07:00:55.650Z"}
+
+##CASE lessence-xnt5 out_present="duration_seconds":2,
+##WHY stamps with a zone and stamps without one are not compared; the span is the clock most lines read on
+##FROM postgres operator shape: a zoned operator line before zoneless database lines left no span
+##FLAGS --format json
+time="2031-05-02T17:07:57Z" level=info msg="operator started"
+2031-05-02 00:21:43,101 INFO: cluster member is healthy
+2031-05-02 00:21:45,330 INFO: cluster member is healthy
+
+##CASE lessence-xnt5 out_present="duration_seconds":1,
+##WHY a stamp without a year is never placed on a guessed year to compare it with a dated one
+##FROM keda shape: an ISO line before klog lines made the span a year long
+##FLAGS --format json
+2031-08-29T01:12:27Z	INFO	setup	starting manager
+I0829 01:10:21.261496       1 leaderelection.go:250] attempting to acquire leader lease
+I0829 01:10:22.261496       1 leaderelection.go:260] successfully acquired lease
+
+##CASE lessence-xnt5 out_present="duration_seconds":67242,
+##WHY yearless stamps out of order are never rolled into the next year
+##FROM gpu operator shape: klog lines out of order added 364 days to the span
+##FLAGS --format json
+I0829 01:12:02.473461       1 state_manager.go:70] reconcile finished
+I0828 06:31:20.695206       1 state_manager.go:71] reconcile started
+
+##CASE lessence-xnt5 out_present="duration_seconds":null,
+##WHY yearless stamps more than half a year apart may cross a year end, so their span is unknown
+##FROM switch messages shape: a boot-clock January stamp before August stamps
+##FLAGS --format json
+Jan  1 01:01:19 switch-a kernel: link up on port 3
+Aug 29 05:26:17 switch-a daemon: config applied
+
+##CASE lessence-xnt5 out_absent="busiest_pct":100.0
+##WHY stamps that run backwards never fold into one bucket of a shape
+##FROM harbor shape: a later zoned line before earlier stamps put every line in one bucket
+##FLAGS --format json
+2031-08-29T01:14:22Z INFO core started
+redis: 2031/08/28 01:15:18 pubsub.go:168: discarding bad connection: EOF
+redis: 2031/08/28 01:15:40 pubsub.go:168: discarding bad connection: EOF
+
+##CASE lessence-xnt5 out_present="busiest_pct":50.0
+##WHY the busiest share is out of every line, not only the stamped ones
+##FROM keycloak shape: stack-trace lines without stamps were left out of the share
+##FLAGS --format json
+2031-08-26 17:21:55,194 ERROR [org.example.Session] request failed
+	at org.example.Session.open(Session.java:41)
+	at org.example.Session.run(Session.java:12)
+2031-08-26 17:21:55,900 ERROR [org.example.Session] request failed

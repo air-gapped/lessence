@@ -155,17 +155,10 @@ struct ValidatedRecordHead {
 
 #[derive(Deserialize, Default)]
 struct TimeRange {
-    first_seen: Option<String>,
-    last_seen: Option<String>,
     #[serde(default)]
-    bunched: Option<Bunched>,
-}
-
-#[derive(Deserialize)]
-struct Bunched {
-    pct: u64,
-    from: String,
-    to: String,
+    first_line: Option<String>,
+    #[serde(default)]
+    last_line: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -708,22 +701,13 @@ fn variation_fact(
 const NOT_RECORDED: &str = "variation: not recorded (not computed for this group, or none)";
 
 fn span(record: &Record) -> String {
-    let stamp = |t: &Option<String>| t.clone().unwrap_or_else(|| "-".to_string());
-    let bunched = record
-        .time_range
-        .bunched
-        .as_ref()
-        .map(|b| {
-            format!(
-                " | {}",
-                crate::briefing::bunched_clause(b.pct, &b.from, &b.to)
-            )
-        })
-        .unwrap_or_default();
+    fn stamp(t: Option<&str>) -> &str {
+        t.unwrap_or("-")
+    }
     format!(
-        "{} → {}{bunched}",
-        stamp(&record.time_range.first_seen),
-        stamp(&record.time_range.last_seen),
+        "{} → {}",
+        stamp(record.time_range.first_line.as_deref()),
+        stamp(record.time_range.last_line.as_deref()),
     )
 }
 
@@ -2087,13 +2071,26 @@ mod tests {
             count: 2,
             normalized: "t".into(),
             time_range: TimeRange {
-                first_seen: Some("12:00".into()),
-                last_seen: None,
-                bunched: None,
+                first_line: Some("12:00".into()),
+                last_line: None,
             },
             variation: BTreeMap::new(),
         };
         assert!(render_entry(&record).starts_with("[2x] id=1 12:00 → -  variation: not recorded"));
+    }
+
+    #[test]
+    fn a_map_line_prints_the_stamps_of_the_first_and_last_line_not_the_earliest_and_latest() {
+        let record: Record = serde_json::from_str(
+            r#"{"type":"group","id":3,"count":3,"normalized":"t","time_range":{"first_seen":"09:59:00","last_seen":"10:00:05","first_line":"10:00:01","last_line":"09:59:00","bunched":{"pct":98,"from":"09:59","to":"10:00","members":2,"first_bucket":0,"last_bucket":0}},"variation":{}}"#,
+        )
+        .unwrap();
+        let line = render_line(&record);
+        assert!(
+            line.starts_with("[3x] id=3 - L- 10:00:01 → 09:59:00  t  "),
+            "{line}"
+        );
+        assert!(!line.contains("% in "), "{line}");
     }
 
     #[test]

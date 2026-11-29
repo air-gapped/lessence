@@ -1,16 +1,18 @@
-use crate::briefing::{Grid, HISTOGRAM_BUCKET_CAP};
+use crate::briefing::{Clock, Grid, HISTOGRAM_BUCKET_CAP};
 use serde::Serialize;
 
 #[derive(Debug, Default)]
 pub(super) enum Timeline {
     #[default]
     Empty,
-    One(i64),
+    One(i64, Clock),
     Many(Box<Counts>),
+    Mixed,
 }
 
 #[derive(Debug, Clone)]
 pub(super) struct Counts {
+    clock: Clock,
     width: u64,
     sorted_keys: Vec<(i64, u64)>,
     min: i64,
@@ -19,8 +21,9 @@ pub(super) struct Counts {
 }
 
 impl Counts {
-    fn new(epoch: i64) -> Self {
+    fn new(epoch: i64, clock: Clock) -> Self {
         Self {
+            clock,
             width: 1,
             sorted_keys: vec![(epoch, 1)],
             min: epoch,
@@ -157,41 +160,52 @@ impl Counts {
 }
 
 impl Timeline {
-    pub(super) fn record(&mut self, epoch: i64) {
+    pub(super) fn record(&mut self, epoch: i64, clock: Clock) {
         match self {
-            Timeline::Empty => *self = Timeline::One(epoch),
-            Timeline::One(first) => {
-                let mut counts = Counts::new(*first);
+            Timeline::Empty => *self = Timeline::One(epoch, clock),
+            Timeline::One(first, on) if *on == clock => {
+                let mut counts = Counts::new(*first, clock);
                 counts.record(epoch);
                 *self = Timeline::Many(Box::new(counts));
             }
-            Timeline::Many(counts) => counts.record(epoch),
+            Timeline::Many(counts) if counts.clock == clock => counts.record(epoch),
+            Timeline::One(..) | Timeline::Many(_) | Timeline::Mixed => *self = Timeline::Mixed,
         }
     }
 
     pub(super) fn absorb(&mut self, other: Timeline) {
         match other {
             Timeline::Empty => {}
-            Timeline::One(epoch) => self.record(epoch),
+            Timeline::One(epoch, clock) => self.record(epoch, clock),
+            Timeline::Mixed => *self = Timeline::Mixed,
             Timeline::Many(mut counts) => match std::mem::take(self) {
                 Timeline::Empty => *self = Timeline::Many(counts),
-                Timeline::One(epoch) => {
+                Timeline::One(epoch, clock) if clock == counts.clock => {
                     counts.record(epoch);
                     *self = Timeline::Many(counts);
                 }
-                Timeline::Many(mut mine) => {
+                Timeline::Many(mut mine) if mine.clock == counts.clock => {
                     mine.merge(*counts);
                     *self = Timeline::Many(mine);
                 }
+                Timeline::One(..) | Timeline::Many(_) | Timeline::Mixed => *self = Timeline::Mixed,
             },
         }
     }
 
-    pub(super) fn view(&self, grid: &Grid, first_stamp_carries_year: bool) -> Option<TimelineView> {
+    pub(super) fn range(&self) -> Option<(i64, i64, Clock)> {
+        match self {
+            Timeline::One(epoch, clock) => Some((*epoch, *epoch, *clock)),
+            Timeline::Many(counts) => Some((counts.min, counts.max, counts.clock)),
+            Timeline::Empty | Timeline::Mixed => None,
+        }
+    }
+
+    pub(super) fn view(&self, grid: &Grid, grid_clock: Clock) -> Option<TimelineView> {
         let Timeline::Many(counts) = self else {
             return None;
         };
-        if counts.total < MIN_VIEW_MEMBERS {
+        if counts.clock != grid_clock || counts.total < MIN_VIEW_MEMBERS {
             return None;
         }
         let buckets = counts.on_grid(grid);
@@ -203,7 +217,7 @@ impl Timeline {
             if !within_a_quarter(hi - lo, counts.max - counts.min) {
                 return None;
             }
-            let (from, to) = run_times(lo, hi, counts.min, counts.max, first_stamp_carries_year);
+            let (from, to) = run_times(lo, hi, counts.min, counts.max, grid_clock.year);
             Some(Bunched {
                 first_bucket_inclusive: first,
                 last_bucket_inclusive: last,
@@ -253,12 +267,6 @@ pub(super) struct Bunched {
     pub pct: u64,
     pub from: String,
     pub to: String,
-}
-
-impl Bunched {
-    pub(super) fn clause(&self) -> String {
-        crate::briefing::bunched_clause(self.pct, &self.from, &self.to)
-    }
 }
 
 pub(super) fn bunched_run(buckets: &[u64]) -> Option<(usize, usize, u64)> {
@@ -336,6 +344,11 @@ fn run_times(from: i64, to: i64, min: i64, max: i64, stamps_carry_year: bool) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const C: Clock = Clock {
+        year: true,
+        zone: true,
+    };
 
     #[test]
     fn show_time_out_of_range_epoch_shows_the_raw_number() {
@@ -479,7 +492,7 @@ mod tests {
     }
 
     fn counts(epochs: &[i64]) -> Counts {
-        let mut c = Counts::new(epochs[0]);
+        let mut c = Counts::new(epochs[0], C);
         for &e in &epochs[1..] {
             c.record(e);
         }
@@ -573,10 +586,10 @@ mod tests {
     #[test]
     fn three_members_in_two_buckets_have_a_view() {
         let mut t = Timeline::default();
-        t.record(10);
-        t.record(20);
-        t.record(130);
-        let v = t.view(&grid(0, 60, 24), true).unwrap();
+        t.record(10, C);
+        t.record(20, C);
+        t.record(130, C);
+        let v = t.view(&grid(0, 60, 24), C).unwrap();
         assert_eq!((v.buckets[0], v.buckets[2]), (2, 1));
     }
 
@@ -584,14 +597,14 @@ mod tests {
     fn a_run_spanning_exactly_a_quarter_of_the_groups_seconds_is_bunched() {
         let mut t = Timeline::default();
         for _ in 0..5 {
-            t.record(0);
+            t.record(0, C);
         }
         for _ in 0..4 {
-            t.record(25);
+            t.record(25, C);
         }
-        t.record(100);
+        t.record(100, C);
         let b = t
-            .view(&grid(0, 30, 24), true)
+            .view(&grid(0, 30, 24), C)
             .unwrap()
             .bunched
             .expect("nine members over seconds 0..=25, one at 100: 25 x 4 = 100 is a quarter");
@@ -601,14 +614,14 @@ mod tests {
         );
         let mut t = Timeline::default();
         for _ in 0..5 {
-            t.record(0);
+            t.record(0, C);
         }
         for _ in 0..4 {
-            t.record(26);
+            t.record(26, C);
         }
-        t.record(100);
+        t.record(100, C);
         assert!(
-            t.view(&grid(0, 30, 24), true).unwrap().bunched.is_none(),
+            t.view(&grid(0, 30, 24), C).unwrap().bunched.is_none(),
             "one second more and the run is over a quarter"
         );
     }
@@ -617,9 +630,9 @@ mod tests {
     fn counters_are_allocated_at_the_second_member() {
         let mut t = Timeline::default();
         assert!(matches!(t, Timeline::Empty));
-        t.record(100);
-        assert!(matches!(t, Timeline::One(100)));
-        t.record(101);
+        t.record(100, C);
+        assert!(matches!(t, Timeline::One(100, _)));
+        t.record(101, C);
         assert!(matches!(t, Timeline::Many(_)));
     }
 
@@ -627,7 +640,7 @@ mod tests {
     fn a_group_never_holds_more_keys_than_the_cap() {
         let mut t = Timeline::default();
         for e in 0..(HISTOGRAM_BUCKET_CAP as i64 * 3) {
-            t.record(e);
+            t.record(e, C);
         }
         let Timeline::Many(c) = &t else { panic!() };
         assert!(c.sorted_keys.len() <= HISTOGRAM_BUCKET_CAP);
@@ -642,7 +655,7 @@ mod tests {
         let build = |es: &[i64]| {
             let mut t = Timeline::default();
             for &e in es {
-                t.record(e);
+                t.record(e, C);
             }
             t
         };
@@ -668,7 +681,7 @@ mod tests {
         let epochs: Vec<i64> = (0..20_000).map(|i| (i * 37) % 86_400).collect();
         let mut t = Timeline::default();
         for &e in &epochs {
-            t.record(e);
+            t.record(e, C);
         }
         let Timeline::Many(c) = &t else { panic!() };
         let g = Grid {
@@ -694,16 +707,16 @@ mod tests {
     fn the_view_needs_three_members_in_two_buckets() {
         let g = grid(0, 60, 24);
         let mut t = Timeline::default();
-        t.record(0);
-        t.record(120);
-        assert!(t.view(&g, true).is_none(), "two members");
+        t.record(0, C);
+        t.record(120, C);
+        assert!(t.view(&g, C).is_none(), "two members");
         let mut t = Timeline::default();
         for _ in 0..5 {
-            t.record(10);
+            t.record(10, C);
         }
-        assert!(t.view(&g, true).is_none(), "one bucket");
-        t.record(130);
-        let v = t.view(&g, true).unwrap();
+        assert!(t.view(&g, C).is_none(), "one bucket");
+        t.record(130, C);
+        let v = t.view(&g, C).unwrap();
         assert_eq!(v.buckets.iter().sum::<u64>(), 6);
         assert_eq!(v.buckets[0], 5);
         assert_eq!(v.buckets[2], 1);
@@ -775,16 +788,16 @@ mod tests {
     fn a_run_whose_members_span_most_of_the_group_is_not_bunched() {
         let mut t = Timeline::default();
         for i in 0..9 {
-            t.record(SEP_9_2026_0900_UTC - 2 * 86_400 + i * 20_000);
+            t.record(SEP_9_2026_0900_UTC - 2 * 86_400 + i * 20_000, C);
         }
-        t.record(SEP_9_2026_0900_UTC + 20 * 3600);
+        t.record(SEP_9_2026_0900_UTC + 20 * 3600, C);
         let g = Grid {
             origin: SEP_9_2026_0900_UTC,
             bucket_seconds: 3600,
             len: 24,
             collected_seconds: 1,
         };
-        let v = t.view(&g, true).unwrap();
+        let v = t.view(&g, C).unwrap();
         assert_eq!(bunched_run(&v.buckets), Some((0, 0, 9)));
         assert!(
             v.bunched.is_none(),
@@ -796,10 +809,10 @@ mod tests {
     #[test]
     fn the_run_is_bounded_by_its_own_members_not_by_bucket_edges() {
         let mut t = Timeline::default();
-        t.record(SEP_9_2026_0900_UTC);
-        t.record(SEP_9_2026_0900_UTC + 3 * 3600);
+        t.record(SEP_9_2026_0900_UTC, C);
+        t.record(SEP_9_2026_0900_UTC + 3 * 3600, C);
         for i in 0..98 {
-            t.record(SEP_9_2026_0900_UTC + 7 * 3600 + 55 * 60 + i * 2);
+            t.record(SEP_9_2026_0900_UTC + 7 * 3600 + 55 * 60 + i * 2, C);
         }
         let g = Grid {
             origin: SEP_9_2026_0900_UTC,
@@ -807,7 +820,7 @@ mod tests {
             len: 24,
             collected_seconds: 1,
         };
-        let v = t.view(&g, true).unwrap();
+        let v = t.view(&g, C).unwrap();
         let b = v.bunched.unwrap();
         assert_eq!(
             (
@@ -819,6 +832,99 @@ mod tests {
             (23, 23, 98, 98),
             "a steady trickle from 09:00, then a burst 16:55-16:58 at 1 s width"
         );
-        assert_eq!(b.clause(), "98% in 16:55\u{2013}16:58");
+        assert_eq!((b.from.as_str(), b.to.as_str()), ("16:55", "16:58"));
+    }
+
+    const NO_YEAR: Clock = Clock {
+        year: false,
+        zone: false,
+    };
+
+    #[test]
+    fn a_member_on_another_clock_leaves_the_group_without_a_timeline() {
+        let mut t = Timeline::default();
+        t.record(10, C);
+        t.record(20, NO_YEAR);
+        assert!(matches!(t, Timeline::Mixed));
+        let mut t = Timeline::default();
+        for e in [10, 20, 130] {
+            t.record(e, C);
+        }
+        assert!(t.view(&grid(0, 60, 24), C).is_some());
+        t.record(140, NO_YEAR);
+        assert!(matches!(t, Timeline::Mixed));
+        t.record(150, C);
+        assert!(matches!(t, Timeline::Mixed), "mixed stays mixed");
+        assert!(t.view(&grid(0, 60, 24), C).is_none());
+    }
+
+    #[test]
+    fn a_timeline_on_another_clock_than_the_grid_has_no_view() {
+        let mut t = Timeline::default();
+        for e in [10, 20, 130] {
+            t.record(e, NO_YEAR);
+        }
+        assert!(t.view(&grid(0, 60, 24), C).is_none());
+        let v = t.view(&grid(0, 60, 24), NO_YEAR).expect("same clock");
+        assert_eq!(v.buckets.iter().sum::<u64>(), 3);
+    }
+
+    #[test]
+    fn absorbing_a_timeline_on_another_clock_mixes_it() {
+        let build = |epochs: &[i64], clock: Clock| {
+            let mut t = Timeline::default();
+            for &e in epochs {
+                t.record(e, clock);
+            }
+            t
+        };
+        let mut same = build(&[1, 2], C);
+        same.absorb(build(&[3, 4], C));
+        assert!(matches!(&same, Timeline::Many(c) if c.total == 4));
+        let mut one = build(&[1], C);
+        one.absorb(build(&[3, 4], C));
+        assert!(matches!(&one, Timeline::Many(c) if c.total == 3));
+        for (mine, theirs) in [
+            (build(&[1], C), build(&[3, 4], NO_YEAR)),
+            (build(&[1, 2], C), build(&[3, 4], NO_YEAR)),
+            (build(&[1, 2], C), build(&[3], NO_YEAR)),
+            (build(&[1, 2], C), Timeline::Mixed),
+            (Timeline::Mixed, build(&[3, 4], C)),
+        ] {
+            let mut mine = mine;
+            mine.absorb(theirs);
+            assert!(matches!(mine, Timeline::Mixed), "{mine:?}");
+        }
+        let mut empty = Timeline::default();
+        empty.absorb(build(&[3, 4], NO_YEAR));
+        assert!(matches!(&empty, Timeline::Many(c) if c.clock == NO_YEAR));
+    }
+
+    #[test]
+    fn a_run_across_dates_names_the_year_only_on_a_clock_that_states_one() {
+        let from_on = |clock: Clock| {
+            let mut t = Timeline::default();
+            t.record(SEP_9_2026_0900_UTC, clock);
+            t.record(SEP_9_2026_0900_UTC + 86_400, clock);
+            for i in 0..98 {
+                t.record(
+                    SEP_9_2026_0900_UTC + 2 * 86_400 + 7 * 3600 + 55 * 60 + i * 2,
+                    clock,
+                );
+            }
+            let b = t
+                .view(&grid(SEP_9_2026_0900_UTC, 3 * 3600, 24), clock)
+                .and_then(|v| v.bunched)
+                .expect("98 of 100 in one bucket of nineteen");
+            (b.from, b.to)
+        };
+        assert_eq!(
+            from_on(C),
+            ("2026-09-11 16:55".to_string(), "16:58".to_string())
+        );
+        assert_eq!(
+            from_on(NO_YEAR),
+            ("09-11 16:55".to_string(), "16:58".to_string())
+        );
     }
 }

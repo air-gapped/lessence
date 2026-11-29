@@ -12,6 +12,13 @@ fn make_group(normalized: &str, lines: Vec<Vec<Token>>) -> PatternGroup {
     for (i, tokens) in lines.into_iter().enumerate().skip(1) {
         group.add_line(make_line(normalized, tokens), i + 2);
     }
+    for line in &group.lines {
+        if let Some(r) =
+            own_timestamp_in(&line.tokens, &line.original).and_then(crate::briefing::read_stamp)
+        {
+            group.timeline.record(r.seconds, r.clock);
+        }
+    }
     group
 }
 
@@ -488,19 +495,19 @@ fn pii_masking_empty_email_does_not_loop() {
 
 #[test]
 fn first_timestamp_no_tokens() {
-    assert_eq!(first_timestamp_in(&[]), None);
+    assert_eq!(own_timestamp_in(&[], "a line"), None);
 }
 
 #[test]
 fn first_timestamp_no_timestamps() {
     let tokens = vec![Token::IPv4("1.2.3.4".into()), Token::Pid(42)];
-    assert_eq!(first_timestamp_in(&tokens), None);
+    assert_eq!(own_timestamp_in(&tokens, "1.2.3.4 pid 42"), None);
 }
 
 #[test]
 fn first_timestamp_single() {
     let tokens = vec![Token::Timestamp("10:00:00".into())];
-    assert_eq!(first_timestamp_in(&tokens), Some("10:00:00".into()));
+    assert_eq!(own_timestamp_in(&tokens, "x"), Some("10:00:00"));
 }
 
 #[test]
@@ -510,7 +517,248 @@ fn first_timestamp_multiple_returns_first() {
         Token::Timestamp("10:00:00".into()),
         Token::Timestamp("11:00:00".into()),
     ];
-    assert_eq!(first_timestamp_in(&tokens), Some("10:00:00".into()));
+    assert_eq!(
+        own_timestamp_in(&tokens, "10:00:00 from 1.2.3.4 retry at 11:00:00"),
+        Some("10:00:00")
+    );
+}
+
+fn stamps(of: &[&str]) -> Vec<Token> {
+    of.iter()
+        .map(|s| Token::Timestamp((*s).to_string()))
+        .collect()
+}
+
+#[test]
+fn a_line_with_two_clocks_takes_the_one_its_time_field_holds() {
+    let line = r#"{"msg":"done","rpc.deadline":"2026-03-04T07:01:05.009","rpc.start_time":"2026-03-04T07:00:55.649","time":"2026-03-04T07:00:55.650Z"}"#;
+    let tokens = stamps(&[
+        "2026-03-04T07:01:05.009",
+        "2026-03-04T07:00:55.649",
+        "2026-03-04T07:00:55.650Z",
+    ]);
+    assert_eq!(
+        own_timestamp_in(&tokens, line),
+        Some("2026-03-04T07:00:55.650Z")
+    );
+}
+
+#[test]
+fn every_time_field_form_is_read() {
+    for (line, own) in [
+        (
+            "deadline=2026-03-04T07:01:05Z ts=2026-03-04T07:00:55Z msg=done",
+            "2026-03-04T07:00:55Z",
+        ),
+        (
+            r#"until="2026-03-04T07:01:05Z" time="2026-03-04T07:00:55Z""#,
+            "2026-03-04T07:00:55Z",
+        ),
+        (
+            r#"{"expires": "2026-03-04T07:01:05Z", "@timestamp": "2026-03-04T07:00:55Z"}"#,
+            "2026-03-04T07:00:55Z",
+        ),
+        (
+            r#"{"expires":"2026-03-04T07:01:05Z","Timestamp":"2026-03-04T07:00:55Z"}"#,
+            "2026-03-04T07:00:55Z",
+        ),
+        (
+            "expires=2026-03-04T07:01:05Z @t=2026-03-04T07:00:55Z",
+            "2026-03-04T07:00:55Z",
+        ),
+        (
+            "expires=2026-03-04T07:01:05Z datetime=2026-03-04T07:00:55Z",
+            "2026-03-04T07:00:55Z",
+        ),
+        (
+            "expires=2026-03-04T07:01:05Z asctime=2026-03-04T07:00:55Z",
+            "2026-03-04T07:00:55Z",
+        ),
+        (
+            "expires=2026-03-04T07:01:05Z timestamp=2026-03-04T07:00:55Z",
+            "2026-03-04T07:00:55Z",
+        ),
+    ] {
+        let tokens = stamps(&["2026-03-04T07:01:05Z", "2026-03-04T07:00:55Z"]);
+        assert_eq!(own_timestamp_in(&tokens, line), Some(own), "{line}");
+    }
+}
+
+#[test]
+fn a_line_with_two_clocks_and_no_time_field_takes_the_first() {
+    let tokens = stamps(&["2026-03-04T07:00:55Z", "2026-03-04T07:01:05Z"]);
+    for line in [
+        "2026-03-04T07:00:55Z lease held until 2026-03-04T07:01:05Z",
+        "2026-03-04T07:00:55Z start_time=2026-03-04T07:01:05Z",
+        "2026-03-04T07:00:55Z xtime=2026-03-04T07:01:05Z",
+        "2026-03-04T07:00:55Z event-time=2026-03-04T07:01:05Z",
+        "2026-03-04T07:00:55Z time 2026-03-04T07:01:05Z",
+    ] {
+        assert_eq!(
+            own_timestamp_in(&tokens, line),
+            Some("2026-03-04T07:00:55Z"),
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn the_key_before_a_value_is_read_through_quotes_and_spaces() {
+    assert_eq!(key_before_value(r#"{"a":1,"time":""#), Some("time"));
+    assert_eq!(key_before_value(r#"{"time" : ""#), Some("time"));
+    assert_eq!(key_before_value("level=info ts="), Some("ts"));
+    assert_eq!(
+        key_before_value("level=info grpc.start_time="),
+        Some("grpc.start_time")
+    );
+    assert_eq!(key_before_value("prefix é@t="), Some("@t"));
+    assert_eq!(key_before_value("plain text "), None);
+    assert_eq!(key_before_value("="), None);
+    assert_eq!(key_before_value(""), None);
+}
+
+fn stamped_group(stamps_in_line_order: &[&str]) -> PatternGroup {
+    make_group(
+        "event <TIMESTAMP>",
+        stamps_in_line_order
+            .iter()
+            .map(|s| vec![Token::Timestamp((*s).to_string())])
+            .collect(),
+    )
+}
+
+#[test]
+fn a_group_range_is_its_earliest_and_latest_member_not_its_first_and_last_line() {
+    let group = stamped_group(&[
+        "2024-01-01T00:00:05Z",
+        "2024-01-01T00:00:00Z",
+        "2024-01-01T00:00:09Z",
+        "2024-01-01T00:00:07Z",
+    ]);
+    let r = group_stamp_range(&group).unwrap();
+    assert_eq!(
+        (r.earliest, r.latest),
+        ("2024-01-01T00:00:00Z", "2024-01-01T00:00:09Z")
+    );
+    assert_eq!(
+        group_range(&group).map(|(e, l, _)| (e, l)),
+        Some((1_704_067_200, 1_704_067_209))
+    );
+    assert_eq!(
+        line_stamp(group.first()).as_deref(),
+        Some("2024-01-01T00:00:05Z")
+    );
+    assert_eq!(
+        line_stamp(group.last()).as_deref(),
+        Some("2024-01-01T00:00:07Z")
+    );
+}
+
+#[test]
+fn within_one_second_the_earliest_is_the_first_seen_and_the_latest_the_last_seen() {
+    let group = stamped_group(&[
+        "2024-01-01T00:00:00.100Z",
+        "2024-01-01T00:00:00.500Z",
+        "2024-01-01T00:00:00.900Z",
+    ]);
+    let r = group_stamp_range(&group).unwrap();
+    assert_eq!(
+        (r.earliest, r.latest),
+        ("2024-01-01T00:00:00.100Z", "2024-01-01T00:00:00.900Z")
+    );
+}
+
+#[test]
+fn a_group_whose_members_read_on_two_clocks_has_no_range() {
+    let group = stamped_group(&["2024-01-01T00:00:05Z", "2024-01-01 00:00:06"]);
+    assert!(group_stamp_range(&group).is_none());
+}
+
+#[test]
+fn a_yearless_group_over_half_a_year_has_no_range() {
+    assert!(group_stamp_range(&stamped_group(&["Jan  1 01:00:00", "Aug 29 05:00:00"])).is_none());
+    let out_of_order = stamped_group(&["Aug 29 05:00:00", "Aug 28 05:00:00"]);
+    let r = group_stamp_range(&out_of_order).unwrap();
+    assert_eq!(
+        (r.earliest, r.latest),
+        ("Aug 28 05:00:00", "Aug 29 05:00:00")
+    );
+    assert_eq!(
+        group_range(&out_of_order).map(|(e, l, _)| l - e),
+        Some(86_400)
+    );
+}
+
+#[test]
+fn an_unread_stamp_leaves_the_range_to_the_read_ones() {
+    let one_unread = stamped_group(&["01:11:19.28", "2024-01-01T00:00:05Z"]);
+    let r = group_stamp_range(&one_unread).unwrap();
+    assert_eq!(
+        (r.earliest, r.latest),
+        ("2024-01-01T00:00:05Z", "2024-01-01T00:00:05Z")
+    );
+    assert!(group_stamp_range(&stamped_group(&["01:11:19.28"])).is_none());
+}
+
+#[test]
+fn the_json_time_range_states_the_earliest_latest_and_the_first_and_last_line() {
+    let mut f = make_folder_json();
+    let group = stamped_group(&[
+        "2024-01-01T00:00:05Z",
+        "2024-01-01T00:00:00Z",
+        "2024-01-01T00:00:03Z",
+    ]);
+    let json = f
+        .format_group_json(&group, f.masked_rollup(BTreeMap::new()))
+        .unwrap();
+    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let tr = &v["time_range"];
+    assert_eq!(tr["first_seen"], "2024-01-01T00:00:00Z", "{tr}");
+    assert_eq!(tr["last_seen"], "2024-01-01T00:00:05Z", "{tr}");
+    assert_eq!(tr["first_line"], "2024-01-01T00:00:05Z", "{tr}");
+    assert_eq!(tr["last_line"], "2024-01-01T00:00:03Z", "{tr}");
+}
+
+#[test]
+fn a_folded_log_spans_the_earliest_to_the_latest_stamp() {
+    let mut f = make_folder_json();
+    for line in [
+        "2025-01-01 10:00:05 worker tick",
+        "2025-01-01 10:00:01 worker tick",
+        "2025-01-01 10:00:09 cache flushed to disk",
+        "2025-01-01 10:00:07 cache flushed to disk",
+    ] {
+        f.process_line(line).unwrap();
+    }
+    f.finish().unwrap();
+    let b = f.build_briefing();
+    assert_eq!(
+        b.span.first.as_deref(),
+        Some("2025-01-01 10:00:01"),
+        "{:?}",
+        b.span
+    );
+    assert_eq!(
+        b.span.last.as_deref(),
+        Some("2025-01-01 10:00:09"),
+        "{:?}",
+        b.span
+    );
+    assert_eq!(b.span.first_line.as_deref(), Some("2025-01-01 10:00:05"));
+    assert_eq!(b.span.last_line.as_deref(), Some("2025-01-01 10:00:07"));
+    assert_eq!(b.span.in_time_order, Some(false));
+    let top = &b.templates.shown;
+    let span_of = |word: &str| {
+        top.iter()
+            .find(|t| t.template.contains(word))
+            .and_then(|t| t.span_seconds)
+    };
+    assert_eq!(span_of("tick"), Some(4), "{top:?}");
+    assert_eq!(span_of("flushed"), Some(2), "{top:?}");
+    assert!(
+        top.iter().all(|t| t.first_epoch.is_none()),
+        "no zone, no instant: {top:?}"
+    );
 }
 
 #[test]
@@ -2134,7 +2382,7 @@ fn print_summary_json_ratio_is_saved_over_input_percent() {
     f.stats.patterns_detected = 50;
     f.stats.timestamps = 10;
     f.stats.ips = 5;
-    f.stats.template_counts.record("synthetic", 100, None, None);
+    f.stats.template_counts.record("synthetic", 100, None);
     let mut buf = Vec::new();
     f.print_summary_json(&mut buf, std::time::Duration::from_millis(42))
         .unwrap();
@@ -6572,10 +6820,9 @@ fn group_epoch_range_uses_both_member_timestamps() {
             vec![Token::Timestamp("2024-01-01T00:00:07Z".into())],
         ],
     );
-    assert_eq!(
-        group_epoch_range(&group),
-        (Some(1_704_067_200), Some(1_704_067_207))
-    );
+    let (earliest, latest, clock) = group_range(&group).unwrap();
+    assert_eq!((earliest, latest), (1_704_067_200, 1_704_067_207));
+    assert!(clock.states_an_instant());
 }
 #[test]
 fn json_variation_samples_are_complete_only_when_exact_and_all_present() {

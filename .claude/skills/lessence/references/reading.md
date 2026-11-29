@@ -13,21 +13,12 @@ output; `--preflight` prints the same facts as its entire JSON document;
 `--explain`'s summary record carries it as `briefing`. `-q` drops that rendered
 block — on stdout in a default run, on stderr under `--no-report` — and never
 touches the JSON.
-In the JSON, `span.year_inferred: true` means the stamps (klog, BSD syslog) carry no year and the epochs assume the current one: use them for differences and ordering, not as absolute dates.
-
 ```
 --- lessence briefing: kubelet.log (1,039 lines)
-span:    E0909 13:07:09.181236 → I0920 09:53:27.493573  (10d 20h, 0.001 lines/s)
-shape:   █▁▁▁     ▁█▁▁ ▁ ▁  ▁▁▁▁▁  busiest 09-14 01:46 +10h 51m holds 419 (44.4%)
+map: 368 events below, every one on its own line (errors and warnings first); ...
 format:  plain 1,018 (98%), logfmt 21 (2%)
 levels:  error 377 (40.6%), warn 19 (2%), info 532 (57.3%) — on 928 lines (89%)
-top templates (10 of 368, 12.7% of all lines):
-   6.3%  65  over 4d 20h   <TIMESTAMP>    <PID> reconciler_common.go:159] "operationExecutor.UnmountVolume sta
-   ...
-rare:    72 templates occur once (6.9% of lines)
-tokens:  quoted_strings 2,136/406, timestamps 1,432/1,071, uuids 1,285/101, pids 928/14,
-         kubernetes 868/216, paths 635/139, durations 341/144, numbers 195/29, key_values 189/35,
-         hashes 179/89, ips 168/4, ports 152/65, names 105/35, sizes 13/3, brackets 9/1
+---
 ```
 
 Read it top to bottom, and let it decide the next command:
@@ -38,28 +29,38 @@ Read it top to bottom, and let it decide the next command:
 - **`levels:`** decides whether to read every error or fold within them.
   `error 31 (0.1%)` on argocd means read all 31 directly — no need to
   compress further. `error 8,000` means read the error groups, then grep the raw log.
-- **`top templates`, the middle column (count over span), is the signal that
-  separates routine from real.** On argocd: `22,527 over 5h 50m` is TLS-config
-  housekeeping firing every few seconds for the entire run — background noise
-  regardless of how large the count looks. `31 in <1s` a few rows down is the
-  single restart event that actually answers "what happened" — every member
-  landed within the same second. Ranking by count alone puts the housekeeping
-  first and the answer last; always check the span column, not just the count.
-- **`tokens:`** — `occurrences/distinct` per class decides whether a class is
+
+The text prints no computed time: no duration, rate or chart. The JSON
+briefing (`--preflight`, or `briefing` in the `--format json` summary)
+holds the rest:
+
+- **`span`** — `first`/`last` are the earliest and latest stamp, as written,
+  among the lines whose stamps read on one clock (the clock most stamped lines
+  use; `compared_lines` of `stamped_lines`). `first_line`/`last_line` are the
+  stamps on the first and last stamped line. `in_time_order: false` says the
+  stamps run backwards somewhere (merged pods, threads). `year_known` and
+  `zone_known` say whether those stamps state a year and a zone: lessence
+  never supplies either, so with `year_known: false` the durations hold and
+  no date is absolute; a span of yearless stamps over half a year is `null`,
+  since it may cross a year end.
+- **`templates.shown[].span_seconds`** separates routine from real: on argocd
+  `22,527` over 5h 50m is TLS-config housekeeping, `31` within one second is
+  the restart that answers "what happened". Rank by `span_seconds`, not count.
+  `first_epoch`/`last_epoch` are given only for stamps with a year and a zone.
+- **`histogram`** — line counts per bucket between the earliest and latest
+  stamp; `busiest_pct` is out of every input line, stamped or not.
+- **`tokens`** — `occurrences`/`distinct` per class decides whether a class is
   a facet or a correlation key:
-  - **Low distinct relative to occurrences** (`uuids 1,285/101`, kubelet) is a
+  - **Low distinct relative to occurrences** (uuids 1,285 / 101, kubelet) is a
     facet: about 101 pods, each recurring. Group by it — `jq` the `K8S_POD` samples,
     or grep one and expect many hits.
-  - **Distinct near occurrences** (`uuids 46,662/~46,001`) is a per-request
-    correlation key: almost every occurrence is a different value. Pull one
-    failing line's id and grep that exact id across the file — the
-    investigation is usually over in one command, because that id threads
-    through every log line the same request touched.
-  - `~` before the distinct count means it's an HLL estimate (crossed 2048
-    distinct values) — accurate to a few percent, still fine for this
-    low/high judgment call.
-- **`rare:`** — nonzero means there's a tail the top-10 table can't show;
-  worth a look even after reading the dominant templates.
+  - **Distinct near occurrences** (uuids 46,662 / ~46,001) is a per-request
+    correlation key: pull one failing line's id and grep that exact id across
+    the file.
+  - `distinct_exact: false` marks an HLL estimate (past 2048 distinct values),
+    accurate to a few percent.
+- **`templates.singletons`** — nonzero means a tail of one-off events; they are
+  the `[1x]` lines of the map.
 
 Full field reference (every field, every type, both JSON locations):
 `docs/format-json-schema.md`, "`Briefing` schema".
@@ -79,14 +80,8 @@ INFO [auth] Login succeeded user="admin@corp.com"
 A folded group prints its first member, the marker, then its last member.
 
 - **`[+N similar]`** = N more members between the two shown lines. High N = repeating problem.
-- **`… → …`** = the group's first and last timestamp, in the log's own stamp format.
-- **`98% in 16:55–16:58`** = the group is bunched: almost all its lines fell in a short part of that range. Shown only when at least 90% of 10 or more timestamped members fall within a quarter of the group's own span (in buckets of the briefing's `shape:` grid, and in seconds); otherwise the marker carries no clause and the lines are spread over the range. Clock time when the group stays on one date, otherwise the date too. A group whose `first → last` reads like all day may be one burst:
-
-  ```
-  2026-09-09T09:00:00Z ERROR upstream refused connection from 10.1.2.1
-  [+98 similar | 2026-09-09T09:00:00Z → 2026-09-09T16:58:14Z | 98% in 16:55–16:58 | ipv4×4]
-  2026-09-09T16:58:14Z ERROR upstream refused connection from 10.1.2.2
-  ```
+- **`… → …`** = the timestamps on the group's first and last line, exactly as written. In a log out of time order these are not its earliest and latest; the JSON `time_range.first_seen`/`last_seen` are.
+- **Bursts** are in the JSON: `time_range.buckets` and `time_range.bunched` (see `references/flags.md`, "Reading a group's time range"). The text marker names no run.
 - **`ipv4×4`** = 4 distinct IP addresses in this group. Low count = narrow problem; high count = widespread.
 - **`ipv4×2 {10.0.1.50, 10.0.1.51}`** = up to 3 distinct values are listed inline, and the list is then complete; from 4 up only the count shows — the values are in the JSON `samples`.
 - **`port×2`** = count-only classes never list values.
@@ -128,7 +123,7 @@ is a `"summary"` with aggregate statistics. Key fields per group:
   "type": "group",
   "count": 847,
   "normalized": "<TIMESTAMP> ERROR [handler-3] Failed to connect to <IP>:<PORT> - timeout",
-  "time_range": {"first_seen": "2026-09-09T13:07:09Z", "last_seen": "2026-09-09T14:52:33Z"},
+  "time_range": {"first_seen": "2026-09-09T13:07:09Z", "last_seen": "2026-09-09T14:52:33Z", "first_line": "2026-09-09T13:07:09Z", "last_line": "2026-09-09T14:52:33Z"},
   "variation": {
     "IPV4": {"distinct_count": 4, "samples": ["10.0.1.50", "10.0.1.51", "10.0.1.99", "10.0.2.1"], "capped": false},
     "PORT": {"distinct_count": 2, "samples": [], "capped": false}
@@ -136,10 +131,11 @@ is a `"summary"` with aggregate statistics. Key fields per group:
 }
 ```
 
-- **`time_range.buckets`** — the group's timestamped members per time bucket, on the same grid as the briefing's `histogram` (`bucket_seconds` is the same, `buckets[i]` covers the same seconds as `briefing.histogram.buckets[i]`, from `span.first`), so a group's share of any stretch of the log is one division. Present when at least 3 members carry a timestamp and they fall in more than one bucket. `bunched` (only on a bunched group) is the text clause as data: `first_bucket`/`last_bucket`, `members` in that run, `pct`, and `from`/`to` as the clause writes them:
+- **`time_range.first_seen` / `last_seen`** — the group's earliest and latest stamp, as written; `null` when its members' stamps read on two clocks (a zone on some, none on others) or are yearless and more than half a year apart. **`first_line` / `last_line`** — the stamps on its first and last line, which the text prints.
+- **`time_range.buckets`** — the group's timestamped members per time bucket, on the same grid as the briefing's `histogram` (`bucket_seconds` is the same, `buckets[i]` covers the same seconds as `briefing.histogram.buckets[i]`, from the earliest stamp `span.first`; only a group whose stamps read on the briefing's clock has them), so a group's share of any stretch of the log is one division. Present when at least 3 members carry a timestamp and they fall in more than one bucket. `bunched` (only on a bunched group) is the text clause as data: `first_bucket`/`last_bucket`, `members` in that run, `pct`, and `from`/`to` as the clause writes them:
 
   ```json
-  "time_range": {"first_seen":"2026-09-09T09:00:00Z","last_seen":"2026-09-09T16:58:14Z","bucket_seconds":1198,"buckets":[1,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,98],"bunched":{"first_bucket":23,"last_bucket":23,"members":98,"pct":98,"from":"16:55","to":"16:58"}}
+  "time_range": {"first_seen":"2026-09-09T09:00:00Z","last_seen":"2026-09-09T16:58:14Z","first_line":"2026-09-09T09:00:00Z","last_line":"2026-09-09T16:58:14Z","bucket_seconds":1198,"buckets":[1,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,98],"bunched":{"first_bucket":23,"last_bucket":23,"members":98,"pct":98,"from":"16:55","to":"16:58"}}
   ```
 - **`variation`** — per-token-type distinct counts and sample values. This is the key field for triage: agents can answer "which IPs?", "how many distinct UUIDs?", "which namespaces?" from a single invocation. Hostnames appear under their own `FQDN` key since 0.4.4 (older versions mislabeled them `IPV4`). A syslog/journal line's positional host — `<TIMESTAMP> gw-core dnsmasq[<PID>]:` — folds to `<HOST>` and appears under its own `HOST` key, so the same event from several devices is one group.
 - **`samples`** — up to 7 values, deterministic (same input = same samples across runs). Empty for count-only types (TIMESTAMP, NUMBER, DURATION, PORT, PID, KEY_VALUE). `samples_complete` says whether the list is every distinct value, and `omitted_sample_values` how many are not listed.

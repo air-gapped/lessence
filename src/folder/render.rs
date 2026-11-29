@@ -1,8 +1,8 @@
 use super::{
     BTreeMap, Completeness, Count, Duration, GroupCompleteness, GroupRecord, GroupRollup,
     IngestReport, LineRef, LogLine, PatternFolder, PatternGroup, ROLLUP_TEXT_SAMPLE_THRESHOLD,
-    Result, StatsJson, SummaryRecord, TimeRange, Token, VariationCompleteness, Write,
-    first_timestamp_in, group_epoch_range, io, render_compact_marker_with, token_type_name,
+    Result, StatsJson, SummaryRecord, TimeRange, Token, VariationCompleteness, Write, group_range,
+    group_stamp_range, io, line_stamp, render_compact_marker, token_type_name,
 };
 use crate::config::{GroupSink, LINES_A_COLLAPSED_GROUP_SHOWS};
 use crate::run_metadata::RunMetadata;
@@ -65,10 +65,10 @@ pub struct SummaryRequest {
 
 impl PatternFolder {
     pub(super) fn format_group_dispatch(&mut self, group: &PatternGroup) -> Result<Dispatched> {
-        let (first_epoch, last_epoch) = group_epoch_range(group);
+        let range = group_range(group);
         self.stats
             .template_counts
-            .record(group.template(), group.count(), first_epoch, last_epoch);
+            .record(group.template(), group.count(), range);
 
         if let GroupSink::RecordDistillMembers { members_per_group } = self.config.group_sink {
             self.distill_take(group, members_per_group);
@@ -152,15 +152,17 @@ impl PatternFolder {
                 line_no: group.last_line_no,
             },
             time_range: {
-                let first_seen = first_timestamp_in(&group.first().tokens);
-                let view = self.timeline_view(group, first_seen.as_deref());
+                let range = group_stamp_range(group);
+                let view = self.timeline_view(group);
                 let (bucket_seconds, buckets, bunched) = match view {
                     Some(v) => (Some(v.bucket_seconds), Some(v.buckets), v.bunched),
                     None => (None, None, None),
                 };
                 TimeRange {
-                    first_seen,
-                    last_seen: first_timestamp_in(&group.last().tokens),
+                    first_seen: range.as_ref().map(|r| r.earliest.to_string()),
+                    last_seen: range.as_ref().map(|r| r.latest.to_string()),
+                    first_line: line_stamp(group.first()),
+                    last_line: line_stamp(group.last()),
                     bucket_seconds,
                     buckets,
                     bunched,
@@ -173,14 +175,9 @@ impl PatternFolder {
         Ok(serde_json::to_string(&record)?)
     }
 
-    fn timeline_view(
-        &self,
-        group: &PatternGroup,
-        first_seen: Option<&str>,
-    ) -> Option<super::timeline::TimelineView> {
-        let grid = self.stats.timeline_grid.as_ref()?;
-        let first_stamp_carries_year = first_seen.is_none_or(crate::briefing::carries_year);
-        group.timeline.view(grid, first_stamp_carries_year)
+    fn timeline_view(&self, group: &PatternGroup) -> Option<super::timeline::TimelineView> {
+        let (clock, grid) = self.stats.timeline_grid.as_ref()?;
+        group.timeline.view(grid, *clock)
     }
 
     pub(super) fn account_savings(&mut self, group: &PatternGroup) {
@@ -226,12 +223,8 @@ impl PatternFolder {
     }
 
     fn format_collapsed(&self, group: &PatternGroup, rollup: &MaskedRollup) -> String {
-        let first_ts = first_timestamp_in(&group.first().tokens);
-        let last_ts = first_timestamp_in(&group.last().tokens);
-        let clause = self
-            .timeline_view(group, first_ts.as_deref())
-            .and_then(|v| v.bunched)
-            .map(|b| b.clause());
+        let first_ts = line_stamp(group.first());
+        let last_ts = line_stamp(group.last());
         let marker = if rollup.entries().is_empty() {
             self.format_marker_for_a_group_without_rollup_entries(
                 group.first(),
@@ -239,12 +232,11 @@ impl PatternFolder {
                 group.hidden_members(),
             )
         } else {
-            render_compact_marker_with(
+            render_compact_marker(
                 group.hidden_members(),
                 rollup.entries(),
                 first_ts.as_deref(),
                 last_ts.as_deref(),
-                clause.as_deref(),
                 ROLLUP_TEXT_SAMPLE_THRESHOLD,
             )
         };
@@ -443,7 +435,7 @@ impl PatternFolder {
     }
 
     pub(super) fn build_briefing(&self) -> crate::briefing::Briefing {
-        use crate::briefing::{Briefing, FormatSniff, Levels, Span};
+        use crate::briefing::{Briefing, FormatSniff, Levels};
 
         let stats = &self.stats;
         let total_lines = stats.total_lines;
@@ -482,33 +474,12 @@ impl PatternFolder {
                 },
             ));
 
-        let span_epochs = match (&stats.span_first, &stats.span_last) {
-            (Some(first), Some(last)) => crate::briefing::span_epochs(first, last),
-            _ => None,
-        };
-        let duration_seconds = match (&stats.span_first, &stats.span_last) {
-            (Some(first), Some(last)) => crate::briefing::span_duration_seconds(first, last),
-            _ => None,
-        };
-        let lines_per_second = match duration_seconds {
-            Some(d) if d > 0 => Some(total_lines as f64 / d as f64),
-            _ => None,
-        };
-        let histogram = span_epochs.and_then(|(f, l)| stats.histogram.build(f, l));
+        let (span, histogram) = stats.span.build(total_lines);
 
         Briefing {
             source,
             lines: total_lines,
-            span: Span {
-                first: stats.span_first.clone(),
-                last: stats.span_last.clone(),
-                duration_seconds,
-                lines_per_second,
-                year_inferred: crate::briefing::span_year_inferred(
-                    stats.span_first.as_deref(),
-                    stats.span_last.as_deref(),
-                ),
-            },
+            span,
             format: FormatSniff {
                 json,
                 logfmt,
