@@ -177,6 +177,22 @@ If cargo-mutants reports a "missed" mutant that one of those proofs
 covers, re-pin the entry; don't try to kill it. Add an entry only for a
 new equivalent, with its proof.
 
+### A test that can fail
+
+Each test asserts a specific value that changes when the code under it is
+mutated; a test that only shows "no panic" passes for every mutation.
+
+- `||` / `&&` chains: one test per condition, with the other conditions false.
+- `>` vs `>=`: test at the exact boundary value and at one beside it.
+- A function that prints: move its logic into a pure helper and test the helper.
+- A bead citing old missed-mutant counts: confirm them with a fresh run before
+  writing tests.
+- Mutation runs go through `scripts/mutants.sh` only, never `--in-place` (one
+  mutant at a time, 65+ minutes) and never a fixed job count (a fixed `-j 8`
+  once ran the machine out of memory).
+- `.cargo/mutants.toml` uses `test_tool = "nextest"`; whether nextest is faster
+  for mutants is unmeasured.
+
 ### Code Coverage (cargo-llvm-cov)
 
 ```bash
