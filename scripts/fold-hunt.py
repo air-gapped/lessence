@@ -131,6 +131,9 @@ for c in still:
 print(f"decider: {MODEL if DECIDER else 'none (candidates unjudged)'}")
 print(f"{len(logs)} logs, {len(cands)} positions, {len(known)} shapes already in tests, {len(still)} still folded, {len(todo)} decider calls, {len(new)} NEW over-folds")
 print(f"time: scan {T1-T0:.1f}s, lessence {T2-T1:.1f}s, decider {T3-T2:.1f}s, total {T3-T0:.1f}s")
+if '--json' in sys.argv:
+    with open(sys.argv[sys.argv.index('--json') + 1], 'w') as f:
+        json.dump([{'p': p, 'log': c[0], 'words': sorted(c[1]), 'lines': c[2]} for p, c in new.values()], f, indent=1)
 for k, (p, c) in sorted(new.items(), key=lambda kv: -kv[1][0])[:int(sys.argv[1]) if len(sys.argv) > 1 else 15]:
     print(f"  {p:.2f}  {c[0]:<28} {' / '.join(sorted(c[1]))[:70]}")
 
