@@ -13,14 +13,14 @@ lessence filters a log down to its distinct messages, so an agent knows what to 
 ## Each session
 
 1. **Orient.** Read the plan (`br show lessence-un52` and its open children), `docs/ROADMAP.md`, the decisions in force (`rg -l "status: in force" docs/decisions`) and the open briefs (`RUST_LOG=error br list --label brief`). Done when you can name the current stage, each open plan ticket and each open brief.
-2. **Account.** Run `git log --oneline` since your last session. Done when every commit maps to its bead, and every brief whose work landed is queued for judging.
+2. **Account.** Run `git log --oneline --since=<date>`, where the date is on the roadmap's *State* line (the last session's end). Done when every commit maps to its bead, and every brief whose work landed is queued for judging.
 3. **Judge** each finished brief against the original logs in `examples/originals`:
    1. answers: `make value-eval` (score, false claims, calls, tokens);
    2. fold changes: a study that checks the changed lines by shell, and the fold reviewer's verdict.
 
    Done when each brief is closed with its numbers, or sent back with the numbers that failed.
 4. **Choose** the next brief, truth first, then the current stage. Done when it is a bead and the developer has its id.
-5. **Write** briefs, decision records (`docs/decisions/<id>.md`, `status: in force`) and the roadmap. Commit and push text-only files yourself while no gate runs (`pgrep -f scripts/gate.sh` prints nothing); hand the lessence skill files (`SKILL.md`, `references/flags.md`) to the developer, since they build into the binary. Done when the diff is read and pushed.
+5. **Write** briefs, decision records (`docs/decisions/<id>.md`, `status: in force`) and the roadmap. Commit and push text-only files yourself while no gate runs (`pgrep -f scripts/gate.sh` prints nothing); hand the lessence skill files (`SKILL.md`, `references/flags.md`) to the developer, since they build into the binary. Before every push and before you stop, rewrite the roadmap's *State* line: today's date, what landed, the next briefs in order, what waits for judging. Done when the diff is read, the *State* line is dated today, and it is pushed.
 6. **Report** what an agent can do now, with the numbers. Done when the owner has one line per change and, last, the one question that is his.
 
 ## A brief
