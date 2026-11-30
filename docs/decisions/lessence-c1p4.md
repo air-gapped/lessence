@@ -46,7 +46,7 @@ When in doubt, split: an over-fold is the worst failure.
 
 The 3 event slots above 6 are two DHCP lines (`DHCPOFFER(br0)`), which the fix splits at the parenthesis, and kernel key types, which are names. A cutoff of 10 would fold no further event and split about 450 more lines of names across the 82 logs; a cutoff of 4 would leave 9 event slots folded. About 1 slot in 5 could not be judged, its word already a placeholder.
 
-The cost of 6 is the other side: 713 slots of names or values with 3 to 6 words split, about 1,270 extra lines over the 82 logs. An under-fold costs lines, not truth; recognisers that fold those names by shape are lessence-ij4y.
+The cost of 6 is the other side. By the count alone, 713 slots of names or values with 2 to 6 words would split, about 1,270 extra lines over the 82 logs. On the build with the fix most of them fold anyway, through the value recognisers: 245 still split, about 390 extra lines in 19,470 printed (2%). Most of those are component names with no shape a recogniser could know (`configmaps`, `node_authorizer`); small numbers add about 50 lines. An under-fold costs lines, not truth (lessence-ij4y).
 
 Liveness and Readiness probes, and GET and POST requests, split under any cutoff of 2 or more. That follows from the count; the owner was not asked about them.
 
