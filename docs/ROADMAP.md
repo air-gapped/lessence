@@ -20,17 +20,18 @@ b26ddbd, also present in v0.9.0. The hunt ran on 2026-11-29: 36 of 82 originals
 hold two kinds of message in one line, mostly a state word in a slot; the fix is
 docs/decisions/lessence-c1p4.md.)
 
-State 2026-11-29 (last PM session): scripts/fold-hunt.py finds over-folds in
-about 20 s and writes each as a failing ##TODO lessence-c1p4 block in
-tests/fixtures/fold_regressions.log (45 so far, made by code from the real
-lines). scripts/value-hunt.py reads each log through lessence's own
-replacements and finds values lessence does not recognise yet, each printed on
-a line of its own, leaving out splits lessence makes on purpose (anchors, which
---explain names); it wrote 26 failing ##TODO lessence-99ra blocks the same
-way. Next: lessence-2fo1, then lessence-c1p4 from the parked stash, then
-lessence-99ra; when each lands, rerun both hunts and scripts/threshold-sweep.py
-and post them on lessence-un52.7. Landed and still to be judged by the PM:
-lessence-xs1f (b34bed9), lessence-xnt5 (6d02a30).
+State 2026-11-30: lessence-2fo1 landed (190d058): a fix for a false line
+passes the gate's speed limits when the gate confirms a failing new ##CASE, a
+fold-review pass and a "False line:" in the bead, and the commit states the
+cost. lessence-c1p4 landed (5deda4f) with lessence-oql4: a word position with 6
+or fewer different words across the log splits into one line per word;
+plant-probe hides 507 of 59,466 planted words (HEAD: 30,302 of 56,219), slower
+by 16.72% since v0.9.0, passed as a truth fix. Next: lessence-99ra; rerun
+scripts/fold-hunt.py, scripts/value-hunt.py and scripts/threshold-sweep.py and
+post them on lessence-un52.7; file the values c1p4 now prints apart (PF_*
+families, driver names, ceph versions). Waiting for the owner: the cost of
+c1p4, and whether numbers under a key count toward the cutoff. Landed and still
+to be judged by the PM: lessence-xs1f (b34bed9), lessence-xnt5 (6d02a30).
 
 ## Stage 2: the map helps
 
