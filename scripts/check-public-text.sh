@@ -137,19 +137,23 @@ check_message() {
     done
 }
 
-# Every staged file's full content, read from the index, against .blocklist.
+# Every staged file's full content, read from the index, against both lists:
+# a private string already in a file is refused when the file is next
+# committed, so one published before a list grew is taken out, not carried.
 check_staged_blobs() {
-    local list="$MAIN/.blocklist" path pattern
-    [ -f "$list" ] || return 0
-    while IFS= read -r -d '' path; do
-        [ "$path" = ".blocklist" ] && continue
-        while IFS= read -r pattern || [ -n "$pattern" ]; do
-            case "$pattern" in ""|\#*) continue ;; esac
-            if git cat-file blob ":$path" | grep -F -- "$pattern" >/dev/null; then
-                complain "blocklisted pattern '$pattern' found in staged $path"
-            fi
-        done < "$list"
-    done < <(git diff --cached --name-only -z --diff-filter=ACMRT)
+    local list path pattern
+    for list in "${LISTS[@]}"; do
+        [ -f "$list" ] || continue
+        while IFS= read -r -d '' path; do
+            case "$path" in .blocklist|.private-names) continue ;; esac
+            while IFS= read -r pattern || [ -n "$pattern" ]; do
+                case "$pattern" in ""|\#*) continue ;; esac
+                if git cat-file blob ":$path" | grep -F -- "$pattern" >/dev/null; then
+                    complain "staged $path holds a string from $(basename "$list"); take the private name or location out"
+                fi
+            done < "$list"
+        done < <(git diff --cached --name-only -z --diff-filter=ACMRT)
+    done
 }
 
 report_private_names() {
