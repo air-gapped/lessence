@@ -20,18 +20,7 @@ b26ddbd, also present in v0.9.0. The hunt ran on 2026-11-29: 36 of 82 originals
 hold two kinds of message in one line, mostly a state word in a slot; the fix is
 docs/decisions/lessence-c1p4.md.)
 
-State 2026-11-30: lessence-2fo1 landed (190d058): a fix for a false line
-passes the gate's speed limits when the gate confirms a failing new ##CASE, a
-fold-review pass and a "False line:" in the bead, and the commit states the
-cost. lessence-c1p4 landed (5deda4f) with lessence-oql4: a word position with 6
-or fewer different words across the log splits into one line per word;
-plant-probe hides 507 of 59,466 planted words (HEAD: 30,302 of 56,219), slower
-by 16.72% since v0.9.0, passed as a truth fix. Next: lessence-99ra; rerun
-scripts/fold-hunt.py, scripts/value-hunt.py and scripts/threshold-sweep.py and
-post them on lessence-un52.7; file the values c1p4 now prints apart (PF_*
-families, driver names, ceph versions). Waiting for the owner: the cost of
-c1p4, and whether numbers under a key count toward the cutoff. Landed and still
-to be judged by the PM: lessence-xs1f (b34bed9), lessence-xnt5 (6d02a30).
+State 2026-11-30 (late): lessence-c1p4, lessence-oql4, lessence-h9fu (0edbadb), lessence-2fo1, lessence-xs1f and lessence-xnt5 are closed; slower by 17.08% since v0.9.0, passed as truth fixes. On HEAD 0edbadb the hunt finds 0 over-folds, but it looks only at slots of 2 to 6 words. Plant-probe hides 344 of 59,430 planted words; replayed one at a time, 11 are real over-folds (a word glued to a value by ` / * : ~ % ", lessence-l5cb) and about 281 come from the probe planting into every line of one family in a round (lessence-2uqi). The value eval (S arm) scores 5.33 of 6 with 7 wrong counts that equal one line's count; the SSH ones come from one event split over several lines, not from a false line (lessence-ij4y). Next: lessence-2uqi, then lessence-l5cb.
 
 ## Stage 2: the map helps
 
