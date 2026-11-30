@@ -33,6 +33,10 @@ When in doubt, split: an over-fold is the worst failure.
 
 4. The cutoff is 6: a slot with 6 or fewer different words splits, one with more folds (2026-11-30, chosen from the census below).
 
+## Decided from established practice
+
+5. A name that differs from the others in its slot only by its number (`osd.1` and `osd.4`, `worker-3`, `node-12`) names one instance of the same component. It is a value: the slot folds, and the folded line lists each name with its count (`osd.1×5|osd.4×5`), so no instance is hidden. Asked of the owner on 2026-11-30 and settled by how established parsers label it. The Loghub templates fold instance names (`no longer served by node node-<*>`, `Starting executor ID <*> on host <*>`, `[instance: <*>] Claim successful`), and the variable categories Loghub-2.0 labels by (Li et al., ICSE 2023) count object IDs and object names as variables. A plain-word name (`alpha`, `bravo`) has no such shape, and the count still decides it.
+
 ## Evidence for the cutoff
 
 `scripts/slot-census.py` counts every one-word slot in the 82 original logs on a build from before this fix (so slots of every size are visible, 1,849 in all), and the decision model judges whether each slot's words are different events or names and values:
