@@ -69,14 +69,19 @@ check_names() {
 
 # stdin: a unified diff. Prints "file<TAB>line" for each added line. A line
 # is a file header only between "diff" and the first "@@" of that file, so an
-# added line that starts with "++" is read as content.
+# added line that starts with "++" is read as content. The issue export is
+# read bead by bead instead (scripts/beads-added-text.py, between BEADS_OLD
+# and BEADS_NEW), because a br flush can rewrite every line of it unchanged.
 added_lines() {
     awk '
         /^diff / { in_hunk = 0; file = ""; next }
         /^@@/ { in_hunk = 1; next }
         !in_hunk && /^\+\+\+ / { file = substr($0, 5); sub(/^b\//, "", file); next }
-        in_hunk && /^\+/ { print file "\t" substr($0, 2) }
+        in_hunk && /^\+/ && file != ".beads/issues.jsonl" { print file "\t" substr($0, 2) }
     '
+    if [ -n "${BEADS_NEW:-}" ]; then
+        python3 "$ROOT/scripts/beads-added-text.py" "${BEADS_OLD:-}" "$BEADS_NEW"
+    fi
 }
 
 # stdin: a unified diff. Reports weakness words on added lines of prose files.
@@ -155,6 +160,9 @@ report_private_names() {
 
 case "${1:-}" in
     --staged)
+        if git diff --cached --quiet -- .beads/issues.jsonl; then :; else
+            BEADS_OLD="HEAD:.beads/issues.jsonl" BEADS_NEW=":.beads/issues.jsonl"
+        fi
         check_names < <(git diff --cached --name-only --diff-filter=ACMRT)
         added=$(git diff --cached -U0 --diff-filter=ACMRT | check_added_prose)
         complaints=$((complaints + added))
@@ -174,7 +182,10 @@ case "${1:-}" in
         done
         ;;
     --commit)
-        # A merge is read against each parent.
+        # A merge is read against each parent; its issue export against the first.
+        if git show --format= --name-only "$2" -- .beads/issues.jsonl | grep -q .; then
+            BEADS_OLD="$2^:.beads/issues.jsonl" BEADS_NEW="$2:.beads/issues.jsonl"
+        fi
         check_names < <(git show --format= --diff-merges=separate --name-only --diff-filter=ACMRT "$2")
         added=$(git show --format= --diff-merges=separate -U0 --diff-filter=ACMRT "$2" | check_added_prose)
         complaints=$((complaints + added))
