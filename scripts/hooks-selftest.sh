@@ -359,4 +359,23 @@ if command -v gitleaks >/dev/null 2>&1; then
     rm -rf "$gl_dir"
 fi
 
+# release-check skips a musl target, by name, when no musl C compiler is
+# present, and checks it when one is.
+tc_dir=$(mktemp -d)
+cases=$((cases + 1))
+if ! out=$(env -u CC_x86_64_unknown_linux_musl PATH="$tc_dir" "$BASH" "$ROOT/scripts/target-cc-missing.sh" x86_64-unknown-linux-musl) \
+    || [[ "$out" != *"no musl C compiler"* ]]; then
+    echo "hooks selftest: FAIL target-cc-missing should report a musl target without a musl C compiler" >&2; exit 1
+fi
+printf '#!/bin/sh\n' > "$tc_dir/musl-gcc"; chmod +x "$tc_dir/musl-gcc"
+cases=$((cases + 1))
+if env -u CC_x86_64_unknown_linux_musl PATH="$tc_dir" "$BASH" "$ROOT/scripts/target-cc-missing.sh" x86_64-unknown-linux-musl >/dev/null; then
+    echo "hooks selftest: FAIL target-cc-missing should check a musl target when musl-gcc is present" >&2; exit 1
+fi
+cases=$((cases + 1))
+if PATH="$tc_dir" "$BASH" "$ROOT/scripts/target-cc-missing.sh" aarch64-apple-darwin >/dev/null; then
+    echo "hooks selftest: FAIL target-cc-missing should never skip a target that builds no C" >&2; exit 1
+fi
+rm -rf "$tc_dir"
+
 echo "hooks selftest: $cases cases pass"

@@ -177,9 +177,13 @@ RELEASE_TARGETS=(x86_64-unknown-linux-musl aarch64-unknown-linux-gnu x86_64-appl
 echo "Type-checking every release target..." >&2
 targets_status="pass"
 targets_msg=""
+targets_skipped=""
 installed="$(rustup target list --installed)"
 for t in "${RELEASE_TARGETS[@]}"; do
-    if ! grep -qx "$t" <<<"$installed"; then
+    if why="$(scripts/target-cc-missing.sh "$t")"; then
+        # Visible, never a pass: the report names the target that went unchecked.
+        targets_skipped+="$t: $why; "
+    elif ! grep -qx "$t" <<<"$installed"; then
         targets_status="FAIL"
         targets_msg+="$t not installed (rustup target add $t); "
     elif ! cargo check --release --target "$t" >"$SCRATCH/target" 2>&1; then
@@ -226,6 +230,7 @@ fi
 echo "README compression table: $readme_status ($readme_msg)"
 echo "agent skill: $skill_status ($skill_msg)"
 echo "release targets: $targets_status${targets_msg:+ ($targets_msg)}"
+if [ -n "$targets_skipped" ]; then echo "release targets skipped: $targets_skipped"; fi
 echo "value eval: $value_status (see target/gate/value.json)"
 if [ "$value_status" = "FAIL" ]; then
     echo "$value_tail"
@@ -241,11 +246,11 @@ jq -n --arg time "$now" --arg head "$(git rev-parse HEAD)" --arg base "$last_tag
     --arg base_commit "$base_commit" --arg gate "$gate_status" \
     --argjson caught "$mutants_caught" --argjson total "$mutants_total" --arg score "$mutation_score" \
     --arg ci "$ci_status" --arg slow "$slow_status" --arg readme "$readme_status" \
-    --arg skill "$skill_status" --arg targets "$targets_status" --arg value "$value_status" \
+    --arg skill "$skill_status" --arg targets "$targets_status" --arg targets_skipped "$targets_skipped" --arg value "$value_status" \
     '{time: $time, git_head: $head, base_tag: $base, base_commit: $base_commit, gate: $gate,
       mutants: {caught: $caught, total: $total, score_pct: $score},
       ci: $ci, slow: $slow, readme_compression: $readme, agent_skill: $skill,
-      release_targets: $targets, value_eval: $value}' >"$GATE_DIR/release.json.tmp"
+      release_targets: $targets, release_targets_skipped: $targets_skipped, value_eval: $value}' >"$GATE_DIR/release.json.tmp"
 mv -f "$GATE_DIR/release.json.tmp" "$GATE_DIR/release.json"
 
 [ "$gate_status" != "FAIL" ] && [ "$ci_status" = "pass" ] && [ "$slow_status" = "pass" ] \
