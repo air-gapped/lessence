@@ -81,6 +81,19 @@ def role(raw, s, e):
     after = raw[e:e + 2]
     return 'key' if after.startswith('":') or after.startswith('=') else 'word'
 
+def family_of(raw, spans, s, e):
+    """Lines whose plants fold together when planted in one round: the same literal text except the
+    planted word, with values masked and a path's names left out (a path is one slot of many values).
+    Started/Stopped/Starting/Stopping of one unit are one family, and so are GET lines of different
+    projects: planting all of them at once adds four words to one slot and passes the cutoff of 6,
+    which a single plant never does (lessence-2uqi)."""
+    lit = [False] * len(raw)
+    for a, b in spans:
+        for i in range(a, b): lit[i] = True
+    masked = ''.join('\0' if s <= i < e else c if lit[i] else '#' for i, c in enumerate(raw))
+    masked = re.sub('#+', '#', re.sub('\0+', '\0', masked))
+    return ' '.join(re.sub(r'[\w.-]+', 'a', t) if '/' in t and '\0' not in t else t for t in masked.split())
+
 def plants_for(g, vocab, logwords):
     raw, tmpl = g['first']['line'], g['normalized']
     spans = literal_spans(raw, tmpl)
@@ -94,7 +107,7 @@ def plants_for(g, vocab, logwords):
     for p in picks:
         s, e = words[p]
         w = invented(raw[s:e], f"{g['first']['line_no']}|{s}", vocab)
-        if w: out.append(dict(kind='word', role=role(raw, s, e), was=raw[s:e], now=w, line=raw[:s] + w + raw[e:]))
+        if w: out.append(dict(kind='word', role=role(raw, s, e), was=raw[s:e], now=w, line=raw[:s] + w + raw[e:], family=family_of(raw, spans, s, e)))
     # value plant: digits outside the literal text, 0 kept and each other d -> max(1, d // 2), so an
     # address keeps its 0x, a day or hour stays in range and an IP octet stays under 256
     lit = [False] * len(raw)
@@ -189,7 +202,15 @@ def prepare(path):
             plants += [(g, p) for p in words]
             if value and d not in values: values[d] = (g, value)
         per_line[d] = plants
-    rounds = [[ps[r] for ps in per_line.values() if r < len(ps)] for r in range(max(map(len, per_line.values()), default=0))]
+    # round r takes plant r of every printed line, but never two plants of one family (family_of): a later
+    # sibling moves to the first round after that holds neither its printed line nor its family
+    rounds, used = [], []
+    for d, ps in per_line.items():
+        at = 0
+        for g, p in ps:
+            while at < len(rounds) and p['family'] in used[at]: at += 1
+            if at == len(rounds): rounds.append([]); used.append(set())
+            rounds[at].append((g, p)); used[at].add(p['family']); at += 1
     rounds.append(same_template(list(values.values())))
     return dict(name=name, path=path, rounds=[r for r in rounds if r], unreadable=unreadable, patterns=len(base))
 
