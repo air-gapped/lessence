@@ -39,7 +39,7 @@ from hunt_lib import ROOT, BIN, SEED
 
 def opt(name, default):
     return type(default)(sys.argv[sys.argv.index(name) + 1]) if name in sys.argv else default
-K, JOBS, SHOW, OUT = opt('--words', 3), opt('--jobs', 4), opt('--show', 3), opt('--json', '')
+K, JOBS, SHOW, OUT = opt('--words', 3), opt('--jobs', max(2, (os.cpu_count() or 4) // 2)), opt('--show', 3), opt('--json', '')
 flag_values = {sys.argv[i + 1] for i, a in enumerate(sys.argv[:-1]) if a in ('--words', '--jobs', '--json', '--show', '--from')}
 LOGS = [a for a in sys.argv[1:] if not a.startswith('--') and a not in flag_values] or sorted(glob.glob(os.path.join(ROOT, 'examples/originals/*.log')))
 PH = re.compile(r'<[A-Z0-9_]+>')
@@ -125,7 +125,7 @@ def fields(template):
     as well as at spaces, so "msg":"Loading TLS" is the words msg, "Loading, TLS and not one fragment."""
     return [w for w in re.split(r'[\s,{}\[\]]+|(?<=")\s*:\s*(?=["<\w-])|=', template) if w]
 
-LOG_TEXT = {}
+LOG_TEXT, FIELD_VALUES = {}, {}   # a log's text and a field's values across it, read once
 def field_values(r):
     """The other values the planted field holds anywhere in the log, or None when the field has no key."""
     raw = r['planted']; at = raw.find(r['now'])
@@ -166,7 +166,8 @@ def same_template(plants):
     finally: os.unlink(f.name)
     return [(g, p) for g, p in plants if p['line'] not in firsts]
 
-def probe(path):
+def prepare(path):
+    """The plants of one log, by round, and what the rounds need."""
     name = os.path.basename(path)
     base = run(path, '--threshold', '100')
     plain = run(path)
@@ -174,7 +175,6 @@ def probe(path):
     with open(path, encoding='utf-8', errors='replace') as f: text = f.read()
     logwords = {w.lower() for w in LETTERS.findall(text)}
     vocab = set(logwords)
-    lines = text.splitlines()
     members = collections.defaultdict(list)
     for g in base:
         d = printed_line_of(g['first']['line'], printed)
@@ -191,35 +191,47 @@ def probe(path):
         per_line[d] = plants
     rounds = [[ps[r] for ps in per_line.values() if r < len(ps)] for r in range(max(map(len, per_line.values()), default=0))]
     rounds.append(same_template(list(values.values())))
+    return dict(name=name, path=path, rounds=[r for r in rounds if r], unreadable=unreadable, patterns=len(base))
+
+def one_round(path, name, plants):
+    """Fold the log with one round of plants inserted after their originals, and judge each plant."""
+    with open(path, encoding='utf-8', errors='replace') as f: lines = f.read().splitlines()
+    after = collections.defaultdict(list)
+    for g, p in plants: after[g['first']['line_no']].append(p['line'])
+    with tempfile.NamedTemporaryFile('w', suffix='.log', delete=False, dir=os.environ.get('TMPDIR')) as f:
+        for i, l in enumerate(lines, 1):
+            f.write(l + '\n')
+            for extra in after.get(i, ()): f.write(extra + '\n')
+    del lines
+    try: groups = run(f.name)
+    finally: os.unlink(f.name)
+    alone = {g['first']['line'] for g in groups if g['count'] == 1}
+    idx = word_index(groups)
     results = []
-    for plants in rounds:
-        if not plants: continue
-        after = collections.defaultdict(list)
-        for g, p in plants: after[g['first']['line_no']].append(p['line'])
-        with tempfile.NamedTemporaryFile('w', suffix='.log', delete=False, dir=os.environ.get('TMPDIR')) as f:
-            for i, l in enumerate(lines, 1):
-                f.write(l + '\n')
-                for extra in after.get(i, ()): f.write(extra + '\n')
-        try: groups = run(f.name)
-        finally: os.unlink(f.name)
-        alone = {g['first']['line'] for g in groups if g['count'] == 1}
-        idx = word_index(groups)
-        for g, p in plants:
-            own = p['line'] in alone
-            ok = own if p['kind'] == 'word' else not own
-            cause = '' if ok else ('printed apart from its own event' if p['kind'] == 'value' else where_hidden(idx, p)[1])
-            results.append(dict(log=name, kind=p['kind'], role=p['role'], line_kind=kind_of(p['line']), was=p['was'], now=p['now'],
-                                pattern=g['normalized'], count=g['count'], ok=ok, cause=cause, planted=p['line'], slot=p.get('slot', [])))
-    print(f'done {name}: {len(results)} plants', file=sys.stderr, flush=True)
-    return name, results, unreadable, len(base)
+    for g, p in plants:
+        own = p['line'] in alone
+        ok = own if p['kind'] == 'word' else not own
+        cause = '' if ok else ('printed apart from its own event' if p['kind'] == 'value' else where_hidden(idx, p)[1])
+        results.append(dict(log=name, kind=p['kind'], role=p['role'], line_kind=kind_of(p['line']), was=p['was'], now=p['now'],
+                            pattern=g['normalized'], count=g['count'], ok=ok, cause=cause, planted=p['line'], slot=p.get('slot', [])))
+    return results
 
 FROM = opt('--from', '')
 if FROM:   # judge or report an earlier run's plants again without planting
     with open(FROM) as f: allr = json.load(f)
     done = [(n, [r for r in allr if r['log'] == n], 0, 0) for n in sorted({r['log'] for r in allr})]
 else:
-    with cf.ThreadPoolExecutor(JOBS) as ex: done = list(ex.map(probe, LOGS))
+    # every (log, round) is one lessence run; JOBS of them run at once, the largest logs first
+    with cf.ThreadPoolExecutor(JOBS) as ex: preps = list(ex.map(prepare, sorted(LOGS, key=os.path.getsize, reverse=True)))
+    tasks = [(p['path'], p['name'], plants) for p in preps for plants in p['rounds']]
+    with cf.ThreadPoolExecutor(JOBS) as ex: outs = list(ex.map(lambda t: one_round(*t), tasks))
+    by_log = collections.defaultdict(list)
+    for rs in outs:
+        for r in rs: by_log[r['log']].append(r)
+    done = [(p['name'], by_log[p['name']], p['unreadable'], p['patterns']) for p in sorted(preps, key=lambda p: p['name'])]
+    for p in preps: print(f"done {p['name']}: {len(by_log[p['name']])} plants", file=sys.stderr, flush=True)
     allr = [r for _, rs, _, _ in done for r in rs]
+print(f"plant-probe {hashlib.sha1(open(__file__, 'rb').read()).hexdigest()[:10]} on {BIN} ({hashlib.sha1(open(BIN, 'rb').read()).hexdigest()[:10]})")
 print(f"{'log':<44}{'patterns':>9}{'word plants':>12}{'hidden':>8}{'value plants':>13}{'split':>7}")
 for name, rs, unread, n in done:
     w = [r for r in rs if r['kind'] == 'word']; v = [r for r in rs if r['kind'] == 'value']
