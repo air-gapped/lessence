@@ -1,6 +1,6 @@
 ---
 status: in force
-owner_decided: Busy and Reject are two events (2026-11-28); a slot is judged by counting its distinct words across the log (2026-11-29); a quoted name is a slot like any other (2026-11-29); the cutoff stays at 6 (2026-11-30)
+owner_decided: Busy and Reject are two events (2026-11-28); a slot is judged by counting its distinct words across the log (2026-11-29); a quoted name is a slot like any other (2026-11-29); the cutoff stays at 6 (2026-11-30); same name, different number folds with each copy counted (2026-11-30)
 open: none
 evidence: scripts/fold-hunt.py scripts/plant-probe.py scripts/value-hunt.py scripts/slot-census.py
 ---
@@ -29,13 +29,11 @@ The word's shape cannot tell these apart.
 2. lessence tells the two cases apart by counting how many different words a slot holds across the whole log: a few words that recur are events and split into one line per word, each with its own count; many words are values and fold into one line with the values listed. This was chosen on 2026-11-29 from three options (one line per plain word; fold only after `key=` or `key:`; count), on the condition that established tools do the same. The ones that do: IPLoM, Brain and KELP judge a position by its number of distinct values, and PII tools weigh context over word shape. Drain, which folds any one-word difference, has an open report of "VM Started" and "VM Paused" folded into one line.
 3. "failed to start \"cache\"" and "failed to start \"db\"" are two events (2026-11-29). A quoted value is a slot like any other: the count applies to it, and it does not fold on its quotes alone. Paths, namespaces and other recognised value shapes still fold.
 
+5. Same name, different number: lines whose slot names copies of one program that differ only by their number (`osd.1` and `osd.4`, the Ceph daemons for disks 1 and 4; `worker-3` and `worker-7`) are the same message from different copies. The slot folds into one line, and the line below it lists each copy with its count (`osd.4×32|osd.1×6`), so no copy is hidden. When the name itself differs (`osd.1` and `mon.a`, two different programs), the rule does not apply and the count decides (2026-11-30). Established parsers label it the same way: the Loghub templates fold such names (`no longer served by node node-<*>`, `Starting executor ID <*> on host <*>`), and the variable categories Loghub-2.0 labels by (Li et al., ICSE 2023) count object IDs and names as variables.
+
 When in doubt, split: an over-fold is the worst failure.
 
 4. The cutoff is 6: a slot with 6 or fewer different words splits, one with more folds (2026-11-30, chosen from the census below).
-
-## Decided from established practice
-
-5. A name that differs from the others in its slot only by its number (`osd.1` and `osd.4`, `worker-3`, `node-12`) names one instance of the same component. It is a value: the slot folds, and the folded line lists each name with its count (`osd.1×5|osd.4×5`), so no instance is hidden. Asked of the owner on 2026-11-30 and settled by how established parsers label it. The Loghub templates fold instance names (`no longer served by node node-<*>`, `Starting executor ID <*> on host <*>`, `[instance: <*>] Claim successful`), and the variable categories Loghub-2.0 labels by (Li et al., ICSE 2023) count object IDs and object names as variables. A plain-word name (`alpha`, `bravo`) has no such shape, and the count still decides it.
 
 ## Evidence for the cutoff
 
