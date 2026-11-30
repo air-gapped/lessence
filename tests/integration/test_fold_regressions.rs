@@ -395,20 +395,10 @@ const ORDER_IS_THE_INPUT: &[(&str, &str)] = &[(
 )];
 
 /// Cases whose two orders merge the same lines to different depths: clustering is single-pass and founder-based, a line joins the first group whose founder accepts it, so the line that comes first decides how far groups merge. A case belongs here only when one order's groups are a refinement of the other's, which the test asserts: `(case id, reason)`.
-const FOUNDER_ORDER_DECIDES_THE_MERGE: &[(&str, &str)] = &[
-    (
-        "lessence-682#1",
-        "forward, two founders chain six lines into one group; reversed, four founders each keep their own",
-    ),
-    (
-        "lessence-bek#1",
-        "a thousand lines of converging groups and filler, where the line that founds a group decides which later lines it accepts",
-    ),
-    (
-        "lessence-veg#4",
-        "forward, the one-word founder refuses the two-word line, since one slot may not hold two words; reversed, the two-word founder takes the one-word lines with its second slot empty",
-    ),
-];
+const FOUNDER_ORDER_DECIDES_THE_MERGE: &[(&str, &str)] = &[(
+    "lessence-veg#4",
+    "forward, the one-word founder refuses the two-word line, since one slot may not hold two words; reversed, the two-word founder takes the one-word lines with its second slot empty",
+)];
 
 const FEWEST_CASES_THE_REVERSED_ORDER_TEST_MUST_COMPARE: usize = 200;
 

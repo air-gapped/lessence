@@ -179,6 +179,11 @@ pub(super) struct Nearest {
     /// stand for more than one value, so the line founded its own group.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub slot_refused: bool,
+    /// The line says another word than the group's founder
+    /// (`same_event_words`), and the word count across the log kept them
+    /// apart: the line is another event, not a near miss (lessence-c1p4).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub word_split: bool,
     pub first_diff: Option<FirstDiff>,
 }
 
@@ -292,12 +297,15 @@ impl PatternGroup {
             self.last_position = other.last_position;
             self.last_source_id = other.last_source_id;
             self.lines.append(&mut other.lines);
+            self.member_line_nos.append(&mut other.member_line_nos);
         } else {
             let after_founder_before_newest = (self.lines.len() - 1).max(1);
             self.lines.splice(
                 after_founder_before_newest..after_founder_before_newest,
                 other.lines,
             );
+            let at = after_founder_before_newest.min(self.member_line_nos.len());
+            self.member_line_nos.splice(at..at, other.member_line_nos);
         }
         self.assert_members_held();
     }
@@ -1130,6 +1138,23 @@ fn reads_as(template: &str, member: &str) -> bool {
 
 const MAX_PLAIN_WORD_DIFFS: usize = 1;
 
+/// The most different words one slot may hold across the log and still
+/// split into one line per word (docs/decisions/lessence-c1p4.md): a few
+/// recurring words name different events, many name values of one event.
+/// Dev knob: the hidden `LESSENCE_DEV_EVENT_WORDS` overrides it, read once,
+/// so a cutoff sweep needs no rebuild.
+const MAX_EVENT_WORDS: usize = 6;
+
+fn max_event_words() -> usize {
+    static CUTOFF: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *CUTOFF.get_or_init(|| {
+        std::env::var("LESSENCE_DEV_EVENT_WORDS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(MAX_EVENT_WORDS)
+    })
+}
+
 const MAX_ALIGN_WORDS: usize = 256;
 
 const ALIGN_BAND: usize = 8;
@@ -1312,7 +1337,25 @@ fn shared_affixes(r: &str, w: &str) -> (usize, usize) {
     {
         shared += 1;
     }
-    (prefix, suffix.max(from_the_first_boundary(rb, shared)))
+    let tail = suffix.max(from_the_first_boundary(rb, shared));
+    (prefix, tail.max(after_a_number(rb, wb, prefix, shared)))
+}
+
+/// The shared tail kept beside a slot whose two values are each one
+/// number-shaped token (`number_len`): all of it but the digits that end
+/// the numbers, so `36\nStack` against `112\nStack` varies the number only.
+fn after_a_number(rb: &[u8], wb: &[u8], prefix: usize, shared: usize) -> usize {
+    let digits = rb[rb.len() - shared..]
+        .iter()
+        .take_while(|b| b.is_ascii_digit())
+        .count();
+    let tail = shared - digits;
+    let one_number = |b: &[u8]| number_len(None, &b[prefix..]) == Some(b.len() - prefix - tail);
+    if one_number(rb) && one_number(wb) {
+        tail
+    } else {
+        0
+    }
 }
 
 /// A byte inside one unit that ends a word: a unit may hold a quoted run of
@@ -2133,6 +2176,7 @@ fn converged_rows(groups: &[&PatternGroup]) -> Vec<usize> {
             .flatten()
             .filter(|&at| {
                 !object_members_differ(heads[at].first().normalized(), group.first().normalized())
+                    && !quoted_words_differ(heads[at].first(), group.first())
             });
         if let Some(at) = joins {
             rows.push(at);
@@ -2492,44 +2536,6 @@ fn apply_edits(template: &mut String, edits: &[Edit]) {
     }
 }
 
-fn letters(w: &str) -> impl Iterator<Item = u8> + '_ {
-    w.bytes().filter(u8::is_ascii_alphabetic)
-}
-
-fn field_value(w: &str) -> Option<&str> {
-    let plain = |k: &str| {
-        k.bytes()
-            .next()
-            .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
-            && k.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-    };
-    if let Some(rest) = w.strip_prefix('"')
-        && let Some(i) = rest.find("\":")
-    {
-        return plain(&rest[..i]).then(|| &rest[i + 2..]);
-    }
-    match w.find(['=', ':']) {
-        Some(i) => plain(&w[..i]).then(|| &w[i + 1..]),
-        None => Some(w),
-    }
-}
-
-fn data_shaped(w: &str) -> bool {
-    let w = w
-        .trim_start_matches(['+', '-'])
-        .trim_end_matches(['.', ',', ';', ':', '!', '?']);
-    let Some(v) = field_value(w) else {
-        return true;
-    };
-    let bracketed =
-        (v.starts_with('[') && v.ends_with(']')) || (v.starts_with('(') && v.ends_with(')'));
-    bracketed
-        || (v.len() >= 2 && v.starts_with('"') && v.ends_with('"'))
-        || v.bytes()
-            .any(|b| matches!(b, b'/' | b'.' | b'*' | b'<' | b'>' | b'\\' | b'@' | b'='))
-}
-
 fn word_unit_spans(s: &str) -> Vec<(usize, usize)> {
     const VALUE_WORDS: usize = 3;
     let mut units: Vec<(usize, usize)> = Vec::with_capacity(16);
@@ -2651,6 +2657,7 @@ pub(super) fn unit_spans(s: &str) -> Vec<(usize, usize)> {
         }
     }
     units = cli_option_units(s, units);
+    units = number_before_bracket_units(s, units);
     let mut pci = crate::normalize::pci_addresses(s).peekable();
     if pci.peek().is_none() {
         return units;
@@ -2676,6 +2683,24 @@ pub(super) fn unit_spans(s: &str) -> Vec<(usize, usize)> {
         }
     }
     split
+}
+
+/// A unit that opens with a number glued to a bracket (`1(enp3s0)`) is two
+/// units: the number and the bracketed name, so a slot over the number never
+/// takes the bracket that separates them.
+fn number_before_bracket_units(s: &str, units: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
+    let mut out = Vec::with_capacity(units.len());
+    for (at, len) in units {
+        let unit = &s.as_bytes()[at..at + len];
+        let digits = unit.iter().take_while(|b| b.is_ascii_digit()).count();
+        if digits > 0 && digits < len && unit[digits] == b'(' {
+            out.push((at, digits));
+            out.push((at + digits, len - digits));
+        } else {
+            out.push((at, len));
+        }
+    }
+    out
 }
 
 struct VariesSlots<'t> {
@@ -2775,12 +2800,26 @@ fn joins_through_slots(
     agree >= f64::from(threshold)
 }
 
-pub(super) fn plain_word_diffs(a: &str, b: &str) -> Option<usize> {
+/// The plain words two lines differ in (`plain_word_diffs_valued`), for two lines that name some of their words as
+/// values (`shown_as_a_value`): such a word is a value here too, so the
+/// join and the word families read one word test.
+fn line_word_diffs(a: &LogLine, b: &LogLine) -> Option<usize> {
+    plain_word_diffs_valued(quoted_words_shown(a), quoted_words_shown(b), &|word| {
+        shown_as_a_value(a, word) || shown_as_a_value(b, word)
+    })
+}
+
+fn plain_word_diffs_valued(a: &str, b: &str, value: &dyn Fn(&str) -> bool) -> Option<usize> {
     let mark = |w: &str| !w.bytes().any(|b| b.is_ascii_alphanumeric());
-    let differs = |x: &str, y: &str| {
-        (mark(x) && mark(y)) || !(letters(x).eq(letters(y)) || (data_shaped(x) && data_shaped(y)))
+    let differs = |x: &str, y: &str| (mark(x) && mark(y)) || token_words_differ(x, y, value);
+    let lone = |x: &str| {
+        let is_word = |atom: &str| atom_word(atom).is_some_and(|word| !value(word));
+        if one_atom(x) {
+            is_word(x)
+        } else {
+            atoms(x).iter().any(|atom| is_word(atom))
+        }
     };
-    let lone = |x: &str| letters(x).next().is_some() && !data_shaped(x);
     let ua: Vec<&str> = word_unit_spans(a)
         .into_iter()
         .map(|(at, len)| &a[at..at + len])
@@ -2943,8 +2982,575 @@ fn edits_vary_only_numbers(template: &str, edits: &[Edit]) -> bool {
     })
 }
 
-fn within_plain_word_allowance(a: &str, b: &str) -> bool {
-    plain_word_diffs(a, b).is_some_and(|diffs| diffs <= MAX_PLAIN_WORD_DIFFS)
+fn within_plain_word_allowance(a: &LogLine, b: &LogLine) -> bool {
+    line_word_diffs(a, b).is_some_and(|diffs| diffs <= MAX_PLAIN_WORD_DIFFS)
+}
+
+/// Whether one line is the other with one more token of only marks at its
+/// end (`tidy.sh[1]:     ---` against an empty `tidy.sh[1]:`): a slot never
+/// takes a whole message, so the mark is another message.
+fn ends_in_another_mark(a: &str, b: &str) -> bool {
+    let (xs, ys): (Vec<&str>, Vec<&str>) = (
+        a.split_ascii_whitespace().collect(),
+        b.split_ascii_whitespace().collect(),
+    );
+    let (short, long) = if xs.len() < ys.len() {
+        (xs, ys)
+    } else {
+        (ys, xs)
+    };
+    long.len() == short.len() + 1
+        && long[..short.len()] == short[..]
+        && long
+            .last()
+            .is_some_and(|w| !w.bytes().any(|b| b.is_ascii_alphanumeric()))
+}
+
+/// Whether two lines say the same words, so a line may join a group as it
+/// arrives: no plain word differs (`line_word_diffs`) and no atom holds
+/// another word (`atom_word`). Lines one word apart found a group each; `fold_word_families`
+/// folds them back once the log shows that slot holds more than
+/// `MAX_EVENT_WORDS` different words.
+fn same_event_words(a: &LogLine, b: &LogLine) -> bool {
+    line_word_diffs(a, b) == Some(0)
+        && !event_words_differ(a, b)
+        && !ends_in_another_mark(a.normalized(), b.normalized())
+}
+
+/// The atoms of a whitespace word: its pieces between `,` `;` `|` and
+/// brackets of every kind. A lessence placeholder (`<IP>`) is no bracket:
+/// it stays inside its atom, so text glued to it (`embed-<HASH>-mzqtb`) is
+/// one value, never words.
+/// `{"kind":"Event","verb":"get"}` is the atoms `"kind":"Event"` and
+/// `"verb":"get"`; `[mpm_prefork:notice]` is `mpm_prefork:notice`.
+fn atoms(w: &str) -> Vec<&str> {
+    let bytes = w.as_bytes();
+    if !bytes.iter().any(|&b| splits_atoms(b)) {
+        return if w.is_empty() { Vec::new() } else { vec![w] };
+    }
+    let mut out = Vec::new();
+    let mut start = 0;
+    let mut inside_placeholder_until = 0;
+    for (i, &b) in bytes.iter().enumerate() {
+        if i < inside_placeholder_until {
+            continue;
+        }
+        if b == b'<'
+            && let Some(len) = placeholder_len(&bytes[i..])
+        {
+            inside_placeholder_until = i + len;
+            continue;
+        }
+        if splits_atoms(b) {
+            if start < i {
+                out.push(&w[start..i]);
+            }
+            start = i + 1;
+        }
+    }
+    if start < bytes.len() {
+        out.push(&w[start..]);
+    }
+    out
+}
+
+/// Whether a whitespace word is one atom, read without splitting it.
+fn one_atom(w: &str) -> bool {
+    !w.is_empty() && !w.bytes().any(splits_atoms)
+}
+
+fn splits_atoms(b: u8) -> bool {
+    matches!(
+        b,
+        b',' | b';' | b'|' | b'{' | b'}' | b'[' | b']' | b'(' | b')' | b'<' | b'>'
+    )
+}
+
+/// The length of the placeholder `<UPPER_1>` that `bytes` opens with.
+fn placeholder_len(bytes: &[u8]) -> Option<usize> {
+    let name = bytes[1..]
+        .iter()
+        .take_while(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || **b == b'_')
+        .count();
+    (name > 0 && bytes.get(name + 1) == Some(&b'>')).then_some(name + 2)
+}
+
+/// The word an atom holds for the count of a slot (lessence-c1p4), the one
+/// definition the join and the word families share: punctuation, quotes and
+/// marks stripped from both ends, then the value after its keys
+/// (`op=login`, `"kind":"Event"`, `mpm_prefork:notice`,
+/// `"x.io/decision":"allow"`), when that value is a plain letter word
+/// (`plain_letter_word`). A placeholder, a number, a path, an id or a host
+/// is a value: None.
+fn atom_word(atom: &str) -> Option<&str> {
+    if atom.contains('<') {
+        return None;
+    }
+    if let Some(mark) = sign_mark(atom) {
+        return Some(mark);
+    }
+    let (key, value) = key_and_value(atom);
+    let lead = atom.len()
+        - atom
+            .trim_start_matches(|c: char| !c.is_ascii_alphanumeric())
+            .len();
+    let after_key = if key.is_empty() {
+        atom
+    } else {
+        &atom[lead + key.len()..]
+    };
+    let unescaped;
+    let readable = if value.contains('\\') {
+        unescaped = value.replace('\\', "");
+        unescaped.as_str()
+    } else {
+        value
+    };
+    let word = if after_key.contains('/') {
+        let raw = after_key.trim_start_matches([':', '=', '"', '\'']);
+        key.is_empty() && !raw.starts_with('/') && slashed_letter_word(readable)
+    } else {
+        plain_letter_word(readable)
+    };
+    word.then_some(value)
+}
+
+/// Two or more parts joined by `/` that name the event: compact letter
+/// parts, digits inside allowed (`text/rodata`, `k8s/app`), or a label key
+/// or plugin path that holds a dotted name (`apps.kubernetes.io/pod-index`,
+/// `kubernetes.io/configmap`). A path that opens with `/`, a part that
+/// opens or closes with a digit, and a plain `namespace/name` with dashes
+/// (`system/serving-cert`, a resource) are values, and so is any value
+/// under a key (`PVC="grafana/grafana"`).
+fn slashed_letter_word(v: &str) -> bool {
+    let compact = |part: &str| {
+        part.bytes().next().is_some_and(|b| b.is_ascii_alphabetic())
+            && part.bytes().last().is_some_and(|b| b.is_ascii_alphabetic())
+            && part.bytes().all(|b| b.is_ascii_alphanumeric())
+    };
+    let qualified = |part: &str| part.contains('.') && plain_letter_word(part);
+    v.contains('/')
+        && (v.split('/').all(compact)
+            || (v.split('/').any(qualified) && v.split('/').all(plain_letter_word)))
+}
+
+/// The sign a keyed value holds when it is only sign marks
+/// (`"msg":"- f:x"` against `"msg":"+ f:x"`): a removed and an added line
+/// are two events, so the mark is a word of the line, never a value.
+fn sign_mark(atom: &str) -> Option<&str> {
+    let at = atom.rfind([':', '='])?;
+    let mark = atom[at + 1..].trim_matches(['"', '\'']);
+    let key = atom[..at].trim_matches(|c: char| !c.is_ascii_alphanumeric());
+    (!mark.is_empty()
+        && mark
+            .bytes()
+            .all(|b| matches!(b, b'+' | b'-' | b'*' | b'>' | b'!' | b'~'))
+        && key_like(key))
+    .then_some(mark)
+}
+
+/// The key an atom's value sits under, when it is a plain letter word:
+/// `"worker count"=1` and `"worker topaz"=1` hold one value under two keys,
+/// so they say other words.
+fn atom_key(atom: &str) -> Option<&str> {
+    if atom.contains('<') {
+        return None;
+    }
+    let (key, _) = key_and_value(atom);
+    let last = key.rsplit([':', '=']).next().unwrap_or(key);
+    let last = last.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+    (!last.contains('/') && plain_letter_word(last)).then_some(last)
+}
+
+/// Whether two atoms hold their values under two different plain keys.
+fn keys_differ(ours: &str, theirs: &str) -> bool {
+    matches!((atom_key(ours), atom_key(theirs)), (Some(a), Some(b)) if a != b)
+}
+
+/// An atom split into the keys in front and the value after them, both
+/// stripped of quotes and marks: `msg='op=login` is (`msg='op`, `login`),
+/// `a::b::c` (a qualified name, not keys) is (``, `a::b::c`).
+fn key_and_value(atom: &str) -> (&str, &str) {
+    let outside = |c: char| !c.is_ascii_alphanumeric();
+    let trimmed = atom.trim_matches(outside);
+    let bytes = trimmed.as_bytes();
+    let mut value_at = 0;
+    for (at, &b) in bytes.iter().enumerate() {
+        let separates = match b {
+            b'=' => true,
+            b':' => !bytes[at..].starts_with(b"::") && !bytes[..at].ends_with(b":"),
+            _ => false,
+        };
+        if separates {
+            if !key_like(trimmed[value_at..at].trim_matches(outside)) {
+                break;
+            }
+            value_at = at;
+        }
+    }
+    (
+        trimmed[..value_at].trim_matches(outside),
+        trimmed[value_at..].trim_matches(outside),
+    )
+}
+
+/// A key in front of a value: no space, opening with a letter or `_`,
+/// made of letters, digits and `_ - . /` (`x.io/decision`).
+fn key_like(k: &str) -> bool {
+    k.bytes()
+        .next()
+        .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+        && k.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'/'))
+}
+
+/// A plain letter word: letters with `-`, `_` or `'` inside and no digit
+/// (`can't`, `judge's`), or a qualified name joined by `.` or `::` whose
+/// parts each open and close with a letter and hold two characters or more,
+/// digits inside allowed (`org.infinispan.cluster`, `io.k8s.pod`,
+/// `Gitlab::Memory::Watchdog`; `x.y`, `v1.2.3`, `img.v2` and
+/// `br0.IPv6` are values); a host the detectors recognised is a placeholder
+/// by now.
+fn plain_letter_word(v: &str) -> bool {
+    let part = |p: &str| {
+        let b = p.as_bytes();
+        b.first().is_some_and(u8::is_ascii_alphabetic)
+            && b.last().is_some_and(u8::is_ascii_alphabetic)
+            && b.iter()
+                .all(|c| c.is_ascii_alphabetic() || matches!(c, b'-' | b'_' | b'\''))
+    };
+    let qualified_part = |p: &str| {
+        let b = p.as_bytes();
+        b.len() >= 2
+            && b[0].is_ascii_alphabetic()
+            && b[b.len() - 1].is_ascii_alphabetic()
+            && b.iter()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'\''))
+    };
+    if v.contains(':') {
+        v.split("::").flat_map(|p| p.split('.')).all(qualified_part)
+    } else if v.contains('.') {
+        v.split('.').all(qualified_part)
+    } else {
+        part(v)
+    }
+}
+
+/// Whether two whitespace words say other words (`atom_word`, the one word
+/// test of the join and the word families): at one atom a word against
+/// another word or against a value. Two values never differ here, so a
+/// token with a digit (`caja01`, `v1beta1`, `lxc0a1b:`) folds as a value.
+fn token_words_differ(x: &str, y: &str, value: &dyn Fn(&str) -> bool) -> bool {
+    if one_atom(x) && one_atom(y) {
+        return valued_word(x, value) != valued_word(y, value)
+            || keys_differ(x, y)
+            || name_against_placeholder(x, y);
+    }
+    let (xs, ys) = (atoms(x), atoms(y));
+    if xs.len() == ys.len() {
+        xs.iter().zip(&ys).any(|(ours, theirs)| {
+            ours != theirs
+                && (valued_word(ours, value) != valued_word(theirs, value)
+                    || keys_differ(ours, theirs)
+                    || name_against_placeholder(ours, theirs))
+        })
+    } else {
+        !xs.iter()
+            .filter_map(|atom| valued_word(atom, value))
+            .eq(ys.iter().filter_map(|atom| valued_word(atom, value)))
+    }
+}
+
+/// `atom_word`, unless `value` names that word a value.
+/// Whether two values read as two names: a literal value that opens with a
+/// letter (`serial8250`) against a placeholder a detector made of the other
+/// (`<FQDN>`). Literal values against literal values, and numbers against
+/// placeholders, stay one value (`caja01`/`cf1c22`, `9f0600`/`<HASH>`).
+fn name_against_placeholder(ours: &str, theirs: &str) -> bool {
+    let class = |atom: &str| {
+        let bare = atom.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '<' && c != '>');
+        if bare.starts_with('<') && placeholder_len(bare.as_bytes()) == Some(bare.len()) {
+            return Some(false);
+        }
+        let named = !atom.contains('<')
+            && bare.bytes().next().is_some_and(|b| b.is_ascii_alphabetic())
+            && bare.bytes().all(|b| b.is_ascii_alphanumeric());
+        named.then_some(true)
+    };
+    matches!((class(ours), class(theirs)), (Some(a), Some(b)) if a != b)
+}
+
+fn valued_word<'a>(atom: &'a str, value: &dyn Fn(&str) -> bool) -> Option<&'a str> {
+    atom_word(atom).filter(|word| !value(word))
+}
+
+/// Whether `word` is a value `line` itself shows as a recognised
+/// name-class value elsewhere: a name, namespace, pod name, host, email or
+/// UUID token holds it, whole or as the segment the detector replaced
+/// (`/namespaces/<NAME>/` beside `"namespace":"orchard"`). A path that
+/// merely ends in the word says nothing about it: when in doubt, split.
+fn shown_as_a_value(line: &LogLine, word: &str) -> bool {
+    let marks = line.value_marks(value_segment_marks);
+    if marks.binary_search(&segment_mark(word)).is_err() {
+        return false;
+    }
+    value_segments(line).any(|segment| segment == word)
+}
+
+/// The segments `shown_as_a_value` compares a word with: each name-class
+/// token's text, split at `/ : = " '`.
+fn value_segments(line: &LogLine) -> impl Iterator<Item = &str> {
+    line.tokens
+        .iter()
+        .filter_map(|token| match token {
+            Token::Name(held)
+            | Token::KubernetesNamespace(held)
+            | Token::KubernetesName(held)
+            | Token::PodName(held)
+            | Token::Fqdn(held)
+            | Token::SyslogHost(held)
+            | Token::Email(held)
+            | Token::Uuid(held) => Some(held.as_str()),
+            _ => None,
+        })
+        .flat_map(|held| held.split(['/', ':', '=', '"', '\'']))
+}
+
+/// `segment_mark` of every value segment of the line, sorted: a word whose
+/// mark is missing is no segment, so most words are ruled out without
+/// reading the tokens again. A mark that is found is checked against the
+/// segments themselves.
+fn value_segment_marks(line: &LogLine) -> Box<[u64]> {
+    let mut marks: Vec<u64> = value_segments(line).map(segment_mark).collect();
+    marks.sort_unstable();
+    marks.dedup();
+    marks.into_boxed_slice()
+}
+
+fn segment_mark(segment: &str) -> u64 {
+    segment.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// `atom_word` for an atom of `line`, unless the line shows that word as a
+/// recognised value elsewhere.
+fn line_word<'a>(line: &LogLine, atom: &'a str) -> Option<&'a str> {
+    atom_word(atom).filter(|word| !shown_as_a_value(line, word))
+}
+
+/// Whether two whitespace words of as many atoms hold, at one atom, two
+/// different words.
+fn atoms_differ(ours: &str, our_line: &LogLine, theirs: &str, their_line: &LogLine) -> bool {
+    let (our_atoms, their_atoms) = (atoms(ours), atoms(theirs));
+    our_atoms.len() == their_atoms.len()
+        && our_atoms.iter().zip(&their_atoms).any(|(mine, other)| {
+            mine != other
+                && (keys_differ(mine, other)
+                    || matches!(
+                        (line_word(our_line, mine), line_word(their_line, other)),
+                        (Some(left), Some(right)) if left != right
+                    ))
+        })
+}
+
+/// Whether two lines of as many words hold, at one atom, two different
+/// words (`line_word`). Lines of other lengths are left to
+/// `line_word_diffs`, which aligns them: read by position, an inserted
+/// value would set every later word against its neighbour.
+fn event_words_differ(a: &LogLine, b: &LogLine) -> bool {
+    let (ours, theirs) = (quoted_words_shown(a), quoted_words_shown(b));
+    let (xs, ys) = (
+        ours.split_ascii_whitespace(),
+        theirs.split_ascii_whitespace(),
+    );
+    xs.clone().count() == ys.clone().count()
+        && xs.zip(ys).any(|(x, y)| x != y && atoms_differ(x, a, y, b))
+}
+
+/// The line as the word test reads it: each `<QUOTED_STRING>` whose original
+/// quoted text is one word (`"kubernetes.io/host-path"`, `"cache"`) shown
+/// as that text, since a quoted value is a slot like any other
+/// (docs/decisions/lessence-c1p4.md, #3). Quoted text with a space, or one
+/// that reads as a value, stays the placeholder. The quoted tokens a line
+/// kept literal are passed over in order; when the rest do not pair one to
+/// one with the placeholders, the line is read as it is.
+fn quoted_words_shown(line: &LogLine) -> &str {
+    line.word_view(restored_words)
+}
+
+/// `quoted_words_shown` built: `None` when no placeholder is restored.
+fn restored_words(line: &LogLine) -> Option<String> {
+    const PLACEHOLDER: &str = "<QUOTED_STRING>";
+    let words = placeholder_words(line)?;
+    if words.iter().all(Option::is_none) {
+        return None;
+    }
+    let text = line.normalized();
+    let mut shown = String::with_capacity(text.len());
+    let mut pieces = text.split(PLACEHOLDER);
+    shown.push_str(pieces.next().unwrap_or_default());
+    for (piece, word) in pieces.zip(words) {
+        shown.push_str(word.unwrap_or(PLACEHOLDER));
+        shown.push_str(piece);
+    }
+    Some(shown)
+}
+
+/// The original text behind each `<QUOTED_STRING>` of the line, in order,
+/// where that text is one word (`quoted_words_shown`); `None` for one that
+/// stays a value. `None` overall when the line has no such placeholder, or
+/// when its quoted tokens, the ones it kept literal passed over, do not
+/// pair one to one with its placeholders.
+fn placeholder_words(line: &LogLine) -> Option<Vec<Option<&str>>> {
+    const PLACEHOLDER: &str = "<QUOTED_STRING>";
+    let text = line.normalized();
+    if !text.contains(PLACEHOLDER) {
+        return None;
+    }
+    let word_without_a_space = |raw: &str| atom_word(raw).is_some();
+    let quoted = || {
+        line.tokens.iter().filter_map(|token| match token {
+            Token::QuotedString(raw) => Some(raw.as_str()),
+            _ => None,
+        })
+    };
+    if !quoted().any(word_without_a_space) {
+        return None;
+    }
+    let mut words = Vec::new();
+    let mut rest = text;
+    for raw in quoted() {
+        let Some(at) = rest.find(PLACEHOLDER) else {
+            break;
+        };
+        if let Some(kept) = rest[..at].find(raw) {
+            rest = &rest[kept + raw.len()..];
+            continue;
+        }
+        let one_word = word_without_a_space(raw) && line_word(line, raw).is_some();
+        words.push(one_word.then_some(raw));
+        rest = &rest[at + PLACEHOLDER.len()..];
+    }
+    (words.len() == text.matches(PLACEHOLDER).count()).then_some(words)
+}
+
+/// Whether two lines name different words behind the same
+/// `<QUOTED_STRING>` (`placeholder_words`): two groups that converged on
+/// one template are still two events when one says
+/// `"kubernetes.io/host-path"` where the other says `"kubernetes.io/empty-dir"`,
+/// unless the line shows that word as a value elsewhere (`line_word`).
+fn quoted_words_differ(a: &LogLine, b: &LogLine) -> bool {
+    let (Some(ours), Some(theirs)) = (placeholder_words(a), placeholder_words(b)) else {
+        return false;
+    };
+    ours.len() == theirs.len()
+        && ours.iter().zip(&theirs).any(|(x, y)| {
+            let x = x.and_then(|x| line_word(a, x));
+            let y = y.and_then(|y| line_word(b, y));
+            matches!((x, y), (Some(x), Some(y)) if x != y)
+        })
+}
+
+/// What an atom of a founder must equal for two founders to be one word
+/// apart: a word itself, a value any value, a mark itself.
+fn atom_skeleton(atom: &str, word: Option<&str>) -> u64 {
+    const A_VALUE: u64 = 0;
+    const A_NAME_VALUE: u64 = 1;
+    match word {
+        Some(word) => fnv1a(word.as_bytes()),
+        None if atom.bytes().any(|b| b.is_ascii_alphanumeric()) => {
+            let (_, value) = key_and_value(atom);
+            let a_name = !atom.contains('<')
+                && value
+                    .bytes()
+                    .next()
+                    .is_some_and(|b| b.is_ascii_alphabetic());
+            if a_name { A_NAME_VALUE } else { A_VALUE }
+        }
+        None => fnv1a(atom.as_bytes()),
+    }
+}
+
+/// The word of a value seat: a family's members that hold a value where
+/// the others hold words. It is no word of the count.
+const A_VALUE_SEAT: u64 = 0;
+
+/// One seat per distinct word of `line`: (the line with every atom that
+/// holds the word masked, the word, the group). A slot is every place a
+/// line shows its word (`"name":"orbit"` and `\"orbit\" not found`), so
+/// founders that share the first differ in that slot only, and the seats
+/// of a family count its distinct words. A whitespace word that is one
+/// value (`caja01`, `PF_INET6`) takes a value seat at its place, so once
+/// the words of that slot fold, the founders holding a value there fold
+/// with them. The masked line is a sum over the atoms, so masking costs
+/// only the atoms masked: O(atoms).
+fn word_seats(line: &LogLine, group: u32, seats: &mut Vec<(u64, u64, u32)>) {
+    const ODD: u64 = 0x9e37_79b9_7f4a_7c15;
+    const MASKED: u64 = 0x5bd1_e995_c3a5_c85c;
+    let mut atom_count = 0usize;
+    let mut whole: u64 = 0;
+    let mut weight: u64 = 1;
+    let mut masks: ahash::AHashMap<&str, u64> = ahash::AHashMap::new();
+    let mut values: Vec<u64> = Vec::new();
+    let text = quoted_words_shown(line);
+    for token in text.split_ascii_whitespace() {
+        let parts = atoms(token);
+        let lone_value = parts.len() == 1;
+        for part in parts {
+            let word = line_word(line, part);
+            let skeleton = atom_skeleton(part, word);
+            whole = whole.wrapping_add(skeleton.wrapping_mul(weight));
+            let delta = MASKED.wrapping_sub(skeleton).wrapping_mul(weight);
+            match word {
+                Some(word) => {
+                    let at = masks.entry(word).or_insert(0);
+                    *at = at.wrapping_add(delta);
+                }
+                None if lone_value && part.bytes().any(|b| b.is_ascii_alphanumeric()) => {
+                    values.push(delta);
+                }
+                None => {}
+            }
+            weight = weight.wrapping_mul(ODD);
+            atom_count += 1;
+        }
+    }
+    let seat = |delta: u64| {
+        let mut key = FNV_OFFSET;
+        for piece in [line.anchor, atom_count as u64, whole.wrapping_add(delta)] {
+            fnv1a_fold(&mut key, &piece.to_le_bytes());
+        }
+        key
+    };
+    let mut words: Vec<(&str, u64)> = masks.into_iter().collect();
+    words.sort_unstable();
+    for (word, delta) in words {
+        seats.push((seat(delta), fnv1a(word.as_bytes()), group));
+    }
+    for delta in values {
+        seats.push((seat(delta), A_VALUE_SEAT, group));
+    }
+}
+
+/// The host's template widened, one edit at a time, to hold every distinct
+/// member of `guest`; None when one of them cannot be held truly.
+fn widened_to_take(host: &PatternGroup, guest: &PatternGroup) -> Option<String> {
+    widened_over(&host.template, host.first().normalized(), guest)
+}
+
+/// `template` widened, one edit at a time, to hold every distinct member of
+/// `guest` against the host's founder; None when one cannot be held truly.
+fn widened_over(template: &str, founder: &str, guest: &PatternGroup) -> Option<String> {
+    let mut template = template.to_string();
+    let mut seen: HashSet<u64> = HashSet::with_capacity(guest.lines.len());
+    for line in &guest.lines {
+        if seen.insert(line.hash) {
+            let edits = admitted_edits(&template, founder, line.normalized())?;
+            apply_edits(&mut template, &edits);
+        }
+    }
+    Some(template)
 }
 
 fn seed_for_group(normalized: &str) -> u64 {
@@ -3523,6 +4129,7 @@ impl PatternFolder {
             score: (score * 10.0).round() / 10.0,
             anchor_mismatch: line.anchor != nearest.first().anchor,
             slot_refused: refused_by.is_some(),
+            word_split: !same_event_words(line, nearest.first()),
             first_diff: first_diff(line, nearest.first()),
         })
     }
@@ -3572,7 +4179,7 @@ impl PatternFolder {
                     || (group.slot_units.is_some()
                         && group.joins_through_slots(&normalized_line, &mut line_units, threshold));
                 similar
-                    && within_plain_word_allowance(normalized_line.normalized(), first.normalized())
+                    && same_event_words(&normalized_line, first)
                     && match group.edits_for(&normalized_line, &mut line_units, &mut line_objects) {
                         Ok(found) => {
                             edits = found;
@@ -3695,20 +4302,115 @@ impl PatternFolder {
         let founder = guest.first();
         let mut founder_units = None;
         let covered = host.joins_through_slots(founder, &mut founder_units, self.config.threshold)
-            && within_plain_word_allowance(founder.normalized(), host.first().normalized());
+            && same_event_words(founder, host.first());
         if !covered {
             return None;
         }
-        let mut template = host.template.clone();
-        let mut seen: HashSet<u64> = HashSet::with_capacity(guest.lines.len());
-        for line in &guest.lines {
-            if seen.insert(line.hash) {
-                let edits =
-                    admitted_edits(&template, host.first().normalized(), line.normalized())?;
-                apply_edits(&mut template, &edits);
+        widened_to_take(host, guest)
+    }
+
+    /// The groups one word apart folded into one wherever that word's slot
+    /// holds more than `MAX_EVENT_WORDS` different words across the log
+    /// (docs/decisions/lessence-c1p4.md); a slot with fewer keeps one group
+    /// per word, each with its own count, lines, times and variation.
+    /// `groups` come in founding order and the earliest founder of a family
+    /// hosts it, so the result does not depend on the order of the input
+    /// beyond who founded first. One seat per event word of each founder,
+    /// sorted: O(W log W) in the words of the founders.
+    fn fold_word_families(&self, groups: Vec<PatternGroup>) -> Vec<PatternGroup> {
+        let cutoff = max_event_words();
+        let mut seats: Vec<(u64, u64, u32)> = Vec::new();
+        for (i, group) in groups.iter().enumerate() {
+            if !group.refugee {
+                word_seats(group.first(), i as u32, &mut seats);
             }
         }
-        Some(template)
+        seats.sort_unstable();
+        let mut families: Vec<Vec<(usize, u64)>> = seats
+            .chunk_by(|a, b| a.0 == b.0)
+            .filter(|family| {
+                family
+                    .chunk_by(|a, b| a.1 == b.1)
+                    .filter(|word| word[0].1 != A_VALUE_SEAT)
+                    .count()
+                    > cutoff
+            })
+            .map(|family| {
+                let mut members: Vec<(usize, u64)> =
+                    family.iter().map(|s| (s.2 as usize, s.1)).collect();
+                members.sort_unstable();
+                members.dedup_by_key(|member| member.0);
+                members
+            })
+            .collect();
+        if families.is_empty() {
+            return groups;
+        }
+        families.sort_unstable();
+        let mut seated: Vec<Option<PatternGroup>> = groups.into_iter().map(Some).collect();
+        let mut hosted = vec![false; seated.len()];
+        for family in &families {
+            let Some(&(host, host_word)) = family.iter().find(|m| seated[m.0].is_some()) else {
+                continue;
+            };
+            let host_group = seated[host].as_ref().expect("a host is seated");
+            let mut template = host_group.template.clone();
+            let mut taken: Vec<usize> = Vec::new();
+            let mut words: HashSet<u64> = HashSet::new();
+            words.insert(host_word);
+            for &(at, word) in family {
+                if at == host || hosted[at] {
+                    continue;
+                }
+                let Some(guest) = seated[at].as_ref() else {
+                    continue;
+                };
+                if let Some(widened) = self.word_family_template(host_group, &template, guest) {
+                    template = widened;
+                    taken.push(at);
+                    words.insert(word);
+                }
+            }
+            words.remove(&A_VALUE_SEAT);
+            if words.len() <= cutoff {
+                continue;
+            }
+            hosted[host] = true;
+            let mut host_group = seated[host].take().expect("a host stays seated");
+            host_group.slot_units = Some(unit_spans(&template));
+            host_group.template.clone_from(&template);
+            for at in taken {
+                let mut guest = seated[at].take().expect("a taken guest is seated");
+                guest.template.clone_from(&template);
+                for line in &guest.lines {
+                    host_group.assert_claim_holds(line.normalized());
+                }
+                host_group.absorb(guest);
+            }
+            seated[host] = Some(host_group);
+        }
+        seated.into_iter().flatten().collect()
+    }
+
+    /// `template`, the host's template as the family has widened it so far,
+    /// widened further to take every member of `guest`: a group whose
+    /// founder is one plain word from the host's and joins it as a line
+    /// would have on arrival (`MAX_PLAIN_WORD_DIFFS`). Only the members that
+    /// pass this count toward the cutoff: a word whose line cannot join is no
+    /// word of the slot that folds.
+    fn word_family_template(
+        &self,
+        host: &PatternGroup,
+        template: &str,
+        guest: &PatternGroup,
+    ) -> Option<String> {
+        let founder = guest.first();
+        let joins = self.normalizer.are_similar(founder, host.first())
+            || host.joins_through_slots(founder, &mut None, self.config.threshold);
+        if !joins || !within_plain_word_allowance(founder, host.first()) {
+            return None;
+        }
+        widened_over(template, host.first().normalized(), guest)
     }
 
     fn distill_take(&mut self, group: &PatternGroup, members: usize) {
@@ -3781,8 +4483,12 @@ impl PatternFolder {
             self.process_batch()?;
         }
 
-        let mut groups: Vec<&PatternGroup> = self.buffer.iter().collect();
-        groups.sort_by_key(|group| group.position);
+        self.group_index.clear();
+        self.refugee_twins.clear();
+        let mut founded = std::mem::take(&mut self.buffer);
+        founded.sort_by_key(|group| group.position);
+        self.buffer = self.fold_word_families(founded);
+        let groups: Vec<&PatternGroup> = self.buffer.iter().collect();
         let mut sorted: Vec<(usize, String)> = Vec::with_capacity(groups.len());
         for (group, row) in groups.iter().zip(converged_rows(&groups)) {
             if let Some((count, _)) = sorted.get_mut(row) {
@@ -3878,6 +4584,7 @@ impl PatternFolder {
     }
 
     fn merge_converged(&self, groups: Vec<PatternGroup>) -> Vec<PatternGroup> {
+        let groups = self.fold_word_families(groups);
         if self.config.group_sink.is_distilling() || groups.len() < 2 {
             return groups;
         }

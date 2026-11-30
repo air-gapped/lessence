@@ -39,12 +39,22 @@ fn marker(text: &str) -> &str {
         .unwrap_or_else(|| panic!("no marker in:\n{text}"))
 }
 
+/// Seven services, more than MAX_EVENT_WORDS, so the service slot is one
+/// `<VARIES>` slot (lessence-c1p4); the nodes n1..n4 are one word by their
+/// letters and vary within it.
 const TWO_SLOTS: &str = "\
 failed to start \"db\" on node \"n1\"
 failed to start \"db\" on node \"n2\"
 failed to start \"cache\" on node \"n3\"
 failed to start \"db\" on node \"n4\"
+failed to start \"queue\" on node \"n1\"
+failed to start \"proxy\" on node \"n2\"
+failed to start \"auth\" on node \"n3\"
+failed to start \"mail\" on node \"n4\"
+failed to start \"search\" on node \"n1\"
 ";
+
+const RARE_SERVICES: [&str; 6] = ["cache", "queue", "proxy", "auth", "mail", "search"];
 
 fn untokenised_node_name(i: usize) -> String {
     let a = (b'a' + (i / 26) as u8) as char;
@@ -52,13 +62,19 @@ fn untokenised_node_name(i: usize) -> String {
     format!("wk{a}{b}")
 }
 
+/// 295 db lines over a hundred node names, and six rare services once each
+/// on the first node, one word from the db line there, so the service slot
+/// holds seven words and folds (lessence-c1p4).
 fn rare_cache_beside_a_hundred_node_names() -> String {
     let mut out = String::new();
     for i in 0..301 {
-        let service = if i == 150 { "cache" } else { "db" };
+        let rare = (150..210).step_by(10).position(|at| at == i);
+        let (service, node) = match rare {
+            Some(k) => (RARE_SERVICES[k], untokenised_node_name(0)),
+            None => ("db", untokenised_node_name(i % 100)),
+        };
         out.push_str(&format!(
-            "failed to start \"{service}\" on node \"{}\"\n",
-            untokenised_node_name(i % 100)
+            "failed to start \"{service}\" on node \"{node}\"\n"
         ));
     }
     out
@@ -79,8 +95,9 @@ fn two_slots_are_listed_apart_in_template_order_in_text() {
     let out = run(&["--no-report", "-q", "--threads", "1"], TWO_SLOTS);
     assert_eq!(
         marker(&out),
-        "[+2 similar | varies×2 {\"db\"×3, \"cache\"×1}, \
-         varies×4 {\"n1\"×1, \"n2\"×1, \"n3\"×1, \"n4\"×1}]",
+        "[+7 similar | varies×7 {\"db\"×3, \"auth\"×1, \"cache\"×1, \"mail\"×1, \
+         \"proxy\"×1, \"queue\"×1, \"search\"×1}, \
+         varies×4 {\"n1\"×3, \"n2\"×2, \"n3\"×2, \"n4\"×2}]",
         "{out}"
     );
 }
@@ -111,23 +128,34 @@ fn two_slots_are_listed_apart_in_template_order_in_json() {
         );
         assert_eq!(
             sample_counts(&slots[0]),
-            vec![("\"db\"".into(), 3), ("\"cache\"".into(), 1)],
+            [
+                ("db", 3),
+                ("auth", 1),
+                ("cache", 1),
+                ("mail", 1),
+                ("proxy", 1),
+                ("queue", 1),
+                ("search", 1)
+            ]
+            .iter()
+            .map(|(s, n)| (format!("\"{s}\""), *n))
+            .collect::<Vec<_>>(),
             "{flag}: {varies}"
         );
-        assert_eq!(slots[0]["distinct_count"], 2);
+        assert_eq!(slots[0]["distinct_count"], 7);
         assert_eq!(slots[0]["distinct_count_kind"], "exact");
         assert_eq!(slots[0]["samples_complete"], true);
         assert_eq!(slots[1]["distinct_count"], 4);
         assert_eq!(
             sample_counts(&slots[1]),
-            ["\"n1\"", "\"n2\"", "\"n3\"", "\"n4\""]
+            [("\"n1\"", 3), ("\"n2\"", 2), ("\"n3\"", 2), ("\"n4\"", 2)]
                 .iter()
-                .map(|s| (s.to_string(), 1))
+                .map(|(s, n)| (s.to_string(), *n))
                 .collect::<Vec<_>>(),
             "{flag}: {varies}"
         );
         assert_eq!(
-            varies["distinct_count"], 6,
+            varies["distinct_count"], 11,
             "the pooled entry still counts every slot's values together: {varies}"
         );
         assert!(slots.iter().all(|s| s.get("slots").is_none()), "{varies}");
@@ -141,12 +169,17 @@ failed to start \"db\" on node \"n1\"
 failed to start \"web\" on node \"n1\"
 failed to start \"cache\" on node \"n1\"
 failed to start \"db\" on node \"n1\"
+failed to start \"queue\" on node \"n1\"
+failed to start \"proxy\" on node \"n1\"
+failed to start \"auth\" on node \"n1\"
+failed to start \"mail\" on node \"n1\"
 failed to start \"db\" on node \"n1\"
 ";
     let out = run(&["--no-report", "-q", "--threads", "1"], input);
     assert_eq!(
         marker(&out),
-        "[+3 similar | varies×3 {\"db\"×3, \"cache\"×1, \"web\"×1}]",
+        "[+7 similar | varies×7 {\"db\"×3, \"auth\"×1, \"cache\"×1, \"mail\"×1, \
+         \"proxy\"×1, \"queue\"×1, \"web\"×1}]",
         "{out}"
     );
     let gs = groups(&["--no-report", "--threads", "1", "--format=json"], input);
@@ -154,11 +187,18 @@ failed to start \"db\" on node \"n1\"
     assert!(varies.get("slots").is_none(), "{varies}");
     assert_eq!(
         sample_counts(varies),
-        vec![
-            ("\"db\"".into(), 3),
-            ("\"cache\"".into(), 1),
-            ("\"web\"".into(), 1)
+        [
+            ("db", 3),
+            ("auth", 1),
+            ("cache", 1),
+            ("mail", 1),
+            ("proxy", 1),
+            ("queue", 1),
+            ("web", 1)
         ]
+        .iter()
+        .map(|(s, n)| (format!("\"{s}\""), *n))
+        .collect::<Vec<_>>()
     );
 }
 
@@ -168,7 +208,9 @@ fn a_rare_value_stays_listed_beside_a_crowded_slot() {
     let out = run(&["--no-report", "-q", "--threads", "1"], &input);
     let m = marker(&out);
     assert!(
-        m.contains("varies×2 {\"db\"×300, \"cache\"×1}, varies×64+ {"),
+        m.contains(
+            "varies×7 {\"db\"×295, \"auth\"×1, \"cache\"×1, \"mail\"×1, \"proxy\"×1, \"queue\"×1, \"search\"×1}, varies×64+ {"
+        ),
         "a slot with many values must not crowd a rare value of another slot out: {m}"
     );
     for flag in ["--explain", "--format=json"] {
@@ -178,7 +220,18 @@ fn a_rare_value_stays_listed_beside_a_crowded_slot() {
         let slots = varies["slots"].as_array().expect("slots");
         assert_eq!(
             sample_counts(&slots[0]),
-            vec![("\"db\"".into(), 300), ("\"cache\"".into(), 1)],
+            [
+                ("db", 295),
+                ("auth", 1),
+                ("cache", 1),
+                ("mail", 1),
+                ("proxy", 1),
+                ("queue", 1),
+                ("search", 1)
+            ]
+            .iter()
+            .map(|(s, n)| (format!("\"{s}\""), *n))
+            .collect::<Vec<_>>(),
             "{flag}: {varies}"
         );
         assert_eq!(slots[0]["samples_complete"], true);
@@ -243,16 +296,38 @@ fn pooled_counts_are_the_sum_over_slots() {
         TWO_SLOTS,
     );
     let varies = &gs[0]["variation"]["VARIES"];
-    let pooled: u64 = sample_counts(varies).iter().map(|(_, n)| n).sum();
-    let slots: u64 = varies["slots"]
+    let listed = sample_counts(varies);
+    let in_slots: Vec<(String, u64)> = varies["slots"]
         .as_array()
         .unwrap()
         .iter()
         .flat_map(sample_counts)
-        .map(|(_, n)| n)
+        .collect();
+    let pooled: u64 = listed.iter().map(|(_, n)| n).sum();
+    let slots_for_listed: u64 = listed
+        .iter()
+        .map(|(v, _)| {
+            in_slots
+                .iter()
+                .filter(|(s, _)| s == v)
+                .map(|(_, n)| n)
+                .sum::<u64>()
+        })
         .sum();
-    assert_eq!(pooled, slots);
-    assert_eq!(pooled, 8);
+    assert_eq!(
+        pooled, slots_for_listed,
+        "every listed pooled value counts what the slots count for it: {varies}"
+    );
+    assert_eq!(
+        in_slots.iter().map(|(_, n)| n).sum::<u64>(),
+        18,
+        "two complete slots over nine members"
+    );
+    assert_eq!(
+        listed.len(),
+        7,
+        "eleven pooled values, seven listed: {varies}"
+    );
 }
 
 #[test]

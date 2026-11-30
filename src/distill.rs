@@ -824,17 +824,19 @@ mod tests {
         for i in 0..64 {
             lines.push(format!("{stem} india {}", word(i)));
         }
-        lines.push(format!("{stem} juliet kzz"));
+        for word in ["juliet", "kilo", "lima", "mike", "november", "oscar"] {
+            lines.push(format!("{stem} {word} kzz"));
+        }
         for _ in 0..4 {
             lines.push(format!("{stem} india kzz"));
         }
-        assert_eq!(lines.len(), 70);
+        assert_eq!(lines.len(), 75);
 
         let folded = fold(&cfg(2), &lines).expect("fold");
         assert_eq!(folded.groups.len(), 1, "one group");
         assert!(
             folded.groups[0].kept.contains(&66),
-            "line 66 is the only evidence the india slot varies, and it comes after the distinct-form bound and after --members: {:?}",
+            "line 66 is the first evidence the india slot varies (seven words there, past the cutoff, lessence-c1p4), and it comes after the distinct-form bound and after --members: {:?}",
             folded.groups[0].kept
         );
         assert!(

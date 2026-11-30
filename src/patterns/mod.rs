@@ -440,6 +440,8 @@ pub struct LogLine {
     pub(crate) anchor: u64,
     pub(crate) level: Option<crate::briefing::Level>,
     sim_cache: std::sync::OnceLock<SimTokens>,
+    word_view: std::sync::OnceLock<Option<Box<str>>>,
+    value_marks: std::sync::OnceLock<Box<[u64]>>,
 }
 
 impl LogLine {
@@ -452,6 +454,8 @@ impl LogLine {
             anchor: 0,
             level: None,
             sim_cache: std::sync::OnceLock::new(),
+            word_view: std::sync::OnceLock::new(),
+            value_marks: std::sync::OnceLock::new(),
         }
     }
 
@@ -463,6 +467,22 @@ impl LogLine {
     pub(crate) fn sim(&self) -> &SimTokens {
         self.sim_cache
             .get_or_init(|| SimTokens::from_normalized(&self.normalized))
+    }
+
+    /// The normalized text as the folder's word test reads it, built once by
+    /// `build` (`None`: the normalized text itself). Tokens are only added
+    /// while the line is made, before anything reads this.
+    pub(crate) fn word_view(&self, build: fn(&LogLine) -> Option<String>) -> &str {
+        self.word_view
+            .get_or_init(|| build(self).map(String::into_boxed_str))
+            .as_deref()
+            .unwrap_or(&self.normalized)
+    }
+
+    /// A sorted digest of the line's tokens, built once by `build`, for the
+    /// folder to rule a question out before it reads the tokens.
+    pub(crate) fn value_marks(&self, build: fn(&LogLine) -> Box<[u64]>) -> &[u64] {
+        self.value_marks.get_or_init(|| build(self))
     }
 
     /// The normalized text; read-only, because the similarity cache is built from it.

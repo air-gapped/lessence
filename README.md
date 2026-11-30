@@ -7,15 +7,15 @@ Your pod is crash-looping. `kubectl logs` dumps 70,000 lines. What's actually br
 $ lessence kubelet.log
 
 --- lessence briefing: kubelet_2k.log (2,000 lines)
-map: 64 events below, every one on its own line (errors and warnings first); if you cut this output with head, the rest is missing — read it all, or read the raw log at the L<n> line numbers; report: no report saved; --report DIR keeps one
+map: 68 events below, every one on its own line (errors and warnings first); if you cut this output with head, the rest is missing — read it all, or read the raw log at the L<n> line numbers; report: no report saved; --report DIR keeps one
 format:  plain 2,000 (100%)
 levels:  error 925 (78.9%), warn 68 (5.8%), info 179 (15.3%) — on 1,172 lines (59%)
 ---
-report: no report saved; --report DIR keeps one  input: complete  groups: 64 total, 64 selected, 64 printed, 0 omitted
-[1x] id=47 error L401 E0909 13:09:50.908718 → E0909 13:09:50.908718  <TIMESTAMP>    <PID> event.go:307] "Unable to write event (retry limit exceeded!)" event=<  variation: not recorded (not computed for this group, or none)
-[1x] id=56 error L837 E0909 13:13:19.169101 → E0909 13:13:19.169101  <TIMESTAMP>    <PID> event.go:307] "Unable to write event (retry limit exceeded!)" event="<EVENT_OBJECT>,InvolvedObject:ObjectReference{Kind:Pod,Namespace:<NAMESPACE>,Name:<POD_NAME>,UID:<UUID>,APIVersion:v1,ResourceVersion:<NUMBER>,FieldPath:spec.initContainers{config},},Reason:BackOff,Message:Back-off restarting failed container config in pod cilium-kh8lj_kube-system(<UUID>),Source:EventSource{Component:kubelet,Host:epyc,},FirstTimestamp:<TIMESTAMP> UTC m=+<DECIMAL>,LastTimestamp:<TIMESTAMP> UTC m=+<DECIMAL>,Count:1,Type:Warning,EventTime:<TIMESTAMP> UTC,Series:nil,Action:,Related:nil,ReportingController:kubelet,ReportingInstance:epyc,}"  variation: not recorded (not computed for this group, or none)
+report: no report saved; --report DIR keeps one  input: complete  groups: 68 total, 68 selected, 68 printed, 0 omitted
+[1x] id=48 error L401 E0909 13:09:50.908718 → E0909 13:09:50.908718  <TIMESTAMP>    <PID> event.go:307] "Unable to write event (retry limit exceeded!)" event=<  variation: not recorded (not computed for this group, or none)
+[1x] id=60 error L837 E0909 13:13:19.169101 → E0909 13:13:19.169101  <TIMESTAMP>    <PID> event.go:307] "Unable to write event (retry limit exceeded!)" event="<EVENT_OBJECT>,InvolvedObject:ObjectReference{Kind:Pod,Namespace:<NAMESPACE>,Name:<POD_NAME>,UID:<UUID>,APIVersion:v1,ResourceVersion:<NUMBER>,FieldPath:spec.initContainers{config},},Reason:BackOff,Message:Back-off restarting failed container config in pod cilium-kh8lj_kube-system(<UUID>),Source:EventSource{Component:kubelet,Host:epyc,},FirstTimestamp:<TIMESTAMP> UTC m=+<DECIMAL>,LastTimestamp:<TIMESTAMP> UTC m=+<DECIMAL>,Count:1,Type:Warning,EventTime:<TIMESTAMP> UTC,Series:nil,Action:,Related:nil,ReportingController:kubelet,ReportingInstance:epyc,}"  variation: not recorded (not computed for this group, or none)
 ...
-report: no report saved; --report DIR keeps one  input: complete  groups: 64 total, 64 selected, 64 printed, 0 omitted
+report: no report saved; --report DIR keeps one  input: complete  groups: 68 total, 68 selected, 68 printed, 0 omitted
 ```
 <!-- gen:example:end -->
 

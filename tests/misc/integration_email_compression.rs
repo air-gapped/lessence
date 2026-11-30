@@ -230,9 +230,9 @@ fn test_complex_email_formats() {
 
 #[test]
 fn test_integration_with_existing_patterns() {
-    let input = "2025-09-26T10:15:00.123Z [INFO] User alice@company.com authenticated from 192.168.1.100 with session abc123def456\n\
-                 2025-09-26T10:15:01.124Z [INFO] User bob@company.com authenticated from 192.168.1.101 with session def456ghi789\n\
-                 2025-09-26T10:15:02.125Z [INFO] User charlie@company.com authenticated from 192.168.1.102 with session ghi789jkl012\n";
+    let input = "2025-09-26T10:15:00.123Z [INFO] User alice@company.com authenticated from 192.168.1.100 with session 0abc123def456\n\
+                 2025-09-26T10:15:01.124Z [INFO] User bob@company.com authenticated from 192.168.1.101 with session 0def456ghi789\n\
+                 2025-09-26T10:15:02.125Z [INFO] User charlie@company.com authenticated from 192.168.1.102 with session 0ghi789jkl012\n";
 
     let stdout = run_lessence_stdin(&["--no-stats"], input);
 

@@ -170,8 +170,8 @@ fn a_steady_groups_marker_is_unchanged() {
 #[test]
 fn a_group_under_the_thresholds_has_no_buckets() {
     let mut log = String::new();
-    log.push_str(&format!("{} WARN disk nearly full on vol-a\n", stamp(0)));
-    log.push_str(&format!("{} WARN disk nearly full on vol-b\n", stamp(7200)));
+    log.push_str(&format!("{} WARN disk nearly full on vol-1\n", stamp(0)));
+    log.push_str(&format!("{} WARN disk nearly full on vol-2\n", stamp(7200)));
     log.push_str(&format!("{} INFO cache flush done\n", stamp(1)));
     log.push_str(&format!("{} INFO cache flush done\n", stamp(2)));
     log.push_str(&format!("{} INFO cache flush done\n", stamp(3)));

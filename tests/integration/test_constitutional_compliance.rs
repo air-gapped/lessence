@@ -93,7 +93,8 @@ fn kubelet_fold_matches_golden_and_every_near_miss_shape_names_its_bead() {
         }
         let anchor_split_is_on_purpose = nearest["anchor_mismatch"] == true;
         let slot_split_is_on_purpose = nearest["slot_refused"] == true;
-        if anchor_split_is_on_purpose || slot_split_is_on_purpose {
+        let word_split_is_on_purpose = nearest["word_split"] == true;
+        if anchor_split_is_on_purpose || slot_split_is_on_purpose || word_split_is_on_purpose {
             continue;
         }
         let score = nearest["score"].as_f64().unwrap_or(0.0);

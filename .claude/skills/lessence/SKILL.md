@@ -137,9 +137,12 @@ many hosts is one event; the hosts are in its `HOST` values.
   and latest; the JSON `time_range.first_seen`/`last_seen` are. A stamp with
   no year or zone is never given one (`span.year_known`, `zone_known`).
 - **A template is a claim** about every member. A placeholder replaces a
-  value; words, field names and levels stay literal. `<VARIES>` marks where
-  members differ in an untokenised word; its values and counts are on the
-  line (`VARIES=2 ["IPv4"|"IPv6"]`). `∅` counts members with nothing there.
+  value; words, field names and levels stay literal. A slot that holds 6 or
+  fewer different words across the log splits into one line per word
+  (`Server Busy` and `Server Reject` are two lines). `<VARIES>` marks where
+  members differ in a value or in more than 6 words; its values and counts
+  are on the line (`VARIES=2 ["IPv4"|"IPv6"]`). `∅` counts members with
+  nothing there.
 - **Counts on the `variation:` line**: `ip=9` is exact, `ip>=64` a lower
   bound. `report-sampled` means the report itself holds only a sample.
 - **Nothing is dropped.** The `report:` line says `groups: N total, N
