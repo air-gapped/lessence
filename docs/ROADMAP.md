@@ -20,7 +20,20 @@ b26ddbd, also present in v0.9.0. The hunt ran on 2026-11-29: 36 of 82 originals
 hold two kinds of message in one line, mostly a state word in a slot; the fix is
 docs/decisions/lessence-c1p4.md.)
 
-State 2026-11-30 (late): lessence-c1p4, lessence-oql4, lessence-h9fu (0edbadb), lessence-2fo1, lessence-xs1f and lessence-xnt5 are closed; slower by 17.08% since v0.9.0, passed as truth fixes. On HEAD 0edbadb the hunt finds 0 over-folds, but it looks only at slots of 2 to 6 words. Plant-probe hides 344 of 59,430 planted words; replayed one at a time, 11 are real over-folds (a word glued to a value by ` / * : ~ % ", lessence-l5cb) and about 281 come from the probe planting into every line of one family in a round (lessence-2uqi). The value eval (S arm) scores 5.33 of 6 with 7 wrong counts that equal one line's count; the SSH ones come from one event split over several lines, not from a false line (lessence-ij4y). Next: lessence-2uqi, then lessence-l5cb.
+State 2026-12-01. Done so far: a word position with 6 or fewer different words splits into one line per word (lessence-c1p4), and a word glued to a value by + # & ? or inside quotes splits too (lessence-h9fu). Together slower by 17% since v0.9.0, accepted because each fixed a false line.
+
+Where the check stands:
+
+1. Planted test: a word changed in a real log should show in the output. 344 of 59,430 changes stay hidden; checked one at a time, 11 are real (a word glued to a value by ` / * : ~ % ") and about 281 are the test's own fault (it changes several lines of one family at once).
+2. Agent test: agents answering questions with lessence gave 7 wrong counts. On the SSH log one event is split over several lines and the agent took the biggest line as the total.
+
+Working on, in order:
+
+1. lessence-2uqi: fix the planted test, so its number means what it says.
+2. lessence-l5cb: fix the 11 real hidden events.
+3. lessence-ij4y: one event split over several lines, which led to the wrong counts.
+
+Stage 1 passes when the planted test finds no real hidden event and the agent test gives no wrong count of this kind.
 
 ## Stage 2: the map helps
 
