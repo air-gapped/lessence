@@ -3017,20 +3017,22 @@ fn same_event_words(a: &LogLine, b: &LogLine) -> bool {
         && !ends_in_another_mark(a.normalized(), b.normalized())
 }
 
-/// The atoms of a whitespace word: its pieces between `,` `;` `|` and
-/// brackets of every kind. A lessence placeholder (`<IP>`) is no bracket:
+/// The atoms of a whitespace word: its pieces between `,` `;` `|`,
+/// brackets of every kind, and a joint (`Joints::joins`). A lessence
+/// placeholder (`<IP>`) is no bracket:
 /// it stays inside its atom, so text glued to it (`embed-<HASH>-mzqtb`) is
 /// one value, never words.
 /// `{"kind":"Event","verb":"get"}` is the atoms `"kind":"Event"` and
-/// `"verb":"get"`; `[mpm_prefork:notice]` is `mpm_prefork:notice`.
+/// `"verb":"get"`; `[mpm_prefork:notice]` is `mpm_prefork:notice`;
+/// `active+clean+laggy` is three atoms and `<PATH>+json` two.
 fn atoms(w: &str) -> Vec<&str> {
     let bytes = w.as_bytes();
-    if !bytes.iter().any(|&b| splits_atoms(b)) {
+    if !bytes.iter().any(|&b| splits_atoms(b)) && !holds_a_joint(bytes) {
         return if w.is_empty() { Vec::new() } else { vec![w] };
     }
     let mut out = Vec::new();
     let mut start = 0;
-    let mut inside_placeholder_until = 0;
+    let (mut inside_placeholder_until, mut joints) = (0, Joints::new(bytes));
     for (i, &b) in bytes.iter().enumerate() {
         if i < inside_placeholder_until {
             continue;
@@ -3041,7 +3043,7 @@ fn atoms(w: &str) -> Vec<&str> {
             inside_placeholder_until = i + len;
             continue;
         }
-        if splits_atoms(b) {
+        if splits_atoms(b) || (is_joint_byte(b) && joints.joins(i)) {
             if start < i {
                 out.push(&w[start..i]);
             }
@@ -3056,7 +3058,93 @@ fn atoms(w: &str) -> Vec<&str> {
 
 /// Whether a whitespace word is one atom, read without splitting it.
 fn one_atom(w: &str) -> bool {
-    !w.is_empty() && !w.bytes().any(splits_atoms)
+    let bytes = w.as_bytes();
+    !w.is_empty() && !bytes.iter().any(|&b| splits_atoms(b)) && !holds_a_joint(bytes)
+}
+
+/// Whether byte `i` sits in a run of base64 alphabet (`A-Z a-z 0-9 + / =`)
+/// of 16 bytes or more that holds a digit, an upper and a lower case letter
+/// (`bBRsk29cztUX1kmObfEjdpyHGfY5PBNaNKNY+d7pMCa=`): one encoded value.
+#[cfg(test)]
+fn in_base64_run(bytes: &[u8], i: usize) -> bool {
+    base64_run(bytes, i).1
+}
+
+/// The end of the base64-alphabet run byte `i` sits in, and whether that
+/// run is one encoded value (`in_base64_run`).
+fn base64_run(bytes: &[u8], i: usize) -> (usize, bool) {
+    const MIN_RUN: usize = 16;
+    let alphabet = |b: &u8| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=');
+    let start = bytes[..i]
+        .iter()
+        .rposition(|b| !alphabet(b))
+        .map_or(0, |at| at + 1);
+    let end = bytes[i..]
+        .iter()
+        .position(|b| !alphabet(b))
+        .map_or(bytes.len(), |at| i + at);
+    let run = &bytes[start..end];
+    let encoded = run.len() >= MIN_RUN
+        && run.iter().any(u8::is_ascii_digit)
+        && run.iter().any(u8::is_ascii_uppercase)
+        && run.iter().any(u8::is_ascii_lowercase);
+    (end, encoded)
+}
+
+fn is_joint_byte(b: u8) -> bool {
+    matches!(b, b'+' | b'#' | b'&' | b'?')
+}
+
+/// Whether a word holds a joint (`Joints::joins`) anywhere.
+fn holds_a_joint(bytes: &[u8]) -> bool {
+    let mut joints = Joints::new(bytes);
+    bytes
+        .iter()
+        .enumerate()
+        .any(|(i, &b)| is_joint_byte(b) && joints.joins(i))
+}
+
+/// The joints of one word, read left to right: the base64 verdict of a run
+/// is taken once and reused for every `+` inside that run.
+struct Joints<'a> {
+    bytes: &'a [u8],
+    run_end: usize,
+    run_is_base64: bool,
+}
+
+impl<'a> Joints<'a> {
+    fn new(bytes: &'a [u8]) -> Self {
+        Self {
+            bytes,
+            run_end: 0,
+            run_is_base64: false,
+        }
+    }
+
+    /// A `+` `#` `&` or `?` between two pieces of text, each side a
+    /// letter, a digit or a placeholder's edge (`active+clean`,
+    /// `<PATH>+json`, `md/pyimpl#CPython`, `timeout=60&watch=True`): the
+    /// pieces are read one by one, so a word joined to values is still a
+    /// word. A sign that opens a number (`+0000`) or stands alone (`"+`)
+    /// joins nothing, and neither does a `+` inside a base64 run
+    /// (`in_base64_run`).
+    fn joins(&mut self, i: usize) -> bool {
+        let bytes = self.bytes;
+        let b = bytes[i];
+        let between_pieces = is_joint_byte(b)
+            && i > 0
+            && (bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'>')
+            && bytes
+                .get(i + 1)
+                .is_some_and(|&b| b.is_ascii_alphanumeric() || b == b'<');
+        if !between_pieces || b != b'+' {
+            return between_pieces;
+        }
+        if i >= self.run_end {
+            (self.run_end, self.run_is_base64) = base64_run(bytes, i);
+        }
+        !self.run_is_base64
+    }
 }
 
 fn splits_atoms(b: u8) -> bool {
@@ -3162,9 +3250,28 @@ fn atom_key(atom: &str) -> Option<&str> {
     (!last.contains('/') && plain_letter_word(last)).then_some(last)
 }
 
-/// Whether two atoms hold their values under two different plain keys.
+/// The last key before an atom's first placeholder, when the text before
+/// it holds a key's `:` or `=` and that key is a plain letter word
+/// (`"JTI=<UUID>"`, `"unix:<PATH>"`, `"url":"grpc:<IP>` holds `grpc`,
+/// `a3="TERM=xterm-<SUFFIX>"` holds `TERM`): the value holds the
+/// placeholder, the key is a word.
+fn key_before_a_placeholder(atom: &str) -> Option<&str> {
+    let before = &atom[..atom.find('<')?];
+    let keys = &before[..before.rfind([':', '='])?];
+    let last = keys.rsplit([':', '=']).next().unwrap_or(keys);
+    let last = last.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+    plain_letter_word(last).then_some(last)
+}
+
+/// Whether two atoms hold their values under two different plain keys:
+/// both values literal (`atom_key`), or both placeholders
+/// (`key_before_a_placeholder`).
 fn keys_differ(ours: &str, theirs: &str) -> bool {
     matches!((atom_key(ours), atom_key(theirs)), (Some(a), Some(b)) if a != b)
+        || matches!(
+            (key_before_a_placeholder(ours), key_before_a_placeholder(theirs)),
+            (Some(a), Some(b)) if a != b
+        )
 }
 
 /// An atom split into the keys in front and the value after them, both

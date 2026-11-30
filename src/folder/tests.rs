@@ -10398,3 +10398,129 @@ fn two_quoted_plugin_names_are_two_event_words() {
     );
     assert!(!same_event_words(&host, &empty));
 }
+
+#[test]
+fn a_joint_between_two_pieces_splits_a_word_into_atoms() {
+    assert_eq!(atoms("active+clean+laggy"), ["active", "clean", "laggy"]);
+    assert_eq!(atoms("<PATH>+json"), ["<PATH>", "json"]);
+    assert_eq!(atoms("md/pyimpl#CPython"), ["md/pyimpl", "CPython"]);
+    assert_eq!(atoms("x?a=1&watch=True"), ["x", "a=1", "watch=True"]);
+    assert_eq!(atoms("json+<HASH>"), ["json", "<HASH>"]);
+    assert!(!one_atom("a+b"));
+    assert!(
+        one_atom("+0000"),
+        "a sign that opens a number joins nothing"
+    );
+    assert!(one_atom("a+"), "a sign at the end joins nothing");
+    assert!(one_atom("a+-b"), "a joint needs text on both sides");
+    assert!(one_atom("a-+b"), "a joint needs text on both sides");
+    assert!(one_atom("C++"));
+    assert!(one_atom("a/b"), "a slash is no joint");
+}
+
+#[test]
+fn a_plus_inside_a_base64_run_joins_nothing() {
+    let encoded = "bBRsk29cztUX1kmObfEjdpyHGfY5PBNaNKNY+d7pMCa=";
+    assert!(one_atom(encoded), "one encoded value");
+    assert!(one_atom(&format!("value=\"{encoded}\"")));
+    assert!(
+        in_base64_run(b"Ab0cdefghijklm+n", 14),
+        "sixteen bytes is a run"
+    );
+    assert!(
+        !in_base64_run(b"Ab0cdefghijkl+n", 13),
+        "fifteen bytes is not"
+    );
+    assert!(
+        !in_base64_run(b"abcdefghijklmnop+qrst", 16),
+        "no digit, no upper case"
+    );
+    assert!(!in_base64_run(b"Abcdefghijklmnop+qrst", 16), "no digit");
+    assert!(
+        !in_base64_run(b"a0cdefghijklmnop+qrst", 16),
+        "no upper case"
+    );
+    assert!(
+        !in_base64_run(b"A0CDEFGHIJKLMNOP+QRST", 16),
+        "no lower case"
+    );
+    assert!(
+        !in_base64_run(b"x.A0bcdefghi+lmno", 12),
+        "the run stops at a byte outside the alphabet: fifteen bytes"
+    );
+    assert!(
+        !in_base64_run(b"A0bcdefghi+lmno.x", 10),
+        "the run stops at a byte outside the alphabet on the right too"
+    );
+    assert!(in_base64_run(b"x.A0bcdefghijkl+mno=", 15));
+    assert!(
+        in_base64_run(b"A0bcdefghijklmn+opq.x", 15),
+        "a run that ends before the word does is measured to its own end"
+    );
+    assert!(!one_atom("Ab0cdefghi+lmn.x"), "a short run still splits");
+    assert_eq!(
+        atoms("active+clean+scrubbing+deep"),
+        ["active", "clean", "scrubbing", "deep"]
+    );
+}
+
+#[test]
+fn a_key_in_front_of_a_placeholder_is_a_word() {
+    assert_eq!(key_before_a_placeholder("\"JTI=<UUID>\""), Some("JTI"));
+    assert_eq!(key_before_a_placeholder("\"unix:<PATH>\""), Some("unix"));
+    assert_eq!(
+        key_before_a_placeholder("\"url\":\"grpc:<IP>//x"),
+        Some("grpc")
+    );
+    assert_eq!(
+        key_before_a_placeholder("time=\"<TIMESTAMP>\""),
+        Some("time")
+    );
+    assert_eq!(
+        key_before_a_placeholder("embed-<HASH>"),
+        None,
+        "glued, no key"
+    );
+    assert_eq!(key_before_a_placeholder("<IP>:<PORT>"), None);
+    assert_eq!(
+        key_before_a_placeholder("v1:<NUMBER>"),
+        None,
+        "a key with a digit is no word"
+    );
+    assert_eq!(key_before_a_placeholder("plain"), None);
+    assert!(keys_differ("\"JTI=<UUID>\"", "\"SIMAP=<UUID>\""));
+    assert_eq!(
+        key_before_a_placeholder("a3=\"TERM=xterm-<SUFFIX>\""),
+        Some("TERM"),
+        "the key of a value that only holds a placeholder further on"
+    );
+    assert!(keys_differ(
+        "a3=\"TERM=xterm-<SUFFIX>\"",
+        "a3=\"MUTOK=xterm-<SUFFIX>\""
+    ));
+    assert!(!keys_differ("\"JTI=<UUID>\"", "\"JTI=<UUID>\""));
+    assert!(
+        !keys_differ(
+            "\"name\":<QUOTED_STRING>",
+            "\"name\":\"system:aggregate-to-orbit\""
+        ),
+        "a placeholder against a literal value is left to the word test"
+    );
+    assert!(keys_differ("\"worker\"=1", "\"topaz\"=1"));
+}
+
+#[test]
+fn atoms_keep_a_joint_byte_that_joins_nothing() {
+    let encoded = "bBRsk29cztUX1kmObfEjdpyHGfY5PBNaNKNY+d7pMCa=";
+    assert_eq!(
+        atoms(&format!("value={encoded},peer")),
+        [format!("value={encoded}").as_str(), "peer"],
+        "a + inside a base64 run stays inside its atom"
+    );
+    assert_eq!(
+        atoms("[01:30:17.196,+0000]"),
+        ["01:30:17.196", "+0000"],
+        "a sign that opens a number stays on it"
+    );
+    assert_eq!(atoms("a,#1"), ["a", "#1"]);
+}
