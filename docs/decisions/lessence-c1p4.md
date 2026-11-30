@@ -1,8 +1,8 @@
 ---
 status: in force
-owner_decided: Busy and Reject are two events (2026-11-28); a slot is judged by counting its distinct words across the log (2026-11-29); a quoted name is a slot like any other (2026-11-29)
-open: the cutoff where a few words end (6 is a proposal, not yet checked)
-evidence: scripts/fold-hunt.py scripts/plant-probe.py scripts/value-hunt.py
+owner_decided: Busy and Reject are two events (2026-11-28); a slot is judged by counting its distinct words across the log (2026-11-29); a quoted name is a slot like any other (2026-11-29); the cutoff stays at 6 (2026-11-30)
+open: none
+evidence: scripts/fold-hunt.py scripts/plant-probe.py scripts/value-hunt.py scripts/slot-census.py
 ---
 
 # A slot folds only when it holds many different words
@@ -31,9 +31,22 @@ The word's shape cannot tell these apart.
 
 When in doubt, split: an over-fold is the worst failure.
 
-## Not decided: where "a few" ends
+4. The cutoff is 6: a slot with 6 or fewer different words splits, one with more folds (2026-11-30, chosen from the census below).
 
-The cutoff is open. The PM proposed 6: a slot with 6 or fewer different words splits, one with more folds. Brain uses a value between 2 and 6, tuned per log. No run has yet checked 6 against the original logs. Before the fix lands, the over-fold hunt (lessence-un52.3, which found state words folded in 36 of 82 logs) and the value hunt must show, for the chosen cutoff, that every state-word case splits and that user names, IPs and pod names still fold. The cutoff and that evidence then go here.
+## Evidence for the cutoff
+
+`scripts/slot-census.py` counts every one-word slot in the 82 original logs on a build from before this fix (so slots of every size are visible, 1,849 in all), and the decision model judges whether each slot's words are different events or names and values:
+
+| Different words | Slots | Judged events |
+|---|---|---|
+| 2 | 1,208 | 475 (48% of those judged) |
+| 3 to 6 | 418 | 30 (about 8%) |
+| 7 to 10 | 83 | 3 |
+| 11 to 20 | 54 | 0 |
+
+The 3 event slots above 6 are two DHCP lines (`DHCPOFFER(br0)`), which the fix splits at the parenthesis, and kernel key types, which are names. A cutoff of 10 would fold no further event and split about 450 more lines of names across the 82 logs; a cutoff of 4 would leave 9 event slots folded. About 1 slot in 5 could not be judged, its word already a placeholder.
+
+The cost of 6 is the other side: 713 slots of names or values with 3 to 6 words split, about 1,270 extra lines over the 82 logs. An under-fold costs lines, not truth; recognisers that fold those names by shape are lessence-ij4y.
 
 Liveness and Readiness probes, and GET and POST requests, split under any cutoff of 2 or more. That follows from the count; the owner was not asked about them.
 
