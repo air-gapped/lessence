@@ -36,6 +36,7 @@ mod integration {
     mod test_skill;
     mod test_stats_json;
     mod test_stats_precedence;
+    mod test_synthetic_truth;
     mod test_thread_safety;
     mod test_top_n;
     mod test_validation_errors;

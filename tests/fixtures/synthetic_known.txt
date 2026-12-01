@@ -1,0 +1,23 @@
+# Known failures of tests/integration/test_synthetic_truth.rs, one per line:
+#   <kind><TAB><shape id><TAB><bead><TAB><what fails>
+# kind is A, B, C or D for a case, or coverage for a pattern_hits key no
+# generated value sets off. The test fails on a failure not listed here and on
+# a listed one that passes now, so this list only shrinks honestly.
+# "untracked" means no bead names the defect yet.
+A	access-line	lessence-ij4y	a value slot with more than 6 values prints one line per value
+A	flow-twenty	lessence-ij4y	a value slot with more than 6 values prints one line per value
+A	lease-release	lessence-ij4y	a value slot with more than 6 values prints one line per value
+A	outbox-publish	lessence-ij4y	a value slot with more than 6 values prints one line per value
+A	pipe-order	lessence-ij4y	a value slot with more than 6 values prints one line per value
+A	quota-check	lessence-ij4y	a value slot with more than 6 values prints one line per value
+A	upstream-answer	lessence-ij4y	a value slot with more than 6 values prints one line per value
+B	flow-twenty+glued	lessence-ij4y	a value slot with more than 6 values prints one line per value
+B	flow-twenty	lessence-ij4y	a value slot with more than 6 values prints one line per value
+B	lease-release+glued	lessence-ij4y	a value slot with more than 6 values prints one line per value
+B	lease-release	lessence-ij4y	a value slot with more than 6 values prints one line per value
+B	lease-renew+glued	lessence-l5cb	a word glued to a value by a colon folds with its near-miss into <VARIES>
+B	outbox-publish	lessence-ij4y	a value slot with more than 6 values prints one line per value
+B	quota-check	lessence-ij4y	a value slot with more than 6 values prints one line per value
+B	upstream-answer	lessence-ij4y	a value slot with more than 6 values prints one line per value
+C	c6-syscall	lessence-c1p4	decision 6: syscall=59/54/42 fold into one syscall=<VARIES> line
+coverage	json	untracked	pattern_hits.json stays 0 by default: the path detector takes &Event{ObjectMeta:...} before the json detector

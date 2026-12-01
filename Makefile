@@ -50,6 +50,7 @@ build:
 ## test: Run all tests via nextest (test profile; the release profile is for releases)
 test:
 	cargo nextest run
+	@scripts/synthetic-summary.py
 
 ## deny: Check dependencies (advisories, licenses, bans)
 deny:

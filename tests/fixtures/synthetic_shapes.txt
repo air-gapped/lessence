@@ -1,0 +1,44 @@
+# Invented log shapes for tests/integration/test_synthetic_truth.rs.
+# Written for this test, never copied from a corpus. One shape per line:
+#   <id><TAB><template>
+# A hole ${kind} is filled with a fresh generated value on every line (kinds:
+# KINDS in test_synthetic_truth/generator.rs); $$ is a literal dollar, \t a tab.
+# Each shape is one event: all its lines, whatever their values, are one group.
+ledger-commit	${ts:iso} ledger commit closed batch=${uuid} rows=${num} took ${dur}
+lease-renew	${ts:syslog} ${host} leasekeeper[${pid}]: lease ${ip}:renew granted to ${mac}
+mirror-fetch	${ts:isoz} WARN mirror fetch of ${url} gave ${status} after ${dur}
+access-line	${ip} - - ${ts:apache} "GET ${path} HTTP/1.1" ${status} ${num}
+volume-attach	${ts:klog}    ${pid} volume_attach.go:88] attach of volume ${uuid} to node ${fqdn} finished
+epoch-tick	tick ${ts:epoch} shard ${num} drained, queue depth ${num}
+layer-pull	${ts:iso} pulled layer sha256:${sha256} size ${size} in ${dur}
+md5-verify	verify file (${path}) checksum ${md5} matched
+mirror-commit	mirror synced to commit ${sha1} for repo ${path}
+outbox-publish	${ts:isoz} outbox event ${ulid} published to ${fqdn}:${port}
+gossip-join	${ts:iso} peer ${ipv6} port ${port} joined gossip ring
+listener-accept	accepted conn from ${ipport} on listener ${ipport}
+mail-defer	${ts:syslog} ${host} postqueue[${pid}]: message to <${email}> deferred: mailbox full
+sandbox-ready	${ts:klog}    ${pid} kubelet.go:2410] pod ${ns}/${pod} sandbox ready after ${dur}
+quota-check	quota check namespace=${ns} cpu=${cpu} memory=${size} used=${pct}
+cpu-throttle	container throttled cpu ${cpu} of cpu limit ${cpu} for ${dur}
+load-sample	${ts:iso} sampler load ${dec} ${dec} ${dec} procs ${num}
+disk-usage	volume ${path} usage at ${pct} threshold crossed (inode ${pct})
+job-retry	${ts:iso} retrying job ${quoted} in ${dur}
+upstream-answer	${ts:iso} ${bracket} upstream answered in ${dur}
+gc-stats	gc stats: ${kv}
+event-record	${ts:klog}    ${pid} event.go:377] ${evobj}
+invoice-json	{${jsonhead},"msg":"invoice settled","invoice":"${uuid}","took":"${dur}"}
+shard-logfmt	${logfmt} msg="shard rebalanced" shard=${num} owner=${ip} took=${dur}
+settlement-module	${ts:iso} ${module} settlement batch ${uuid} rejected
+container-restart	restarted container ${cname} after probe failure
+unit-started	${ts:syslog} ${host} systemd[1]: Started ${unit} - session worker.
+flow-twenty	${ts:isoz} flow src=${ip} dst=${ip} sport=${port} dport=${port} proto=tcp bytes=${num} pkts=${num} rtt=${dur} mac=${mac} conn=${uuid} rule=${md5} user=${email} path=${path} host=${fqdn} pid=${pid} load=${dec} cpu=${cpu} buf=${size} hit=${pct} code=${status}
+glued-paren	(${path}) unreadable; id=${uuid}, retry ${num}/${num}
+lease-release	${ip}:release by ${mac};${host} done
+pipe-order	${ts:iso}|${host}|${pid}|order ${uuid} shipped|${dur}
+tab-blob	${ts:epoch}\t${ip}\tstored blob ${sha256}\t${size}
+callback-url	callback <${url}> answered ${status}
+route-reply	upstream replied ${status} for route ${path}
+copy-done	copied ${size} from ${path} to ${path} in ${dur}
+nightly-compaction	${ts:syslog} ${host} cronlet[${pid}]: nightly compaction finished
+phase-timing	phase warmup ${dur} phase load ${dur} phase drain ${dur}
+token-refresh	${ts:isoz} token for ${email} refreshed from ${ip}:${port} session=${uuid}
