@@ -426,7 +426,7 @@ pub struct PatternFolder {
     json_omitted_values_lower_bound: usize,
     rollup_computer: RollupComputer,
     distill_groups: Vec<DistillGroup>,
-    #[cfg(feature = "test-hooks")]
+    #[cfg(any(test, feature = "test-hooks"))]
     reports_members: bool,
 }
 
@@ -3883,13 +3883,13 @@ impl PatternFolder {
             rollup_computer: RollupComputer::with_defaults(),
             sanitizer,
             distill_groups: Vec::new(),
-            #[cfg(feature = "test-hooks")]
+            #[cfg(any(test, feature = "test-hooks"))]
             reports_members: std::env::var_os("LESSENCE_TEST_MEMBERS").is_some_and(|v| v == "1"),
         }
     }
 
     fn member_recording(&self) -> Recording {
-        #[cfg(feature = "test-hooks")]
+        #[cfg(any(test, feature = "test-hooks"))]
         if self.reports_members {
             return Recording::Listing;
         }
@@ -4626,5 +4626,7 @@ use render::{Dispatched, MaskedRollup, Rendered};
 pub use render::{MarkdownEntry, SummaryRequest};
 use words::{atoms, event_words_differ, line_word, named_number, one_atom};
 
+#[cfg(test)]
+mod test_view;
 #[cfg(test)]
 mod tests;

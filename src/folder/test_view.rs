@@ -1,0 +1,105 @@
+//! The folder as a test sees it: lines in, groups out. A test that asks
+//! which lines end up together, what a group's template says or how many
+//! lines it holds reads a `GroupView` instead of the folder's insides, so a
+//! change to how the folder keeps its groups leaves the test alone.
+
+use super::{GroupRollup, Nearest, PatternFolder, PatternGroup, RollupComputer};
+use crate::config::Config;
+
+#[derive(Debug)]
+pub(super) struct GroupView {
+    pub template: String,
+    pub count: usize,
+    /// The 1-based numbers of the input lines the group holds, ascending.
+    /// Empty for a folder a test built itself, which only counts.
+    pub line_nos: Vec<usize>,
+    /// The founder's normalized text.
+    pub founder: String,
+    /// Under `explain`, the group this group's founder came closest to and
+    /// why it did not join it.
+    pub nearest: Option<Nearest>,
+    pub rollup: GroupRollup,
+}
+
+impl GroupView {
+    fn of(group: &PatternGroup) -> Self {
+        let mut line_nos = group.members.line_nos().to_vec();
+        line_nos.sort_unstable();
+        Self {
+            template: group.template().to_string(),
+            count: group.count(),
+            line_nos,
+            founder: group.first().normalized().to_string(),
+            nearest: group.nearest.clone(),
+            rollup: RollupComputer::with_defaults().compute(group),
+        }
+    }
+}
+
+/// The one-thread test config every `fold` without a config uses.
+pub(super) fn test_config() -> Config {
+    Config {
+        thread_count: Some(1),
+        min_collapse: 3,
+        ..Config::default()
+    }
+}
+
+/// The groups `lines` form as they arrive, before the end of the run.
+pub(super) fn fold(lines: &[impl AsRef<str>]) -> Vec<GroupView> {
+    fold_with(test_config(), lines)
+}
+
+pub(super) fn fold_with(config: Config, lines: &[impl AsRef<str>]) -> Vec<GroupView> {
+    groups(&folded(config, lines))
+}
+
+/// The groups `lines` form once the end of the run has folded the word
+/// families, the groups the run would print.
+pub(super) fn fold_to_the_end(lines: &[impl AsRef<str>]) -> Vec<GroupView> {
+    let mut f = folded(test_config(), lines);
+    f.fold_word_families_in_buffer();
+    groups(&f)
+}
+
+/// The groups of a folder a test drives itself, as they stand now.
+pub(super) fn groups(f: &PatternFolder) -> Vec<GroupView> {
+    f.buffer.iter().map(GroupView::of).collect()
+}
+
+fn folded(config: Config, lines: &[impl AsRef<str>]) -> PatternFolder {
+    let mut f = PatternFolder::new(config);
+    f.reports_members = true;
+    for line in lines {
+        f.process_line(line.as_ref()).unwrap();
+    }
+    f.process_batch().unwrap();
+    f
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{fold, fold_to_the_end};
+
+    #[test]
+    fn each_group_lists_the_lines_it_holds() {
+        let groups = fold(&["disk full on sda", "GET /health 200", "disk full on sda"]);
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].line_nos, [1, 3]);
+        assert_eq!(groups[0].count, 2);
+        assert_eq!(groups[0].template, "disk full on sda");
+        assert_eq!(groups[1].line_nos, [2]);
+    }
+
+    #[test]
+    fn the_end_of_the_run_folds_a_slot_of_many_words() {
+        let lines: Vec<String> = ["a", "b", "c", "d", "e", "f", "g"]
+            .iter()
+            .map(|w| format!("task {w}x finished in zone east"))
+            .collect();
+        assert_eq!(fold(&lines).len(), 7);
+        let groups = fold_to_the_end(&lines);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].line_nos, [1, 2, 3, 4, 5, 6, 7]);
+    }
+}
