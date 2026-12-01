@@ -7193,3 +7193,28 @@ callback :: <https://vikdralim.miraxrax.net/zegi/lulu/viklim/raxpenlupen?page=53
 2026-10-03T09:14:08.017Z audit: pid=9126 (syscall=2) denied
 2026-10-03T09:14:09.484Z audit: pid=3358 (syscall=59) denied
 2026-10-03T09:14:10.762Z audit: pid=2269 (syscall=2) denied
+
+##CASE lessence-3hut overview_present=KEY_VALUE=8
+##WHY variation counts values: eight quota lines with eight different used= values print KEY_VALUE=8, not the one value type they share
+##FROM invented quota lines for bead lessence-3hut
+2026-03-01T10:00:00Z quota check tenant=orvale used=12% state=ok
+2026-03-02T10:00:00Z quota check tenant=orvale used=19% state=ok
+2026-03-03T10:00:00Z quota check tenant=orvale used=26% state=ok
+2026-03-04T10:00:00Z quota check tenant=orvale used=33% state=ok
+2026-03-05T10:00:00Z quota check tenant=orvale used=40% state=ok
+2026-03-06T10:00:00Z quota check tenant=orvale used=47% state=ok
+2026-03-07T10:00:00Z quota check tenant=orvale used=54% state=ok
+2026-03-08T10:00:00Z quota check tenant=orvale used=61% state=ok
+
+##CASE lessence-3hut out_present="KEY_VALUE":{"distinct_count":8,
+##WHY the JSON variation counts the same eight used= values as the text line
+##FROM invented quota lines for bead lessence-3hut
+##FLAGS --format json
+2026-03-01T10:00:00Z quota check tenant=orvale used=12% state=ok
+2026-03-02T10:00:00Z quota check tenant=orvale used=19% state=ok
+2026-03-03T10:00:00Z quota check tenant=orvale used=26% state=ok
+2026-03-04T10:00:00Z quota check tenant=orvale used=33% state=ok
+2026-03-05T10:00:00Z quota check tenant=orvale used=40% state=ok
+2026-03-06T10:00:00Z quota check tenant=orvale used=47% state=ok
+2026-03-07T10:00:00Z quota check tenant=orvale used=54% state=ok
+2026-03-08T10:00:00Z quota check tenant=orvale used=61% state=ok

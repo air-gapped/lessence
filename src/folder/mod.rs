@@ -972,10 +972,10 @@ fn hash_token_value(token: &Token) -> u64 {
         Token::Port(p) => fnv1a_fold_decimal(&mut h, u64::from(*p)),
         Token::HttpStatus(s) => fnv1a_fold_decimal(&mut h, u64::from(*s)),
         Token::Pid(p) => fnv1a_fold_decimal(&mut h, u64::from(*p)),
-        Token::KeyValuePair { key, value_type } => {
+        Token::KeyValuePair { key, value, .. } => {
             fnv1a_fold(&mut h, key.as_bytes());
             fnv1a_fold(&mut h, b"=");
-            fnv1a_fold(&mut h, value_type.as_str().as_bytes());
+            fnv1a_fold(&mut h, value.as_bytes());
         }
         Token::LogWithModule { level, module } => {
             fnv1a_fold(&mut h, level.as_bytes());

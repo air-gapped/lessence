@@ -180,10 +180,7 @@ impl KeyValueDetector {
             }
             NUMERIC_PAIR_REGEX
                 .replace_all(&run[0], |caps: &regex::Captures| {
-                    tokens.push(Token::KeyValuePair {
-                        key: caps[1].to_lowercase(),
-                        value_type: Self::classify_value_type(&caps[2]),
-                    });
+                    tokens.push(Self::pair(&caps[1], &caps[2]));
                     format!("{}=<KEY_VALUE>", &caps[1])
                 })
                 .into_owned()
@@ -260,6 +257,7 @@ impl KeyValueDetector {
     fn pair(key: &str, value: &str) -> Token {
         Token::KeyValuePair {
             key: key.to_lowercase(),
+            value: value.to_string(),
             value_type: Self::classify_value_type(value),
         }
     }
@@ -400,7 +398,7 @@ mod tests {
         assert!(result.contains("<KEY_VALUE>"));
 
         let has_percentage = tokens.iter().any(|token| {
-            if let Token::KeyValuePair { key: _, value_type } = token {
+            if let Token::KeyValuePair { value_type, .. } = token {
                 *value_type == ValueType::Percentage
             } else {
                 false

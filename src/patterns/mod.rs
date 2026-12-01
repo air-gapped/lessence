@@ -46,9 +46,19 @@ pub enum Token {
     PodName(String),
     HttpStatusClass(String),
     BracketContext(Vec<String>),
-    KeyValuePair { key: String, value_type: ValueType },
-    LogWithModule { level: String, module: String },
-    StructuredMessage { component: String, level: String },
+    KeyValuePair {
+        key: String,
+        value: String,
+        value_type: ValueType,
+    },
+    LogWithModule {
+        level: String,
+        module: String,
+    },
+    StructuredMessage {
+        component: String,
+        level: String,
+    },
 
     Email(String),
 }
@@ -254,7 +264,7 @@ impl Token {
             Token::Port(p) => p.to_string(),
             Token::HttpStatus(s) => s.to_string(),
             Token::Pid(p) => p.to_string(),
-            Token::KeyValuePair { key, value_type } => format!("{key}={value_type}"),
+            Token::KeyValuePair { key, value, .. } => format!("{key}={value}"),
             Token::LogWithModule { level, module } => format!("{level}:{module}"),
             Token::StructuredMessage { component, level } => format!("{component}:{level}"),
         }

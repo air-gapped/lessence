@@ -20,7 +20,7 @@ mod tests {
             assert!(!tokens.is_empty(), "Should detect metrics in: {line}");
 
             let has_percentage = tokens.iter().any(|token| {
-                if let Token::KeyValuePair { key: _, value_type } = token {
+                if let Token::KeyValuePair { value_type, .. } = token {
                     value_type.as_str() == "percentage"
                 } else {
                     false

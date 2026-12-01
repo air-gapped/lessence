@@ -126,6 +126,7 @@ fn streamed_token_hash_equals_hashing_the_value_string_for_every_variant() {
         Token::BracketContext(vec!["error".into(), "handler".into()]),
         Token::KeyValuePair {
             key: "user".into(),
+            value: "v".into(),
             value_type: crate::patterns::ValueType::Text,
         },
         Token::LogWithModule {
@@ -181,6 +182,7 @@ fn is_sample_worthy_covers_all_token_variants() {
         (
             Token::KeyValuePair {
                 key: "k".into(),
+                value: "v".into(),
                 value_type: crate::patterns::ValueType::Text,
             },
             false,
@@ -245,6 +247,7 @@ fn token_type_name_covers_all_variants() {
         Token::BracketContext(vec![]),
         Token::KeyValuePair {
             key: "k".into(),
+            value: "v".into(),
             value_type: crate::patterns::ValueType::Text,
         },
         Token::LogWithModule {
@@ -299,6 +302,7 @@ fn token_value_string_handles_all_variants() {
         Token::BracketContext(vec!["error".into(), "handler".into()]),
         Token::KeyValuePair {
             key: "user".into(),
+            value: "v".into(),
             value_type: crate::patterns::ValueType::Text,
         },
         Token::LogWithModule {
@@ -334,9 +338,10 @@ fn token_value_string_handles_all_variants() {
     assert_eq!(
         token_value_string(&Token::KeyValuePair {
             key: "k".into(),
+            value: "v".into(),
             value_type: crate::patterns::ValueType::Text
         }),
-        "k=string"
+        "k=v"
     );
 }
 
@@ -1545,4 +1550,22 @@ fn a_count_only_type_at_its_cap_is_capped_only_by_a_new_value() {
         .clone();
     assert_eq!(entry.distinct_count, ROLLUP_DISTINCT_CAP);
     assert!(entry.capped, "a new value past the cap does");
+}
+
+#[test]
+fn key_value_pairs_with_one_key_and_type_but_different_values_count_as_different_values() {
+    let pair = |value: &str| Token::KeyValuePair {
+        key: "used".into(),
+        value: value.into(),
+        value_type: crate::patterns::ValueType::Percentage,
+    };
+    assert_ne!(
+        hash_token_value(&pair("12%")),
+        hash_token_value(&pair("19%"))
+    );
+    assert_eq!(
+        hash_token_value(&pair("12%")),
+        hash_token_value(&pair("12%"))
+    );
+    assert_eq!(token_value_string(&pair("12%")), "used=12%");
 }

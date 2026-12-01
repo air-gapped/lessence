@@ -783,6 +783,7 @@ fn count_pattern_types_gives_every_token_type_its_own_counter() {
         Token::BracketContext(vec!["ERROR".into()]),
         Token::KeyValuePair {
             key: "k".into(),
+            value: "v".into(),
             value_type: crate::patterns::ValueType::Text,
         },
         Token::LogWithModule {
@@ -1661,6 +1662,7 @@ fn count_pattern_types_kv_pair() {
     let mut f = make_folder();
     f.count_pattern_types(&[Token::KeyValuePair {
         key: "k".into(),
+        value: "v".into(),
         value_type: crate::patterns::ValueType::Text,
     }]);
     assert_eq!(f.stats.key_values, 1);
@@ -2686,10 +2688,12 @@ fn briefing_counts_each_severity_and_logfmt_line() {
             },
             Token::KeyValuePair {
                 key: "job".into(),
+                value: "v".into(),
                 value_type: crate::patterns::ValueType::Number,
             },
             Token::KeyValuePair {
                 key: "attempt".into(),
+                value: "v".into(),
                 value_type: crate::patterns::ValueType::Number,
             },
         ];
