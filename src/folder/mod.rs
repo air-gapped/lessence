@@ -3037,176 +3037,6 @@ fn same_event_words(a: &LogLine, b: &LogLine) -> bool {
         && !ends_in_another_mark(a.normalized(), b.normalized())
 }
 
-/// The atoms of a whitespace word: its pieces between `,` `;` `|`,
-/// brackets of every kind, and a joint (`Joints::joins`). A lessence
-/// placeholder (`<IP>`) is no bracket:
-/// it stays inside its atom, so text glued to it (`embed-<HASH>-mzqtb`) is
-/// one value, never words.
-/// `{"kind":"Event","verb":"get"}` is the atoms `"kind":"Event"` and
-/// `"verb":"get"`; `[mpm_prefork:notice]` is `mpm_prefork:notice`;
-/// `active+clean+laggy` is three atoms and `<PATH>+json` two.
-fn atoms(w: &str) -> Vec<&str> {
-    let bytes = w.as_bytes();
-    if !bytes.iter().any(|&b| splits_atoms(b)) && !holds_a_joint(bytes) {
-        return if w.is_empty() { Vec::new() } else { vec![w] };
-    }
-    let mut out = Vec::new();
-    let mut start = 0;
-    let (mut inside_placeholder_until, mut joints) = (0, Joints::new(bytes));
-    for (i, &b) in bytes.iter().enumerate() {
-        if i < inside_placeholder_until {
-            continue;
-        }
-        if b == b'<'
-            && let Some(len) = placeholder_len(&bytes[i..])
-        {
-            inside_placeholder_until = i + len;
-            continue;
-        }
-        if splits_atoms(b) || (is_joint_byte(b) && joints.joins(i)) {
-            if start < i {
-                out.push(&w[start..i]);
-            }
-            start = i + 1;
-        }
-    }
-    if start < bytes.len() {
-        out.push(&w[start..]);
-    }
-    out
-}
-
-/// Whether a whitespace word is one atom, read without splitting it.
-fn one_atom(w: &str) -> bool {
-    let bytes = w.as_bytes();
-    !w.is_empty() && !bytes.iter().any(|&b| splits_atoms(b)) && !holds_a_joint(bytes)
-}
-
-/// Whether byte `i` sits in a run of base64 alphabet (`A-Z a-z 0-9 + / =`)
-/// of 16 bytes or more that holds a digit, an upper and a lower case letter
-/// (`bBRsk29cztUX1kmObfEjdpyHGfY5PBNaNKNY+d7pMCa=`): one encoded value.
-#[cfg(test)]
-fn in_base64_run(bytes: &[u8], i: usize) -> bool {
-    base64_run(bytes, i).1
-}
-
-/// The end of the base64-alphabet run byte `i` sits in, and whether that
-/// run is one encoded value (`in_base64_run`).
-fn base64_run(bytes: &[u8], i: usize) -> (usize, bool) {
-    const MIN_RUN: usize = 16;
-    let alphabet = |b: &u8| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=');
-    let start = bytes[..i]
-        .iter()
-        .rposition(|b| !alphabet(b))
-        .map_or(0, |at| at + 1);
-    let end = bytes[i..]
-        .iter()
-        .position(|b| !alphabet(b))
-        .map_or(bytes.len(), |at| i + at);
-    let run = &bytes[start..end];
-    let encoded = run.len() >= MIN_RUN
-        && run.iter().any(u8::is_ascii_digit)
-        && run.iter().any(u8::is_ascii_uppercase)
-        && run.iter().any(u8::is_ascii_lowercase);
-    (end, encoded)
-}
-
-fn is_joint_byte(b: u8) -> bool {
-    matches!(b, b'+' | b'#' | b'&' | b'?') || is_glue_byte(b)
-}
-
-/// A separator that joins a word to a value only where one side is a
-/// placeholder's edge (`Joints::joins`): a backtick, `/` `*` `:` `~` `%`.
-fn is_glue_byte(b: u8) -> bool {
-    matches!(b, b'`' | b'/' | b'*' | b':' | b'~' | b'%')
-}
-
-/// Whether a word holds a joint (`Joints::joins`) anywhere.
-fn holds_a_joint(bytes: &[u8]) -> bool {
-    let mut joints = Joints::new(bytes);
-    bytes
-        .iter()
-        .enumerate()
-        .any(|(i, &b)| is_joint_byte(b) && joints.joins(i))
-}
-
-/// The joints of one word, read left to right: the base64 verdict of a run
-/// is taken once and reused for every `+` inside that run.
-struct Joints<'a> {
-    bytes: &'a [u8],
-    run_end: usize,
-    run_is_base64: bool,
-}
-
-impl<'a> Joints<'a> {
-    fn new(bytes: &'a [u8]) -> Self {
-        Self {
-            bytes,
-            run_end: 0,
-            run_is_base64: false,
-        }
-    }
-
-    /// A `+` `#` `&` or `?` between two pieces of text, each side a
-    /// letter, a digit or a placeholder's edge (`active+clean`,
-    /// `<PATH>+json`, `md/pyimpl#CPython`, `timeout=60&watch=True`): the
-    /// pieces are read one by one, so a word joined to values is still a
-    /// word. A sign that opens a number (`+0000`) or stands alone (`"+`)
-    /// joins nothing, and neither does a `+` inside a base64 run
-    /// (`in_base64_run`).
-    ///
-    /// A glue byte (`is_glue_byte`) joins only a placeholder to a letter:
-    /// `<IP>:renew`, `<IP>/renew`, `renew~<IP>`. A `:` joins only a
-    /// placeholder to the letter after it, since a word before `:<IP>` is
-    /// a key (`keys_differ`). Two values glued (`<IP>:<PORT>`,
-    /// `<IP>/24`), digits (`12:34`), text between two letters
-    /// (`"kind":"Event"`, `a/b`) and a `/` in a word of more than one
-    /// (a path or a URL: `/var/<UUID>/volumes`) join nothing.
-    fn joins(&mut self, i: usize) -> bool {
-        let bytes = self.bytes;
-        let b = bytes[i];
-        if is_glue_byte(b) {
-            let (Some(&before), Some(&after)) = (
-                i.checked_sub(1).and_then(|at| bytes.get(at)),
-                bytes.get(i + 1),
-            ) else {
-                return false;
-            };
-            let only_slash = || {
-                let at = |found: Option<usize>| found == Some(i);
-                at(bytes.iter().position(|&c| c == b'/'))
-                    && at(bytes.iter().rposition(|&c| c == b'/'))
-            };
-            if b == b'/' && !only_slash() {
-                return false;
-            }
-            let value_then_word = before == b'>' && after.is_ascii_alphabetic();
-            let word_then_value = b != b':' && before.is_ascii_alphabetic() && after == b'<';
-            return value_then_word || word_then_value;
-        }
-        let between_pieces = is_joint_byte(b)
-            && i > 0
-            && (bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'>')
-            && bytes
-                .get(i + 1)
-                .is_some_and(|&b| b.is_ascii_alphanumeric() || b == b'<');
-        if !between_pieces || b != b'+' {
-            return between_pieces;
-        }
-        if i >= self.run_end {
-            (self.run_end, self.run_is_base64) = base64_run(bytes, i);
-        }
-        !self.run_is_base64
-    }
-}
-
-fn splits_atoms(b: u8) -> bool {
-    matches!(
-        b,
-        b',' | b';' | b'|' | b'{' | b'}' | b'[' | b']' | b'(' | b')' | b'<' | b'>'
-    )
-}
-
 /// The length of the placeholder `<UPPER_1>` that `bytes` opens with.
 fn placeholder_len(bytes: &[u8]) -> Option<usize> {
     let name = bytes[1..]
@@ -3255,115 +3085,6 @@ fn atom_word(atom: &str) -> Option<&str> {
         plain_letter_word(readable)
     };
     word.then_some(value)
-}
-
-/// A bare number after `key=`, read with its key as one word (`syscall=59`,
-/// `exit=-2`). A number under a `key:` (JSON, `count:0`), a quoted one
-/// (`"arguments":"5"`), one glued to letters (`osd.4`, a copy of one
-/// program, decision 5) or one without a key stays a value.
-fn keyed_number(atom: &str) -> Option<&str> {
-    let (key, value) = key_and_value(atom);
-    if key.is_empty() || value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let start = key.as_ptr() as usize - atom.as_ptr() as usize;
-    let at = value.as_ptr() as usize - atom.as_ptr() as usize;
-    atom[..at]
-        .trim_end_matches('-')
-        .ends_with('=')
-        .then(|| &atom[start..at + value.len()])
-}
-
-/// Whether a whitespace word holds a number as its value at the side that
-/// faces its neighbour: `Sys=<NUMBER>`, `lag=12`, `5`.
-fn holds_a_number(atom: &str) -> bool {
-    let value = atom
-        .rsplit(['=', ':'])
-        .next()
-        .unwrap_or(atom)
-        .trim_matches(|c: char| {
-            matches!(
-                c,
-                '"' | '\'' | '\\' | ',' | ';' | '{' | '}' | '[' | ']' | '(' | ')'
-            )
-        });
-    let digits = value.strip_prefix('-').unwrap_or(value);
-    (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
-        || value == "<NUMBER>"
-        || value == "<DECIMAL>"
-}
-
-/// The word a whitespace word of `text` holds as a number naming an
-/// action (decision 6 of docs/decisions/lessence-c1p4.md), if it is one: a
-/// bare number after `key=` (`keyed_number`) that stands between two words,
-/// neither a number (`arch=c000003e syscall=59 success=yes`). Such a number
-/// is a word of the line, so the count across the log decides it as it
-/// decides any word: a few that recur split, many fold. A number beside
-/// another number is a measurement in a run of them (`Sys=<NUMBER> NumGC=10
-/// Goroutines=<NUMBER>`, lessence-ssz) and stays a value, and so does one
-/// that opens or closes the line (`request failed id=3`), the place of an id
-/// or a result. `word` is a slice of `text` that starts where one of its
-/// whitespace words starts; only that word and its two neighbours are read,
-/// so a line is never split into a list of words for this.
-fn named_number<'a>(text: &str, word: &'a str) -> Option<&'a str> {
-    if !ends_in_a_keyed_number(word) {
-        return None;
-    }
-    let space = |c: char| c.is_ascii_whitespace();
-    let bytes = text.as_bytes();
-    let at = (word.as_ptr() as usize).checked_sub(text.as_ptr() as usize)?;
-    if at == 0 || at >= bytes.len() || !bytes[at - 1].is_ascii_whitespace() {
-        return None;
-    }
-    let end = bytes[at..]
-        .iter()
-        .position(u8::is_ascii_whitespace)
-        .map_or(bytes.len(), |n| at + n);
-    let whole = &text[at..end];
-    if !one_atom(whole) || keyed_number(whole).is_none() {
-        return None;
-    }
-    let before = text[..at].trim_end_matches(space);
-    let previous = &before[before.rfind(space).map_or(0, |i| i + 1)..];
-    let after = text[end..].trim_start_matches(space);
-    let next = &after[..after.find(space).unwrap_or(after.len())];
-    let numeric_end = atoms(previous).last().is_some_and(|a| holds_a_number(a));
-    let numeric_start = atoms(next).first().is_some_and(|a| holds_a_number(a));
-    (!previous.is_empty() && !next.is_empty() && !numeric_end && !numeric_start)
-        .then(|| keyed_number(word))
-        .flatten()
-}
-
-/// Whether a word ends the way every `keyed_number` ends: `=`, any `-`,
-/// digits, then only marks (`syscall=59`, `exit=-2"`). Read from the end
-/// without splitting the word, so most words are passed over at once.
-fn ends_in_a_keyed_number(word: &str) -> bool {
-    let bytes = word.as_bytes();
-    let mut i = bytes.len();
-    while i > 0 && !bytes[i - 1].is_ascii_alphanumeric() {
-        i -= 1;
-    }
-    let digits_end = i;
-    while i > 0 && bytes[i - 1].is_ascii_digit() {
-        i -= 1;
-    }
-    if i == digits_end {
-        return false;
-    }
-    while i > 0 && bytes[i - 1] == b'-' {
-        i -= 1;
-    }
-    i > 0 && bytes[i - 1] == b'='
-}
-
-/// The offsets in `text` of each whitespace word that is a number naming an
-/// action (`named_number`).
-#[cfg(test)]
-fn named_numbers(text: &str) -> Vec<usize> {
-    text.split_ascii_whitespace()
-        .filter(|w| named_number(text, w).is_some())
-        .map(|w| w.as_ptr() as usize - text.as_ptr() as usize)
-        .collect()
 }
 
 /// Two or more parts joined by `/` that name the event: compact letter
@@ -3603,48 +3324,6 @@ fn segment_mark(segment: &str) -> u64 {
     })
 }
 
-/// `atom_word` for an atom of `line`, unless the line shows that word as a
-/// recognised value elsewhere.
-fn line_word<'a>(line: &LogLine, atom: &'a str) -> Option<&'a str> {
-    atom_word(atom).filter(|word| !shown_as_a_value(line, word))
-}
-
-/// Whether two whitespace words of as many atoms hold, at one atom, two
-/// different words.
-fn atoms_differ(ours: &str, our_line: &LogLine, theirs: &str, their_line: &LogLine) -> bool {
-    let (our_atoms, their_atoms) = (atoms(ours), atoms(theirs));
-    our_atoms.len() == their_atoms.len()
-        && our_atoms.iter().zip(&their_atoms).any(|(mine, other)| {
-            mine != other
-                && (keys_differ(mine, other)
-                    || matches!(
-                        (line_word(our_line, mine), line_word(their_line, other)),
-                        (Some(left), Some(right)) if left != right
-                    ))
-        })
-}
-
-/// Whether two lines of as many words hold, at one atom, two different
-/// words (`line_word`). Lines of other lengths are left to
-/// `line_word_diffs`, which aligns them: read by position, an inserted
-/// value would set every later word against its neighbour.
-fn event_words_differ(a: &LogLine, b: &LogLine) -> bool {
-    let (ours, theirs) = (quoted_words_shown(a), quoted_words_shown(b));
-    let (xs, ys) = (
-        ours.split_ascii_whitespace(),
-        theirs.split_ascii_whitespace(),
-    );
-    xs.clone().count() == ys.clone().count()
-        && xs.zip(ys).any(|(x, y)| {
-            x != y
-                && (atoms_differ(x, a, y, b)
-                    || matches!(
-                        (named_number(ours, x), named_number(theirs, y)),
-                        (Some(p), Some(q)) if p != q
-                    ))
-        })
-}
-
 /// The line as the word test reads it: each `<QUOTED_STRING>` whose original
 /// quoted text is one word (`"kubernetes.io/host-path"`, `"cache"`) shown
 /// as that text, since a quoted value is a slot like any other
@@ -3731,12 +3410,12 @@ fn quoted_words_differ(a: &LogLine, b: &LogLine) -> bool {
 
 /// What an atom of a founder must equal for two founders to be one word
 /// apart: a word itself, a value any value, a mark itself.
-fn atom_skeleton(atom: &str, word: Option<&str>) -> u64 {
+fn atom_skeleton(word: &EventWord) -> u64 {
     const A_VALUE: u64 = 0;
     const A_NAME_VALUE: u64 = 1;
-    match word {
-        Some(word) => fnv1a(word.as_bytes()),
-        None if atom.bytes().any(|b| b.is_ascii_alphanumeric()) => {
+    match *word {
+        EventWord::Word(word) => fnv1a(word.as_bytes()),
+        EventWord::Value(atom) => {
             let (_, value) = key_and_value(atom);
             let a_name = !atom.contains('<')
                 && value
@@ -3745,7 +3424,7 @@ fn atom_skeleton(atom: &str, word: Option<&str>) -> u64 {
                     .is_some_and(|b| b.is_ascii_alphabetic());
             if a_name { A_NAME_VALUE } else { A_VALUE }
         }
-        None => fnv1a(atom.as_bytes()),
+        EventWord::Mark(atom) => fnv1a(atom.as_bytes()),
     }
 }
 
@@ -3770,25 +3449,20 @@ fn word_seats(line: &LogLine, group: u32, seats: &mut Vec<(u64, u64, u32)>) {
     let mut weight: u64 = 1;
     let mut masks: ahash::AHashMap<&str, u64> = ahash::AHashMap::new();
     let mut values: Vec<u64> = Vec::new();
-    let text = quoted_words_shown(line);
-    for token in text.split_ascii_whitespace() {
-        let parts = atoms(token);
-        let lone_value = parts.len() == 1;
-        let named_word = named_number(text, token);
-        for part in parts {
-            let word = line_word(line, part).or(named_word);
-            let skeleton = atom_skeleton(part, word);
+    for spot in EventWords::of(line).spots() {
+        let words = spot.words();
+        let lone_value = words.len() == 1;
+        for word in words {
+            let skeleton = atom_skeleton(&word);
             whole = whole.wrapping_add(skeleton.wrapping_mul(weight));
             let delta = MASKED.wrapping_sub(skeleton).wrapping_mul(weight);
             match word {
-                Some(word) => {
+                EventWord::Word(word) => {
                     let at = masks.entry(word).or_insert(0);
                     *at = at.wrapping_add(delta);
                 }
-                None if lone_value && part.bytes().any(|b| b.is_ascii_alphanumeric()) => {
-                    values.push(delta);
-                }
-                None => {}
+                EventWord::Value(_) if lone_value => values.push(delta),
+                EventWord::Value(_) | EventWord::Mark(_) => {}
             }
             weight = weight.wrapping_mul(ODD);
             atom_count += 1;
@@ -5069,9 +4743,11 @@ impl PatternFolder {
 
 mod render;
 mod timeline;
+mod words;
 
 use render::{Dispatched, MaskedRollup, Rendered};
 pub use render::{MarkdownEntry, SummaryRequest};
+use words::{EventWord, EventWords, atoms, event_words_differ, line_word, named_number, one_atom};
 
 #[cfg(test)]
 mod tests;
