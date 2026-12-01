@@ -7274,3 +7274,51 @@ Mar 03 11:19:09 gate sshd[5163]: error: maximum authentication attempts exceeded
 2026-04-07T08:00:06Z relay[311]: uplink Server node04 reported
 2026-04-08T08:00:07Z relay[311]: uplink Server node05 reported
 2026-04-09T08:00:08Z relay[311]: uplink Server Busy reported
+
+##CASE lessence-ysp9 out_present="BOOT"
+##WHY --format json lists every word a folded slot held, each with its count, up to
+##WHY  the distinct cap; a word seen once among twenty more frequent ones is a fact too
+##FROM dmesg ACPI table shape: twenty table names, two seen once; the JSON kept the six
+##FROM  most frequent and one rarest, so one once-seen name was in no output
+##FLAGS --format json
+[    0.000000] ACPI: Reserving APIC table memory at [mem 0x7f001000-0x7f0017ff]
+[    0.000001] ACPI: Reserving BGRT table memory at [mem 0x7f002000-0x7f0027ff]
+[    0.000002] ACPI: Reserving DMAR table memory at [mem 0x7f003000-0x7f0037ff]
+[    0.000003] ACPI: Reserving DSDT table memory at [mem 0x7f004000-0x7f0047ff]
+[    0.000004] ACPI: Reserving FACP table memory at [mem 0x7f005000-0x7f0057ff]
+[    0.000005] ACPI: Reserving FACS table memory at [mem 0x7f006000-0x7f0067ff]
+[    0.000006] ACPI: Reserving FPDT table memory at [mem 0x7f007000-0x7f0077ff]
+[    0.000007] ACPI: Reserving HPET table memory at [mem 0x7f008000-0x7f0087ff]
+[    0.000008] ACPI: Reserving LPIT table memory at [mem 0x7f009000-0x7f0097ff]
+[    0.000009] ACPI: Reserving MCFG table memory at [mem 0x7f00a000-0x7f00a7ff]
+[    0.000010] ACPI: Reserving SSDT table memory at [mem 0x7f00b000-0x7f00b7ff]
+[    0.000011] ACPI: Reserving TPM2 table memory at [mem 0x7f00c000-0x7f00c7ff]
+[    0.000012] ACPI: Reserving UEFI table memory at [mem 0x7f00d000-0x7f00d7ff]
+[    0.000013] ACPI: Reserving WSMT table memory at [mem 0x7f00e000-0x7f00e7ff]
+[    0.000014] ACPI: Reserving WDAT table memory at [mem 0x7f00f000-0x7f00f7ff]
+[    0.000015] ACPI: Reserving SLIC table memory at [mem 0x7f010000-0x7f0107ff]
+[    0.000016] ACPI: Reserving MSDM table memory at [mem 0x7f011000-0x7f0117ff]
+[    0.000017] ACPI: Reserving ECDT table memory at [mem 0x7f012000-0x7f0127ff]
+[    0.000018] ACPI: Reserving SRAT table memory at [mem 0x7f013000-0x7f0137ff]
+[    0.000019] ACPI: Reserving BOOT table memory at [mem 0x7f014000-0x7f0147ff]
+[    0.000020] ACPI: Reserving APIC table memory at [mem 0x7f015000-0x7f0157ff]
+[    0.000021] ACPI: Reserving BGRT table memory at [mem 0x7f016000-0x7f0167ff]
+[    0.000022] ACPI: Reserving DMAR table memory at [mem 0x7f017000-0x7f0177ff]
+[    0.000023] ACPI: Reserving DSDT table memory at [mem 0x7f018000-0x7f0187ff]
+[    0.000024] ACPI: Reserving FACP table memory at [mem 0x7f019000-0x7f0197ff]
+[    0.000025] ACPI: Reserving FACS table memory at [mem 0x7f01a000-0x7f01a7ff]
+[    0.000026] ACPI: Reserving FPDT table memory at [mem 0x7f01b000-0x7f01b7ff]
+[    0.000027] ACPI: Reserving HPET table memory at [mem 0x7f01c000-0x7f01c7ff]
+[    0.000028] ACPI: Reserving LPIT table memory at [mem 0x7f01d000-0x7f01d7ff]
+[    0.000029] ACPI: Reserving MCFG table memory at [mem 0x7f01e000-0x7f01e7ff]
+[    0.000030] ACPI: Reserving SSDT table memory at [mem 0x7f01f000-0x7f01f7ff]
+[    0.000031] ACPI: Reserving TPM2 table memory at [mem 0x7f020000-0x7f0207ff]
+[    0.000032] ACPI: Reserving UEFI table memory at [mem 0x7f021000-0x7f0217ff]
+[    0.000033] ACPI: Reserving WSMT table memory at [mem 0x7f022000-0x7f0227ff]
+[    0.000034] ACPI: Reserving WDAT table memory at [mem 0x7f023000-0x7f0237ff]
+[    0.000035] ACPI: Reserving SLIC table memory at [mem 0x7f024000-0x7f0247ff]
+[    0.000036] ACPI: Reserving MSDM table memory at [mem 0x7f025000-0x7f0257ff]
+[    0.000037] ACPI: Reserving ECDT table memory at [mem 0x7f026000-0x7f0267ff]
+[    0.000038] ACPI: Reserving SRAT table memory at [mem 0x7f027000-0x7f0277ff]
+[    0.000039] ACPI: Reserving XSDT table memory at [mem 0x7f028000-0x7f0287ff]
+[    0.000040] ACPI: Reserving APIC table memory at [mem 0x7f029000-0x7f0297ff]

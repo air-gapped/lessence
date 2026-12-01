@@ -144,7 +144,7 @@ Each value records both the bounded data and how to interpret its counts:
 |---|---|---|
 | `distinct_count` | integer | Number of distinct values seen for this token type across the group's lines. When `capped: true`, this is a lower bound (`≥ ROLLUP_DISTINCT_CAP`). |
 | `distinct_count_kind` | `"exact"` \| `"lower_bound"` | Explicit interpretation of `distinct_count`. |
-| `samples` | array of strings | Up to `ROLLUP_K` sample values, sorted lexicographically (`VARIES`: by count, most frequent first, rarest last). Empty for count-only token types (TIMESTAMP, NUMBER, DURATION, SIZE, PORT, PID, ...) — those report distinct_count only. With `--sanitize-pii`, EMAIL samples collapse to `<EMAIL>`, email values embedded in other types' samples are masked as well, and credential-class values in samples are masked (`<SECRET>`/`<JWT>`/`<KEY>`). |
+| `samples` | array of strings | Up to `ROLLUP_K` sample values, sorted lexicographically (`VARIES`: every distinct word up to `ROLLUP_DISTINCT_CAP`, by count, most frequent first, rarest last). Empty for count-only token types (TIMESTAMP, NUMBER, DURATION, SIZE, PORT, PID, ...) — those report distinct_count only. With `--sanitize-pii`, EMAIL samples collapse to `<EMAIL>`, email values embedded in other types' samples are masked as well, and credential-class values in samples are masked (`<SECRET>`/`<JWT>`/`<KEY>`). |
 | `capped` | boolean | `true` if the `ROLLUP_DISTINCT_CAP` was hit during accumulation. `distinct_count` is then a lower bound. `false` means `distinct_count` is exact. |
 | `sample_counts` | array of integers | `VARIES` only: how many of the group's lines carried each entry of `samples`, same order. Absent on every other type. |
 | `samples_complete` | boolean | Whether `samples` contains the complete distinct set. |
@@ -161,8 +161,9 @@ the shown line never claims a word half the members lack. A placeholder on
 one side is a claim the other side breaks, so it varies too. A shared field
 name stays in front of the slot (`msg=<VARIES>`, `"NodeName":<VARIES>`), and
 a quoted value with spaces in it is one slot (`controller=<VARIES>`). Every
-member's value is counted (`sample_counts`), and the samples are the most
-frequent ones plus the rarest: `Server Busy` ×7,164 with one `Server Reject`
+member's value is counted (`sample_counts`), and the samples list every
+word up to `ROLLUP_DISTINCT_CAP` (64), most frequent first (the text line
+names the six most frequent plus the rarest): `Server Busy` ×7,164 with one `Server Reject`
 is visible as `["Busy","Reject"]` / `[7164, 1]`, not as "distinct_count 2".
 Members with a different word count are aligned by longest common
 subsequence; a template word a member has no counterpart for varies and is
@@ -182,7 +183,7 @@ pools them, as it always has (a value counted in two slots shows the sum),
 and `slots` holds each slot's own entry in template order, so a reader can
 tell which slot a value filled and a slot with many values cannot crowd a
 rare one of another slot out of the cap. Each slot's samples follow the same
-rule as the pooled entry: the most frequent, plus the rarest. From
+rule as the pooled entry: every word, most frequent first. From
 `failed to start <VARIES> on node <VARIES>`:
 
 ```json

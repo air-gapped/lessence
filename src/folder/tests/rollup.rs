@@ -920,7 +920,7 @@ fn varies_reports_values_no_detector_tokenised() {
 }
 
 #[test]
-fn varies_samples_are_the_most_frequent_and_the_rarest() {
+fn varies_samples_hold_every_word_most_frequent_first() {
     let mut lines: Vec<String> = Vec::new();
     for (word, n) in [
         ("11", 9),
@@ -943,12 +943,25 @@ fn varies_samples_are_the_most_frequent_and_the_rarest() {
     let r = rollup_of(&refs);
     let v = &r[VARIES];
     assert_eq!(v.distinct_count, 9);
-    assert_eq!(v.samples, vec!["11", "12", "13", "14", "15", "16", "19"]);
     assert_eq!(
-        v.counts,
-        Some(vec![9, 8, 7, 6, 5, 4, 1]),
-        "ROLLUP_K samples: the six most frequent, then the singleton"
+        v.samples,
+        vec!["11", "12", "13", "14", "15", "16", "17", "18", "19"],
+        "the JSON keeps every word of the slot, most frequent first"
     );
+    assert_eq!(v.counts, Some(vec![9, 8, 7, 6, 5, 4, 3, 2, 1]));
+    let marker = render_compact_marker(9, &r, None, None, ROLLUP_TEXT_SAMPLE_THRESHOLD);
+    assert!(
+        marker.contains("varies×9 {11×9, 12×8, 13×7, 14×6, 15×5, 16×4, 19×1, …}"),
+        "the text names the six most frequent, then the rarest: {marker}"
+    );
+}
+
+#[test]
+fn the_text_names_the_most_frequent_and_the_rarest() {
+    assert_eq!(most_frequent_and_rarest(0, 7), Vec::<usize>::new());
+    assert_eq!(most_frequent_and_rarest(7, 7), (0..7).collect::<Vec<_>>());
+    assert_eq!(most_frequent_and_rarest(8, 7), vec![0, 1, 2, 3, 4, 5, 7]);
+    assert_eq!(most_frequent_and_rarest(20, 7), vec![0, 1, 2, 3, 4, 5, 19]);
 }
 
 #[test]
@@ -1381,9 +1394,9 @@ fn uncomputed_variation_groups_make_omitted_values_unknown() {
 #[test]
 fn a_sampled_but_uncapped_entry_is_counted_once_with_its_exact_omission() {
     let mut f = make_folder_json();
-    let stem = "svc node ready check pass level info region east state";
-    for w in ["w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8"] {
-        f.process_line(&format!("{stem} {w}")).unwrap();
+    let stem = "svc node ready check pass level info region east state from";
+    for i in 1..=8 {
+        f.process_line(&format!("{stem} 10.0.0.{i}")).unwrap();
     }
     let other = "job queue drain step retry limit reached worker slot";
     for w in ["a1", "a2", "a1"] {

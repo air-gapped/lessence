@@ -325,8 +325,8 @@ fn pooled_counts_are_the_sum_over_slots() {
     );
     assert_eq!(
         listed.len(),
-        7,
-        "eleven pooled values, seven listed: {varies}"
+        11,
+        "eleven pooled values, every one listed: {varies}"
     );
 }
 

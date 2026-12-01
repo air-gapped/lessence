@@ -1485,14 +1485,13 @@ fn render_compact_marker(
             }
             if let Some(counts) = &entry.counts {
                 out.push_str(" {");
-                let shown: Vec<String> = entry
-                    .samples
+                let picked = most_frequent_and_rarest(entry.samples.len(), ROLLUP_K);
+                let shown: Vec<String> = picked
                     .iter()
-                    .zip(counts)
-                    .map(|(s, n)| format!("{}×{n}", truncate_sample(s)))
+                    .map(|&i| format!("{}×{}", truncate_sample(&entry.samples[i]), counts[i]))
                     .collect();
                 out.push_str(&shown.join(", "));
-                if entry.distinct_count > entry.samples.len() {
+                if entry.distinct_count > picked.len() {
                     out.push_str(", …");
                 }
                 out.push('}');
@@ -1725,11 +1724,6 @@ impl RollupComputer {
         let distinct_count = counts.len();
         let mut by_count: Vec<(String, usize)> = counts.into_iter().collect();
         by_count.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-        if by_count.len() > self.k {
-            let rarest = by_count.pop().expect("more than k");
-            by_count.truncate(self.k - 1);
-            by_count.push(rarest);
-        }
         let (samples, counts) = by_count.into_iter().unzip();
         VariationEntry {
             distinct_count,
@@ -1739,6 +1733,16 @@ impl RollupComputer {
             slots: None,
         }
     }
+}
+
+/// The text line names at most `k` of a slot's words: the `k - 1` most
+/// frequent and the rarest. `len` words sorted most frequent first; the JSON
+/// keeps all of them.
+fn most_frequent_and_rarest(len: usize, k: usize) -> Vec<usize> {
+    if len <= k {
+        return (0..len).collect();
+    }
+    (0..k - 1).chain(std::iter::once(len - 1)).collect()
 }
 
 fn slot_count(template: &str) -> usize {
