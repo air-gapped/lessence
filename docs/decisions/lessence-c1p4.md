@@ -1,6 +1,6 @@
 ---
 status: in force
-owner_decided: Busy and Reject are two events (2026-11-28); a slot is judged by counting its distinct words across the log (2026-11-29); a quoted name is a slot like any other (2026-11-29); the cutoff stays at 6 (2026-11-30); same name, different number folds with each copy counted (2026-11-30)
+owner_decided: Busy and Reject are two events (2026-11-28); a slot is judged by counting its distinct words across the log (2026-11-29); a quoted name is a slot like any other (2026-11-29); the cutoff stays at 6 (2026-11-30); same name, different number folds with each copy counted (2026-11-30); a number that names an action stays apart (2026-12-01)
 open: none
 evidence: scripts/fold-hunt.py scripts/plant-probe.py scripts/value-hunt.py scripts/slot-census.py
 ---
@@ -34,6 +34,8 @@ When in doubt, split: an over-fold is the worst failure.
 4. The cutoff is 6: a slot with 6 or fewer different words splits, one with more folds (2026-11-30, chosen from the census below).
 
 5. Same name, different number: lines whose slot names copies of one program that differ only by their number (`osd.1` and `osd.4`, the Ceph daemons for disks 1 and 4; `worker-3` and `worker-7`) are the same message from different copies. The slot folds into one line, and the line below it lists each copy with its count (`osd.4×32|osd.1×6`), so no copy is hidden. When the name itself differs (`osd.1` and `mon.a`, two different programs), the rule does not apply and the count decides (2026-11-30). Established parsers label it the same way: the Loghub templates fold such names (`no longer served by node node-<*>`, `Starting executor ID <*> on host <*>`), and the variable categories Loghub-2.0 labels by (Li et al., ICSE 2023) count object IDs and names as variables.
+
+6. A number that names an action stays apart: `syscall=59`, `syscall=54` and `syscall=42` in an audit log name different system calls, so each keeps its own line, like "Started" and "Stopped". A number that only counts copies of one program (`osd.1`, `osd.4`, decision 5) folds (2026-12-01).
 
 ## Evidence for the cutoff
 
