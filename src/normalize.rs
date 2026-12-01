@@ -1812,6 +1812,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_size_field_reads_alike_in_every_unit() {
+        let n = Normalizer::new(Config::default());
+        let want = "quota check namespace=ns-a cpu=<CPU_QUANTITY> memory=<SIZE> used=<KEY_VALUE>";
+        for unit in ["KB", "MB", "GB", "KiB", "MiB", "GiB"] {
+            let text = format!("quota check namespace=ns-a cpu=944m memory=272{unit} used=5%");
+            let line = n.normalize_line(text.clone()).unwrap();
+            assert_eq!(line.normalized(), want, "{text}");
+        }
+    }
+
+    #[test]
     fn cpu_quantities_survive_the_full_detector_pipeline() {
         let n = Normalizer::new(Config::default());
         for text in [

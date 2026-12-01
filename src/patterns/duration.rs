@@ -72,6 +72,13 @@ static SIZE_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
+static WHOLE_SIZE_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(
+        "^(?:{SIZE_WITH_A_UNIT_WORD}|{SIZE_WITH_A_BARE_UNIT_LETTER})$"
+    ))
+    .unwrap()
+});
+
 const MIN_ADDR_HEX_DIGITS: usize = 8;
 
 static MEMORY_ADDR_REGEX: LazyLock<Regex> =
@@ -89,6 +96,13 @@ type MeasurementPass = fn(&mut String, &mut Vec<Token>);
 pub struct DurationDetector;
 
 impl DurationDetector {
+    /// Whether `value` is one size in any unit (`555KB`, `329MiB`, `2G`):
+    /// the shape this detector folds to `<SIZE>`, so a key-value pass leaves
+    /// it here and every unit reads alike.
+    pub(crate) fn is_size(value: &str) -> bool {
+        WHOLE_SIZE_REGEX.is_match(value)
+    }
+
     const PASSES_MOST_SPECIFIC_FIRST: [MeasurementPass; 8] = [
         Self::fold_iso_durations,
         Self::fold_duration_fields_keeping_their_key,

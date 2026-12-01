@@ -65,7 +65,7 @@ const VALID_KEYS: [&str; 20] = [
 ];
 const KEY_SUFFIXES: [&str; 6] = ["_timeout", "_limit", "_size", "_count", "_rate", "_usage"];
 const KEY_PREFIXES: [&str; 2] = ["max_", "min_"];
-const VALUE_SUFFIXES: [&str; 5] = ["ms", "%", "MB", "KB", "GB"];
+const VALUE_SUFFIXES: [&str; 2] = ["ms", "%"];
 const PROGRAMMING_KEYWORDS: [&str; 4] = ["if", "for", "while", "switch"];
 
 const SQL_STATEMENT_SHAPES: [&str; 4] = [
@@ -199,6 +199,7 @@ impl KeyValueDetector {
 
     fn owned_by_duration_detector(value: &str) -> bool {
         Self::classify_value_type(value) == ValueType::Duration
+            || super::duration::DurationDetector::is_size(value)
     }
 
     fn apply_general_pattern(text: &mut String, tokens: &mut Vec<Token>, regex: &Regex) {
@@ -959,18 +960,13 @@ mod tests {
     }
 
     #[test]
-    fn config_pattern_value_mb() {
-        assert!(KeyValueDetector::is_common_config_pattern("heap", "512MB"));
-    }
-
-    #[test]
-    fn config_pattern_value_kb() {
-        assert!(KeyValueDetector::is_common_config_pattern("page", "4KB"));
-    }
-
-    #[test]
-    fn config_pattern_value_gb() {
-        assert!(KeyValueDetector::is_common_config_pattern("disk", "100GB"));
+    fn a_size_unit_alone_does_not_make_a_config_pair() {
+        for value in ["512MB", "4KB", "100GB"] {
+            assert!(
+                !KeyValueDetector::is_common_config_pattern("heap", value),
+                "{value}"
+            );
+        }
     }
 
     #[test]
@@ -1159,6 +1155,20 @@ mod tests {
     fn a_duration_value_is_left_to_the_duration_detector() {
         let (r, _) = KeyValueDetector::detect_and_replace("latency=5ms timeout=30");
         assert_eq!(r, "latency=5ms timeout=<KEY_VALUE>");
+    }
+
+    #[test]
+    fn a_size_in_any_unit_is_left_to_the_size_detector() {
+        for size in [
+            "555KB", "63MB", "2GB", "48KiB", "329MiB", "1.5GiB", "512M", "40bytes",
+        ] {
+            for key in ["memory", "buffer_size", "max_heap"] {
+                let line = format!("{key}={size} timeout=30");
+                let (r, t) = KeyValueDetector::detect_and_replace(&line);
+                assert_eq!(r, format!("{key}={size} timeout=<KEY_VALUE>"), "{line}");
+                assert_eq!(t.len(), 1, "{line}");
+            }
+        }
     }
 }
 

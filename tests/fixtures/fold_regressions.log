@@ -6932,8 +6932,9 @@ I0412 08:19:00.200000    4411 operation_generator.go:803] UnmountVolume.TearDown
 2027-01-01T20:44:50.174|torfa31|24656|order 91274c06-304f-431e-956b-ffd8c4347ea5 shipped|611ms
 2027-01-01T20:44:50.033|melgibano95|29747|order e4c142e1-0c5d-437f-ac69-0903b401b90f shipped|43ms
 
-##TODO lessence-ij4y groups=1
+##CASE lessence-ij4y groups=1
 ##WHY synthetic A quota-check: one shape with fresh values is one event
+##WHY holds since lessence-m8g9: memory= reads as <SIZE> in every unit, so no line stands apart
 ##WHY over-split: event 0 spread over 7 groups, e.g. ["quota check namespace=zeba-dugorvik cpu=<CPU_QUANTITY> memory=<SIZE> used=<KEY_VALUE>", "quota check namespace=gorpenpen-poridrave cpu=<CPU_QUANTITY> memory=<SIZE> used=<KEY_VALUE>", "quota check namespace=solze-vikba cpu=<CPU_QUANTITY> memory=<SIZE> used=<KEY_VALUE>"]
 ##FROM synthetic A quota-check seed 0x5eed0001, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 7 to 7 lines
 quota check namespace=zeba-dugorvik cpu=1627m memory=99GiB used=56%
@@ -7043,8 +7044,9 @@ Jun  7 19:01:23 vexa113 leasekeeper[3581]: lease 172.29.143.127:probe granted to
 Jun  7 19:01:24 vexa214 leasekeeper[3618]: lease 172.30.154.156:expire granted to 0e:4a:2a:9c:ee:21
 Jun  7 19:01:25 vexa315 leasekeeper[3655]: lease 172.31.165.185:claim granted to 0e:4a:2d:9c:ff:21
 
-##TODO lessence-ij4y groups=1
+##CASE lessence-ij4y groups=1
 ##WHY synthetic B quota-check: a near-miss is its own event: "check" against "poquatave"
+##WHY holds since lessence-m8g9: memory= reads as <SIZE> in every unit, so no line stands apart
 ##WHY over-split: event 1 spread over 7 groups, e.g. ["quota poquatave namespace=favikba-porax cpu=<CPU_QUANTITY> memory=<KEY_VALUE> used=<KEY_VALUE>", "quota poquatave namespace=sefa-miseta cpu=<CPU_QUANTITY> memory=<SIZE> used=<KEY_VALUE>", "quota poquatave namespace=gorvik-gorquagordra cpu=<CPU_QUANTITY> memory=<SIZE> used=<KEY_VALUE>"]
 ##FROM synthetic B quota-check seed 0x5eed0001, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 188 to 7 lines
 quota poquatave namespace=favikba-porax cpu=2105m memory=715MB used=6%
@@ -7078,13 +7080,13 @@ type=SYSCALL msg=audit(1797522868.78996:61207): arch=c000003e syscall=42 success
 type=SYSCALL msg=audit(1797522869.921237:617662): arch=c000003e syscall=42 success=yes exit=0 pid=62429 comm="bash"
 type=SYSCALL msg=audit(1797522871.917006:642701): arch=c000003e syscall=54 success=yes exit=0 pid=50238 comm="bash"
 
-##TODO lessence-m8g9 groups=2
-##WHY synthetic D order-quota: the fold depends on line order. In this order the eight
-##WHY lines split into 8 groups; in the reverse order the seven KB/MB lines fold into
-##WHY namespace=<VARIES> and only the MiB line stays apart, 2 groups. groups=2 is the
-##WHY reverse order's answer: it fails today and passes once order stops deciding the fold
-##WHY (one event would be groups=1, but the MiB line also reads as <SIZE> where KB and MB
-##WHY read as <KEY_VALUE>, a separate split this block does not test)
+##CASE lessence-m8g9 groups=1
+##WHY synthetic D order-quota: the fold depended on line order. memory=404MB read as
+##WHY <KEY_VALUE> but memory=329MiB as <SIZE>, so the MiB line stood apart; when it came
+##WHY first it hosted the namespace word family, could not take the others, and all eight
+##WHY lines split (8 groups); in the other order the seven KB/MB lines folded (2 groups).
+##WHY A size now reads as <SIZE> in every unit, so the eight lines, eight namespaces,
+##WHY are one event in both orders
 ##FROM synthetic D order-quota seed 0x0, invented lines from tests/fixtures/synthetic_fixed_d.txt, shrunk from 40 to 8 lines
 quota check namespace=fafaraxve-luno cpu=2655m memory=329MiB used=47%
 quota check namespace=sedraze-faveraxgi cpu=2831m memory=404MB used=18%

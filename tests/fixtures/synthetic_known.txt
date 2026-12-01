@@ -9,13 +9,10 @@ A	flow-twenty	lessence-ij4y	a value slot with more than 6 values prints one line
 A	lease-release	lessence-ij4y	a value slot with more than 6 values prints one line per value
 A	outbox-publish	lessence-ij4y	a value slot with more than 6 values prints one line per value
 A	pipe-order	lessence-ij4y	a value slot with more than 6 values prints one line per value
-A	quota-check	lessence-ij4y	a value slot with more than 6 values prints one line per value
 A	upstream-answer	lessence-ij4y	a value slot with more than 6 values prints one line per value
 B	flow-twenty+glued	lessence-ij4y	a value slot with more than 6 values prints one line per value
 B	flow-twenty	lessence-ij4y	a value slot with more than 6 values prints one line per value
 B	lease-release+glued	lessence-ij4y	a value slot with more than 6 values prints one line per value
 B	lease-release	lessence-ij4y	a value slot with more than 6 values prints one line per value
-B	quota-check	lessence-ij4y	a value slot with more than 6 values prints one line per value
 B	upstream-answer	lessence-ij4y	a value slot with more than 6 values prints one line per value
 coverage	json	lessence-ihd9	pattern_hits.json stays 0 by default: the path detector takes &Event{ObjectMeta:...} before the json detector
-D	order-quota	lessence-m8g9	the fold depends on line order
