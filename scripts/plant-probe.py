@@ -44,7 +44,7 @@ flag_values = {sys.argv[i + 1] for i, a in enumerate(sys.argv[:-1]) if a in ('--
 LOGS = [a for a in sys.argv[1:] if not a.startswith('--') and a not in flag_values] or sorted(glob.glob(os.path.join(ROOT, 'examples/originals/*.log')))
 PH = re.compile(r'<[A-Z0-9_]+>')
 LETTERS = re.compile(r'[A-Za-z]{3,}')
-GLUE = re.compile(r'[A-Za-z0-9._@/\\-]')
+GLUE = re.compile(r'[A-Za-z0-9._@/\\`*:~%-]')   # with the bytes lessence joins a word to a value by (src/folder/words.rs)
 CONS, VOW = 'bkmnprstvz', 'aiou'          # never a run of hex letters only
 
 def run(path, *flags):
@@ -214,9 +214,13 @@ def prepare(path):
     rounds.append(same_template(list(values.values())))
     return dict(name=name, path=path, rounds=[r for r in rounds if r], unreadable=unreadable, patterns=len(base))
 
-def one_round(path, name, plants):
-    """Fold the log with one round of plants inserted after their originals, and judge each plant."""
-    with open(path, encoding='utf-8', errors='replace') as f: lines = f.read().splitlines()
+def one_round(path, name, plants, recheck=True):
+    """Fold the log with one round of plants inserted after their originals, and judge each plant.
+    A word plant hidden beside others of its round is planted again alone: plants of one round can
+    share a slot that family_of does not foresee, and only a plant hidden alone too counts as hidden."""
+    # lines end at \n only, as lessence reads them: a \r inside a progress-bar line stays in its line
+    with open(path, encoding='utf-8', errors='replace', newline='') as f: lines = f.read().split('\n')
+    if lines and lines[-1] == '': lines.pop()
     after = collections.defaultdict(list)
     for g, p in plants: after[g['first']['line_no']].append(p['line'])
     with tempfile.NamedTemporaryFile('w', suffix='.log', delete=False, dir=os.environ.get('TMPDIR')) as f:
@@ -233,8 +237,12 @@ def one_round(path, name, plants):
         own = p['line'] in alone
         ok = own if p['kind'] == 'word' else not own
         cause = '' if ok else ('printed apart from its own event' if p['kind'] == 'value' else where_hidden(idx, p)[1])
+        only_beside_others = False
+        if not ok and p['kind'] == 'word' and recheck and len(plants) > 1 and one_round(path, name, [(g, p)], recheck=False)[0]['ok']:
+            ok, cause, only_beside_others = True, '', True
         results.append(dict(log=name, kind=p['kind'], role=p['role'], line_kind=kind_of(p['line']), was=p['was'], now=p['now'],
-                            pattern=g['normalized'], count=g['count'], ok=ok, cause=cause, planted=p['line'], slot=p.get('slot', [])))
+                            pattern=g['normalized'], count=g['count'], ok=ok, cause=cause, planted=p['line'], slot=p.get('slot', []),
+                            only_beside_others=only_beside_others))
     return results
 
 FROM = opt('--from', '')
@@ -260,6 +268,7 @@ for name, rs, unread, n in done:
 W = [r for r in allr if r['kind'] == 'word']; V = [r for r in allr if r['kind'] == 'value']
 hw, hv = sum(not r['ok'] for r in W), sum(not r['ok'] for r in V)
 print(f"\nword plants {len(W)}, hidden {hw} ({100 * hw / max(1, len(W)):.1f}%)   value plants {len(V)}, printed apart {hv} ({100 * hv / max(1, len(V)):.1f}%)")
+print(f"word plants hidden only beside other plants of their round, shown when planted alone (not counted hidden): {sum(r.get('only_beside_others', False) for r in W)}")
 print('\nCAUSES (failures by cause, then by line kind and role)')
 by = collections.Counter((r['kind'], r['cause'], r['line_kind'], r['role']) for r in allr if not r['ok'])
 for (k, c, lk, ro), n in by.most_common():
