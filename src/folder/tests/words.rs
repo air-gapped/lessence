@@ -27,12 +27,8 @@ fn a_slot_of_two_words_splits_into_one_group_per_word() {
         "<TIMESTAMP> UXG Max mcad[<PID>]: ace_reporter.reporter_fail(): Timeout (<PATH>)"
     );
     assert_eq!(groups[1].count, 1, "the rare word keeps its own line");
-    let mut f = make_folder();
-    for l in lines {
-        f.process_line(l).unwrap();
-    }
     assert_eq!(
-        f.finish().unwrap().len(),
+        records_with(test_view::test_config(), &lines).len(),
         2,
         "two words in a slot, under MAX_EVENT_WORDS, stay two events at the finish"
     );
@@ -43,7 +39,7 @@ fn a_slot_of_more_words_than_the_cutoff_folds_at_the_finish() {
     assert_eq!(SEVEN_NAMES.len(), MAX_EVENT_WORDS + 1);
     let mut names = SEVEN_NAMES.to_vec();
     names.push("marlo");
-    let records = finished_records(&login_lines(&names));
+    let records = render_json(&login_lines(&names));
     assert_eq!(
         records.len(),
         1,
@@ -65,7 +61,7 @@ fn a_slot_of_more_words_than_the_cutoff_folds_at_the_finish() {
 fn a_slot_of_the_cutoff_words_keeps_one_group_per_word() {
     let mut names = SEVEN_NAMES[..MAX_EVENT_WORDS].to_vec();
     names.push("marlo");
-    let records = finished_records(&login_lines(&names));
+    let records = render_json(&login_lines(&names));
     assert_eq!(records.len(), MAX_EVENT_WORDS, "{records:?}");
     let counts: Vec<u64> = records
         .iter()
@@ -88,9 +84,9 @@ fn a_slot_of_the_cutoff_words_keeps_one_group_per_word() {
 fn a_folded_word_family_does_not_depend_on_the_order_of_its_lines() {
     let mut names = SEVEN_NAMES.to_vec();
     names.push("marlo");
-    let forward = finished_records(&login_lines(&names));
+    let forward = render_json(&login_lines(&names));
     names.reverse();
-    let backward = finished_records(&login_lines(&names));
+    let backward = render_json(&login_lines(&names));
     assert_eq!(forward.len(), 1);
     assert_eq!(backward.len(), 1);
     assert_eq!(forward[0]["normalized"], backward[0]["normalized"]);
@@ -105,7 +101,7 @@ fn a_folded_word_family_does_not_depend_on_the_order_of_its_lines() {
 fn a_word_family_folds_only_founders_one_word_apart_at_the_same_word() {
     let mut lines = login_lines(&SEVEN_NAMES);
     lines.push("login refused for user marlo on serial tty".to_string());
-    let records = finished_records(&lines);
+    let records = render_json(&lines);
     assert_eq!(
         records.len(),
         2,
@@ -386,27 +382,26 @@ fn pci_template_atoms_do_not_treat_different_address_lists_as_equal() {
 
 #[test]
 fn founders_that_differ_in_words_never_converge_on_one_template() {
-    let mut f = make_folder_json();
     let stem = "svc node ready check pass level info region east";
-    for tail in [
+    let lines: Vec<String> = [
         "alpha state one",
         "beta state two",
         "gamma state one",
         "delta state two",
         "alpha state three",
         "beta state four",
-    ] {
-        f.process_line(&format!("{stem} {tail}")).unwrap();
-    }
+    ]
+    .iter()
+    .map(|tail| format!("{stem} {tail}"))
+    .collect();
     assert_eq!(
-        groups(&f).len(),
+        fold_with(json_config(), &lines).len(),
         6,
         "every line says other words, so each is its own message"
     );
-    let out = f.finish().unwrap();
+    let out = render_json(&lines);
     assert_eq!(out.len(), 6, "{out:?}");
-    for line in &out {
-        let record: serde_json::Value = serde_json::from_str(line).unwrap();
+    for record in &out {
         assert_eq!(record["count"], 1);
         assert!(!record["normalized"].as_str().unwrap().contains(VARIES_MARK));
     }

@@ -1262,26 +1262,26 @@ fn variation_types_ignore_payloads_of_presence_only_kinds() {
 
 #[test]
 fn varying_request_methods_keep_routes_out_of_the_varies_rollup() {
-    let mut f = make_folder_json();
-    for method in [
+    let lines: Vec<String> = [
         "GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "GET",
-    ] {
-        f.process_line(&format!(
-            r#"10.20.30.40 - client [16/Sep/2026:11:20:30 +0000] "{method} /api/items/42 HTTP/1.1" 200 2048 "-" "invented-client/2.0""#
-        )).unwrap();
-    }
+    ]
+    .iter()
+    .map(|method| format!(
+        r#"10.20.30.40 - client [16/Sep/2026:11:20:30 +0000] "{method} /api/items/42 HTTP/1.1" 200 2048 "-" "invented-client/2.0""#
+    ))
+    .collect();
     assert_eq!(
-        groups(&f).len(),
+        fold_with(json_config(), &lines).len(),
         7,
         "each method founds a group as it arrives (lessence-c1p4)"
     );
-    let out = f.finish().unwrap();
+    let out = render_json(&lines);
     assert_eq!(
         out.len(),
         1,
         "seven methods, past MAX_EVENT_WORDS, fold: {out:?}"
     );
-    let record: serde_json::Value = serde_json::from_str(&out[0]).unwrap();
+    let record = &out[0];
     let template = record["normalized"].as_str().unwrap();
     assert!(
         template.contains(r#""<VARIES> /api/items/<N> HTTP/<DECIMAL>""#),
@@ -1326,14 +1326,17 @@ fn hid_suffix_variations_keep_the_pci_address_out_of_the_varies_rollup() {
 
 #[test]
 fn cpu_quantity_rollup_keeps_values_separate_from_time() {
+    let lines: Vec<String> = ["750m", "1250m", "750m"]
+        .iter()
+        .map(|cpu| {
+            format!(r#"{{"cpu":"{cpu}","timeout":"20m","message":"resource configuration"}}"#)
+        })
+        .collect();
+    let shown = fold(&lines);
     let mut f = make_folder();
-    for cpu in ["750m", "1250m", "750m"] {
-        f.process_line(&format!(
-            r#"{{"cpu":"{cpu}","timeout":"20m","message":"resource configuration"}}"#
-        ))
-        .unwrap();
+    for line in &lines {
+        f.process_line(line).unwrap();
     }
-    let shown = groups(&f);
     assert_eq!(shown.len(), 1);
     assert!(shown[0].template.contains("<CPU_QUANTITY>"));
     let rollup = &shown[0].rollup;

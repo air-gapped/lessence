@@ -4,7 +4,7 @@
 //! change to how the folder keeps its groups leaves the test alone.
 
 use super::{GroupRollup, Nearest, PatternFolder, PatternGroup, RollupComputer};
-use crate::config::Config;
+use crate::config::{Config, OutputFormat};
 
 #[derive(Debug)]
 pub(super) struct GroupView {
@@ -51,7 +51,7 @@ pub(super) fn fold(lines: &[impl AsRef<str>]) -> Vec<GroupView> {
 }
 
 pub(super) fn fold_with(config: Config, lines: &[impl AsRef<str>]) -> Vec<GroupView> {
-    groups(&folded(config, lines))
+    views(&folded(config, lines))
 }
 
 /// The groups `lines` form once the end of the run has folded the word
@@ -59,11 +59,52 @@ pub(super) fn fold_with(config: Config, lines: &[impl AsRef<str>]) -> Vec<GroupV
 pub(super) fn fold_to_the_end(lines: &[impl AsRef<str>]) -> Vec<GroupView> {
     let mut f = folded(test_config(), lines);
     f.fold_word_families_in_buffer();
-    groups(&f)
+    views(&f)
 }
 
-/// The groups of a folder a test drives itself, as they stand now.
-pub(super) fn groups(f: &PatternFolder) -> Vec<GroupView> {
+/// The records a run of `lines` prints, one per group in the order it
+/// prints them: what `PatternFolder::finish` hands the binary, which writes
+/// each on its own line.
+pub(super) fn records_with(config: Config, lines: &[impl AsRef<str>]) -> Vec<String> {
+    let mut f = PatternFolder::new(config);
+    for line in lines {
+        f.process_line(line.as_ref()).unwrap();
+    }
+    f.finish().unwrap()
+}
+
+/// The text a run of `lines` prints before its trailer.
+pub(super) fn render(lines: &[impl AsRef<str>]) -> String {
+    render_with(test_config(), lines)
+}
+
+pub(super) fn render_with(config: Config, lines: &[impl AsRef<str>]) -> String {
+    records_with(config, lines)
+        .into_iter()
+        .map(|record| record + "\n")
+        .collect()
+}
+
+/// The group records a `--format json` run of `lines` prints.
+pub(super) fn render_json(lines: &[impl AsRef<str>]) -> Vec<serde_json::Value> {
+    render_json_with(test_config(), lines)
+}
+
+pub(super) fn render_json_with(
+    config: Config,
+    lines: &[impl AsRef<str>],
+) -> Vec<serde_json::Value> {
+    let config = Config {
+        output_format: OutputFormat::Json,
+        ..config
+    };
+    records_with(config, lines)
+        .iter()
+        .map(|record| serde_json::from_str(record).unwrap())
+        .collect()
+}
+
+fn views(f: &PatternFolder) -> Vec<GroupView> {
     f.buffer.iter().map(GroupView::of).collect()
 }
 

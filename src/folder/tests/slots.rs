@@ -4,8 +4,7 @@ use super::*;
 
 #[test]
 fn quoted_logfmt_lines_differing_in_one_field_value_fold_into_one_group() {
-    let mut f = make_folder_json();
-    for app in [
+    let lines = [
         "redis-sentinel",
         "redis-sentinel-wiki",
         "redis-sentinel-wiki-prod",
@@ -13,12 +12,10 @@ fn quoted_logfmt_lines_differing_in_one_field_value_fold_into_one_group() {
         "redis-sentinel-wiki-prod-eu-west",
         "redis-sentinel-wiki-prod-eu-west-a",
         "redis-sentinel-wiki-prod-eu-west-b",
-    ] {
-        f.process_line(&format!(r#"level=info app="{app}" msg="sync""#))
-            .unwrap();
-    }
+    ]
+    .map(|app| format!(r#"level=info app="{app}" msg="sync""#));
     assert_eq!(
-        f.finish().unwrap().len(),
+        render_json(&lines).len(),
         1,
         "same for the quoted logfmt shape: seven words, past MAX_EVENT_WORDS"
     );
@@ -179,8 +176,7 @@ fn a_quoted_sentence_keeps_its_words_and_a_quoted_name_is_one_slot() {
         7,
         "a five-word quoted string is a sentence"
     );
-    let mut f = make_folder_json();
-    for vol in [
+    let lines: Vec<String> = [
         "xtables-lock",
         "host-sys",
         "run-nvidia",
@@ -188,24 +184,24 @@ fn a_quoted_sentence_keeps_its_words_and_a_quoted_name_is_one_slot() {
         "proc-mounts",
         "cfg-maps",
         "boot-env",
-    ] {
-        f.process_line(&format!(
-            r#"I0914 09:34:56.988344  752362 reconciler_common.go:245] "operationExecutor.VerifyControllerAttachedVolume started for volume \"{vol}\" (UniqueName: \"kubernetes.io/host-path/fe082e26-f4ea-4de8-a42e-4c3b91c60916-{vol}\") pod \"gpu-feature-discovery-mrgp8\" (UID: \"fe082e26-f4ea-4de8-a42e-4c3b91c60916\") " pod="gpu-operator/gpu-feature-discovery-mrgp8""#
-        ))
-        .unwrap();
-    }
+    ]
+    .iter()
+    .map(|vol| format!(
+        r#"I0914 09:34:56.988344  752362 reconciler_common.go:245] "operationExecutor.VerifyControllerAttachedVolume started for volume \"{vol}\" (UniqueName: \"kubernetes.io/host-path/fe082e26-f4ea-4de8-a42e-4c3b91c60916-{vol}\") pod \"gpu-feature-discovery-mrgp8\" (UID: \"fe082e26-f4ea-4de8-a42e-4c3b91c60916\") " pod="gpu-operator/gpu-feature-discovery-mrgp8""#
+    ))
+    .collect();
     assert_eq!(
-        groups(&f).len(),
+        fold_with(json_config(), &lines).len(),
         7,
         "each quoted name founds a group as it arrives"
     );
-    let records = f.finish().unwrap();
+    let records = render_json(&lines);
     assert_eq!(
         records.len(),
         1,
         "seven names, past MAX_EVENT_WORDS, fold: {records:?}"
     );
-    let record: serde_json::Value = serde_json::from_str(&records[0]).unwrap();
+    let record = &records[0];
     let t = record["normalized"].as_str().unwrap().to_string();
     assert!(
         t.contains("started for volume <VARIES> (UniqueName:"),

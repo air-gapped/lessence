@@ -200,20 +200,14 @@ fn explain_annotates_records_and_changes_no_group() {
         "disk full on volume data",
     ];
     let run = |explain: bool| {
-        let mut f = PatternFolder::new(Config {
+        let config = Config {
             thread_count: Some(1),
-            output_format: OutputFormat::Json,
             explain,
             ..Config::default()
-        });
-        for line in lines {
-            f.process_line(line).unwrap();
-        }
-        f.finish()
-            .unwrap()
-            .iter()
-            .map(|record| {
-                let mut v: serde_json::Value = serde_json::from_str(record).unwrap();
+        };
+        render_json_with(config, &lines)
+            .into_iter()
+            .map(|mut v| {
                 v.as_object_mut().unwrap().remove("nearest");
                 v
             })

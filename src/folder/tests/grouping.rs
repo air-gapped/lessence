@@ -19,8 +19,7 @@ fn an_inserted_value_varies_against_the_members_that_lack_it() {
 
 #[test]
 fn compact_json_lines_differing_in_one_field_value_fold_into_one_group() {
-    let mut f = make_folder_json();
-    for app in [
+    let lines: Vec<String> = [
         "redis-sentinel",
         "redis-sentinel-wiki",
         "redis-sentinel-wiki-prod",
@@ -28,13 +27,11 @@ fn compact_json_lines_differing_in_one_field_value_fold_into_one_group() {
         "redis-sentinel-wiki-prod-eu-west",
         "redis-sentinel-wiki-prod-eu-west-a",
         "redis-sentinel-wiki-prod-eu-west-b",
-    ] {
-        f.process_line(&format!(
-            r#"{{"application":"{app}","level":"info","msg":"Update successful"}}"#
-        ))
-        .unwrap();
-    }
-    let out = f.finish().unwrap();
+    ]
+    .iter()
+    .map(|app| format!(r#"{{"application":"{app}","level":"info","msg":"Update successful"}}"#))
+    .collect();
+    let out = render_json(&lines);
     assert_eq!(
         out.len(),
         1,
@@ -220,14 +217,9 @@ fn a_merged_group_shows_the_later_last_line() {
     let a = word_family(GREEK, ORDINALS);
     let b = word_family(RADIO, COLOURS);
     let last_line_no = |lines: &[String]| {
-        let mut f = make_folder_json();
-        for line in lines {
-            f.process_line(line).unwrap();
-        }
-        let out = f.finish().unwrap();
+        let out = render_json(lines);
         assert_eq!(out.len(), 1, "{out:?}");
-        let record: serde_json::Value = serde_json::from_str(&out[0]).unwrap();
-        record["last"]["line_no"].as_u64().unwrap()
+        out[0]["last"]["line_no"].as_u64().unwrap()
     };
     let mut a_last = [a.clone(), b.clone()].concat();
     a_last.push(a[1].clone());
@@ -245,29 +237,24 @@ fn a_merged_group_shows_the_later_last_line() {
 
 #[test]
 fn three_converging_groups_merge_into_one() {
-    let mut f = make_folder_json();
     let lines = [
         word_family(GREEK, ORDINALS),
         word_family(RADIO, COLOURS),
         word_family(TREES, PLANETS),
     ]
     .concat();
-    for line in &lines {
-        f.process_line(line).unwrap();
-    }
     assert_eq!(
-        groups(&f).len(),
+        fold_with(json_config(), &lines).len(),
         39,
         "every line says other words as it arrives"
     );
-    let out = f.finish().unwrap();
+    let out = render_json(&lines);
     assert_eq!(
         out.len(),
         1,
         "three families converge on one template: {out:?}"
     );
-    let record: serde_json::Value = serde_json::from_str(&out[0]).unwrap();
-    assert_eq!(record["count"], 39);
+    assert_eq!(out[0]["count"], 39);
 }
 
 #[test]
@@ -346,21 +333,17 @@ fn a_located_line_after_an_unlocated_one_keeps_its_own_location() {
 
 #[test]
 fn an_earlier_founder_keeps_its_later_last_member() {
-    let mut f = make_folder_json();
     let a = word_family(GREEK, ORDINALS);
     let mut lines = [a.clone(), word_family(RADIO, COLOURS)].concat();
     lines.push(a[12].clone());
-    for line in &lines {
-        f.process_line(line).unwrap();
-    }
     assert_eq!(
-        groups(&f).len(),
+        fold_with(json_config(), &lines).len(),
         26,
         "the last line is a copy of an earlier one"
     );
-    let out = f.finish().unwrap();
+    let out = render_json(&lines);
     assert_eq!(out.len(), 1, "{out:?}");
-    let record: serde_json::Value = serde_json::from_str(&out[0]).unwrap();
+    let record = &out[0];
     assert_eq!(record["count"], 27);
     assert_eq!(record["first"]["line_no"], 1);
     assert_eq!(record["last"]["line_no"], 27);
@@ -398,17 +381,19 @@ fn converging_groups_from_one_batch_end_on_the_true_last_member() {
 
 #[test]
 fn distillation_keeps_converging_groups_separate_until_selection() {
-    let mut f = PatternFolder::new(Config {
+    let config = Config {
         thread_count: Some(1),
         group_sink: GroupSink::RecordDistillMembers {
             members_per_group: 1,
         },
         ..Config::default()
-    });
-    for line in [word_family(GREEK, ORDINALS), word_family(RADIO, COLOURS)].concat() {
-        f.process_line(&line).unwrap();
+    };
+    let lines = [word_family(GREEK, ORDINALS), word_family(RADIO, COLOURS)].concat();
+    assert_eq!(fold_with(config.clone(), &lines).len(), 26);
+    let mut f = PatternFolder::new(config);
+    for line in &lines {
+        f.process_line(line).unwrap();
     }
-    assert_eq!(groups(&f).len(), 26);
     f.finish().unwrap();
     assert_eq!(
         f.distill_groups.len(),

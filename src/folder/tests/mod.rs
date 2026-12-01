@@ -1,4 +1,7 @@
-use super::test_view::{fold, fold_to_the_end, fold_with, groups};
+use super::test_view::{
+    fold, fold_to_the_end, fold_with, records_with, render, render_json, render_json_with,
+    render_with,
+};
 
 use super::*;
 
@@ -82,18 +85,6 @@ const SEVEN_NAMES: [&str; 7] = [
     "marlo", "tessa", "quillon", "brannoc", "ysolde", "perrin", "wendell",
 ];
 
-fn finished_records(lines: &[String]) -> Vec<serde_json::Value> {
-    let mut f = make_folder_json();
-    for l in lines {
-        f.process_line(l).unwrap();
-    }
-    f.finish()
-        .unwrap()
-        .iter()
-        .map(|r| serde_json::from_str(r).unwrap())
-        .collect()
-}
-
 fn explain_config() -> Config {
     Config {
         explain: true,
@@ -105,13 +96,15 @@ fn explaining_folder() -> PatternFolder {
     PatternFolder::new(explain_config())
 }
 
-fn make_folder_json() -> PatternFolder {
-    PatternFolder::new(Config {
-        thread_count: Some(1),
-        min_collapse: 3,
+fn json_config() -> Config {
+    Config {
         output_format: OutputFormat::Json,
-        ..Config::default()
-    })
+        ..test_view::test_config()
+    }
+}
+
+fn make_folder_json() -> PatternFolder {
+    PatternFolder::new(json_config())
 }
 
 fn one_ingested_group(config: Config, lines: &[&str]) -> (PatternFolder, PatternGroup) {

@@ -479,16 +479,11 @@ fn group_epoch_range_uses_both_member_timestamps() {
 
 #[test]
 fn a_json_group_carries_its_timeline_on_the_log_wide_grid() {
-    let mut f = make_folder_json();
-    for minute in 0..40 {
-        f.process_line(&format!(
-            "2026-03-04T10:{minute:02}:00Z INFO poller heartbeat ok from node-3"
-        ))
-        .unwrap();
-    }
-    let out = f.finish().unwrap();
-    let record: serde_json::Value = serde_json::from_str(&out[0]).unwrap();
-    let range = &record["time_range"];
+    let lines: Vec<String> = (0..40)
+        .map(|minute| format!("2026-03-04T10:{minute:02}:00Z INFO poller heartbeat ok from node-3"))
+        .collect();
+    let out = render_json(&lines);
+    let range = &out[0]["time_range"];
     assert!(
         range["bucket_seconds"].as_i64().is_some_and(|s| s > 0),
         "{range}"

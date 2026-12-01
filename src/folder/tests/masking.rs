@@ -415,17 +415,15 @@ fn format_group_pii_masks_the_essence_line() {
 
 #[test]
 fn json_records_mask_pii_when_enabled() {
-    let mut f = PatternFolder::new(Config {
+    let config = Config {
         thread_count: Some(1),
         sanitize: Some(crate::sanitize::Sanitizer::pii_alias()),
         output_format: OutputFormat::Json,
         ..Config::default()
-    });
-    for who in ["alice", "bob", "carol", "dave"] {
-        f.process_line(&format!("user {who}@example.com login failed"))
-            .unwrap();
-    }
-    let out = f.finish().unwrap().join("\n");
+    };
+    let lines =
+        ["alice", "bob", "carol", "dave"].map(|who| format!("user {who}@example.com login failed"));
+    let out = render_with(config, &lines);
     assert!(
         !out.contains("example.com"),
         "raw email leaked into JSON output: {out}"
@@ -435,16 +433,14 @@ fn json_records_mask_pii_when_enabled() {
 
 #[test]
 fn text_marker_masks_email_samples_when_enabled() {
-    let mut f = PatternFolder::new(Config {
+    let config = Config {
         thread_count: Some(1),
         sanitize: Some(crate::sanitize::Sanitizer::pii_alias()),
         ..Config::default()
-    });
-    for who in ["alice", "bob", "eve", "alice", "bob", "eve"] {
-        f.process_line(&format!("user {who}@example.com login failed"))
-            .unwrap();
-    }
-    let out = f.finish().unwrap().join("\n");
+    };
+    let lines = ["alice", "bob", "eve", "alice", "bob", "eve"]
+        .map(|who| format!("user {who}@example.com login failed"));
+    let out = render_with(config, &lines);
     assert!(
         !out.contains("example.com"),
         "3 distinct emails are within the inline sample threshold, so the marker shows samples, masked: {out}"

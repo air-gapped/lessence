@@ -42,28 +42,26 @@ fn top_n_counts_every_group_of_a_wide_log() {
 
 #[test]
 fn a_wide_log_conserves_total_count_and_never_duplicates_a_template() {
-    let mut f = PatternFolder::new(Config {
-        thread_count: Some(1),
-        output_format: OutputFormat::Json,
-        min_collapse: 3,
-        ..Config::default()
-    });
-    let mut total_lines = 0usize;
+    let mut lines = Vec::new();
     for round in 0..3 {
-        f.process_line("gateway heartbeat ok node=edge-01").unwrap();
-        total_lines += 1;
+        lines.push("gateway heartbeat ok node=edge-01".to_string());
         for i in 0..800 {
-            f.process_line(&format!("filler event {}", distinct_word(round * 800 + i)))
-                .unwrap();
-            total_lines += 1;
+            lines.push(format!("filler event {}", distinct_word(round * 800 + i)));
         }
     }
-    let output = f.finish().unwrap();
+    let total_lines = lines.len();
+    let output = render_json_with(
+        Config {
+            thread_count: Some(1),
+            min_collapse: 3,
+            ..Config::default()
+        },
+        &lines,
+    );
 
     let mut seen_templates = std::collections::HashSet::new();
     let mut counted_total = 0usize;
-    for line in &output {
-        let v: serde_json::Value = serde_json::from_str(line).unwrap();
+    for v in &output {
         assert_eq!(v["type"], "group");
         let template = v["normalized"].as_str().unwrap().to_string();
         assert!(
@@ -72,13 +70,13 @@ fn a_wide_log_conserves_total_count_and_never_duplicates_a_template() {
         );
         counted_total += v["count"].as_u64().unwrap() as usize;
     }
+    assert_eq!(total_lines, 2_403);
     assert_eq!(
         counted_total, total_lines,
         "sum of group counts must equal total input lines"
     );
     let signal_count = output
         .iter()
-        .map(|s| serde_json::from_str::<serde_json::Value>(s).unwrap())
         .find(|v| v["normalized"] == "gateway heartbeat ok node=edge-01")
         .map(|v| v["count"].as_u64().unwrap());
     assert_eq!(
@@ -90,33 +88,30 @@ fn a_wide_log_conserves_total_count_and_never_duplicates_a_template() {
 
 #[test]
 fn a_recurring_line_folds_to_one_record_past_a_thousand_groups() {
-    let mut f = PatternFolder::new(Config {
-        thread_count: Some(1),
-        explain: true,
-        ..Config::default()
-    });
-    f.process_line("recurringkey").unwrap();
-    for i in 0..1_100 {
-        f.process_line(&distinct_word(i)).unwrap();
-    }
-    f.process_line("recurringkey").unwrap();
-    let output = f.finish().unwrap();
+    let mut lines = vec!["recurringkey".to_string()];
+    lines.extend((0..1_100).map(distinct_word));
+    lines.push("recurringkey".to_string());
+    let output = records_with(
+        Config {
+            thread_count: Some(1),
+            explain: true,
+            ..Config::default()
+        },
+        &lines,
+    );
     let matches = output.iter().filter(|s| s.contains("recurringkey")).count();
     assert_eq!(
         matches, 1,
         "one recurring key must fold to one group record under --explain, got: {output:?}"
     );
 
-    let mut f2 = PatternFolder::new(Config {
-        thread_count: Some(1),
-        ..Config::default()
-    });
-    f2.process_line("recurringkey").unwrap();
-    for i in 0..1_100 {
-        f2.process_line(&distinct_word(i)).unwrap();
-    }
-    f2.process_line("recurringkey").unwrap();
-    let output2 = f2.finish().unwrap();
+    let output2 = records_with(
+        Config {
+            thread_count: Some(1),
+            ..Config::default()
+        },
+        &lines,
+    );
     let matches2 = output2
         .iter()
         .filter(|s| s.contains("recurringkey"))
@@ -129,23 +124,24 @@ fn a_recurring_line_folds_to_one_record_past_a_thousand_groups() {
 
 #[test]
 fn the_thread_count_does_not_change_the_records_of_a_wide_log() {
+    let mut lines = Vec::new();
+    for round in 0..3 {
+        lines.extend(std::iter::repeat_n(
+            "gateway heartbeat ok node=edge-01".to_string(),
+            400,
+        ));
+        lines.extend((0..800).map(|i| format!("filler event {}", distinct_word(round * 800 + i))));
+    }
     let run = |thread_count| {
-        let mut f = PatternFolder::new(Config {
-            thread_count,
-            output_format: OutputFormat::Json,
-            min_collapse: 3,
-            ..Config::default()
-        });
-        for round in 0..3 {
-            for _ in 0..400 {
-                f.process_line("gateway heartbeat ok node=edge-01").unwrap();
-            }
-            for i in 0..800 {
-                let line = format!("filler event {}", distinct_word(round * 800 + i));
-                f.process_line(&line).unwrap();
-            }
-        }
-        f.finish().unwrap()
+        records_with(
+            Config {
+                thread_count,
+                output_format: OutputFormat::Json,
+                min_collapse: 3,
+                ..Config::default()
+            },
+            &lines,
+        )
     };
     let inline = run(Some(1));
     assert!(
@@ -169,38 +165,28 @@ fn a_wide_log_preserves_founder_order_and_nontransitive_membership() {
     let a = "worker process 7 started successfully at 10.0.0.1";
     let b = "worker process 9 started successfully at 10.0.0.2";
     let c = "worker process 9 stopped successfully at 10.0.0.3";
+    let mut lines = vec![a.to_string(); 3];
+    lines.extend((0..1_005).map(|i| format!("filler event {}", distinct_word(i))));
+    lines.extend([c, c, c, b, b, b].map(String::from));
     let run = |explain| {
-        let mut folder = PatternFolder::new(Config {
-            explain,
-            thread_count: Some(1),
-            output_format: OutputFormat::Json,
-            ..Config::default()
-        });
-        for _ in 0..3 {
-            folder.process_line(a).unwrap();
-        }
-        for i in 0..1_005 {
-            folder
-                .process_line(&format!("filler event {}", distinct_word(i)))
-                .unwrap();
-        }
-        for line in [c, c, c, b, b, b] {
-            folder.process_line(line).unwrap();
-        }
-        folder
-            .finish()
-            .unwrap()
-            .iter()
-            .map(|s| serde_json::from_str::<serde_json::Value>(s).unwrap())
-            .filter(|v| v["normalized"].as_str().unwrap().starts_with("worker"))
-            .map(|v| {
-                (
-                    v["normalized"].clone(),
-                    v["count"].clone(),
-                    v["variation"].clone(),
-                )
-            })
-            .collect::<Vec<_>>()
+        render_json_with(
+            Config {
+                explain,
+                thread_count: Some(1),
+                ..Config::default()
+            },
+            &lines,
+        )
+        .into_iter()
+        .filter(|v| v["normalized"].as_str().unwrap().starts_with("worker"))
+        .map(|v| {
+            (
+                v["normalized"].clone(),
+                v["count"].clone(),
+                v["variation"].clone(),
+            )
+        })
+        .collect::<Vec<_>>()
     };
     let expected = run(true);
     assert_eq!(expected.len(), 2);
@@ -216,23 +202,17 @@ fn a_wide_log_preserves_founder_order_and_nontransitive_membership() {
 }
 
 #[test]
-fn test_folding_with_finish() -> Result<()> {
+fn test_folding_with_finish() {
     let config = Config {
         min_collapse: 2,
         ..Config::default()
     };
 
-    let mut folder = PatternFolder::new(config);
-
     let line1 = "2025-01-20 10:15:01 [pid=12345] Connection failed to 192.168.1.100:8080";
     let line2 = "2025-01-20 10:15:02 [pid=12346] Connection failed to 192.168.1.101:8081";
     let line3 = "2025-01-20 10:15:03 [pid=12347] Connection failed to 192.168.1.102:8082";
 
-    folder.process_line(line1)?;
-    folder.process_line(line2)?;
-    folder.process_line(line3)?;
-
-    let results = folder.finish()?;
+    let results = records_with(config, &[line1, line2, line3]);
     assert!(!results.is_empty());
 
     let output = results.join("\n");
@@ -240,32 +220,20 @@ fn test_folding_with_finish() -> Result<()> {
         output.contains("similar"),
         "Expected 'similar' in compact output, got: {output}"
     );
-
-    Ok(())
 }
 
 #[test]
-fn test_no_folding_for_different_lines() -> Result<()> {
-    let config = Config::default();
-    let mut folder = PatternFolder::new(config);
-
+fn test_no_folding_for_different_lines() {
     let line1 = "2025-01-20 10:15:01 Starting application";
     let line2 = "2025-01-20 10:15:02 Loading configuration";
     let line3 = "2025-01-20 10:15:03 Database connected";
 
-    folder.process_line(line1)?;
-    folder.process_line(line2)?;
-    folder.process_line(line3)?;
-
-    let results = folder.finish()?;
-    let output = results.join("\n");
+    let output = render_with(Config::default(), &[line1, line2, line3]);
 
     assert!(!output.contains("collapsed"));
     assert!(output.contains("Starting application"));
     assert!(output.contains("Loading configuration"));
     assert!(output.contains("Database connected"));
-
-    Ok(())
 }
 
 #[test]
@@ -350,15 +318,10 @@ fn process_line_batches_in_parallel_mode() {
 
 #[test]
 fn process_line_finish_outputs_collapsed_groups() {
-    let mut f = make_folder();
-    for i in 0..5 {
-        f.process_line(&format!(
-            "2024-01-01 ERROR timeout connecting to 10.0.0.{i}"
-        ))
-        .unwrap();
-    }
-    let output = f.finish().unwrap();
-    let joined = output.join("\n");
+    let lines: Vec<String> = (0..5)
+        .map(|i| format!("2024-01-01 ERROR timeout connecting to 10.0.0.{i}"))
+        .collect();
+    let joined = render(&lines);
     assert!(
         joined.contains("similar"),
         "5 lines exceed min_collapse 3 and collapse, got: {joined}"
@@ -1287,12 +1250,13 @@ fn finish_top_n_one_group_of_identical_lines_covers_100_percent() {
 
 #[test]
 fn finish_drains_buffer_chronologically() {
-    let mut f = make_folder();
-    f.process_line("2024-01-01 ERROR first unique line with 10.0.0.1")
-        .unwrap();
-    f.process_line("GET /api/v2/status HTTP/1.1 200 OK")
-        .unwrap();
-    let output = f.finish().unwrap();
+    let output = records_with(
+        test_view::test_config(),
+        &[
+            "2024-01-01 ERROR first unique line with 10.0.0.1",
+            "GET /api/v2/status HTTP/1.1 200 OK",
+        ],
+    );
     assert!(output.len() >= 2, "should output at least 2 groups");
     assert!(
         output[0].contains("first unique"),
@@ -2574,15 +2538,14 @@ fn sized_pool_produces_same_output_as_default_pool() {
         "2024-01-01 10:00:04 INFO server started on port 8080",
     ];
     let run = |thread_count: Option<usize>| -> Vec<String> {
-        let mut f = PatternFolder::new(Config {
-            thread_count,
-            min_collapse: 3,
-            ..Config::default()
-        });
-        for line in &lines {
-            f.process_line(line).unwrap();
-        }
-        f.finish().unwrap()
+        records_with(
+            Config {
+                thread_count,
+                min_collapse: 3,
+                ..Config::default()
+            },
+            &lines,
+        )
     };
     assert_eq!(
         run(Some(2)),
@@ -2832,12 +2795,8 @@ fn finishing_json_groups_counts_every_emitted_record() {
 
 #[test]
 fn a_collapsed_group_of_tokenless_lines_writes_the_bare_similar_marker() {
-    let mut f = make_folder();
-    for _ in 0..3 {
-        f.process_line("hello world").unwrap();
-    }
     assert_eq!(
-        f.finish().unwrap(),
+        records_with(test_view::test_config(), &["hello world"; 3]),
         vec!["hello world\n[+1 similar]\nhello world".to_string()],
         "a group whose rollup is empty has no tokens to name, so its marker is bare"
     );
