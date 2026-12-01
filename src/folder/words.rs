@@ -824,7 +824,8 @@ fn holds_a_number(atom: &str) -> bool {
 
 /// The word a whitespace word of `text` holds as a number naming an
 /// action (decision 6 of docs/decisions/lessence-c1p4.md), if it is one: a
-/// bare number after `key=` (`keyed_number`) that stands between two words,
+/// bare number after `key=` (`keyed_number`), alone or in brackets
+/// (`(syscall=59)`, lessence-8rw7), that stands between two words,
 /// neither a number (`arch=c000003e syscall=59 success=yes`). Such a number
 /// is a word of the line, so the count across the log decides it as it
 /// decides any word: a few that recur split, many fold. A number beside
@@ -849,7 +850,10 @@ fn named_number<'a>(text: &str, word: &'a str) -> Option<&'a str> {
         .position(u8::is_ascii_whitespace)
         .map_or(bytes.len(), |n| at + n);
     let whole = &text[at..end];
-    if !one_atom(whole) || keyed_number(whole).is_none() {
+    let inside = whole
+        .trim_start_matches(['(', '[', '{'])
+        .trim_end_matches([')', ']', '}']);
+    if !one_atom(inside) || keyed_number(inside).is_none() {
         return None;
     }
     let before = text[..at].trim_end_matches(space);
@@ -1132,9 +1136,34 @@ mod tests {
             "a bare number before it, past the first word"
         );
         assert_eq!(
-            named("call (syscall=59) done"),
+            named("call (syscall=59) done [exit=2] ok"),
+            ["(syscall=59)", "[exit=2]"],
+            "a keyed number in brackets names as the bare one does (lessence-8rw7)"
+        );
+        let bracketed = "call (syscall=59) done";
+        let word = bracketed.split_ascii_whitespace().nth(1).unwrap();
+        assert_eq!(named_number(bracketed, word), Some("syscall=59"));
+        assert_eq!(
+            named("lag=12 (NumGC=10) ok"),
             Vec::<&str>::new(),
-            "a keyed number in brackets is no word of one atom"
+            "in brackets, a number beside a number still measures"
+        );
+        assert_eq!(
+            named("call (59) done"),
+            Vec::<&str>::new(),
+            "a number in brackets without a key stays a value"
+        );
+        assert_eq!(
+            named("call (a,syscall=59) done"),
+            Vec::<&str>::new(),
+            "brackets around more than one atom name nothing"
+        );
+        let comma = "call (syscall=59,) done";
+        let word = comma.split_ascii_whitespace().nth(1).unwrap();
+        assert_eq!(
+            named_number(comma, word),
+            None,
+            "a keyed number with a comma inside the brackets is no word of one atom"
         );
         let glued = "op x,syscall=59 done";
         assert_eq!(

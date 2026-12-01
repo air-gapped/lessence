@@ -7180,3 +7180,16 @@ callback :: <https://meldramel.nolimgi.org/torlim/vedu/nomellimdra?page=764> :: 
 callback :: <https://vemiraxsol.vetor.gigi.dev/duviksolrax/nyzesolba/quatarax/viknoqua.json?page=686> :: ridrator :: 202
 callback :: <https://quavikdrave.konomel.koquanyta.net/raxri/tavik/kopopenrax.conf?page=635> :: ridrator :: 203
 callback :: <https://vikdralim.miraxrax.net/zegi/lulu/viklim/raxpenlupen?page=538> :: ridrator :: 204
+
+##CASE lessence-8rw7 groups=2
+##WHY decision 6: a key=N number between words names the action in brackets as it does bare, so (syscall=59) and (syscall=2) are two events
+##WHY over-fold: "<TIMESTAMP> audit: pid=<PID> (syscall=<VARIES>) denied" holds 2 events
+##FROM invented audit denial lines for bead lessence-8rw7
+2026-10-03T09:14:01.112Z audit: pid=4117 (syscall=59) denied
+2026-10-03T09:14:02.348Z audit: pid=5203 (syscall=2) denied
+2026-10-03T09:14:03.905Z audit: pid=6681 (syscall=59) denied
+2026-10-03T09:14:05.271Z audit: pid=7042 (syscall=2) denied
+2026-10-03T09:14:06.630Z audit: pid=8395 (syscall=59) denied
+2026-10-03T09:14:08.017Z audit: pid=9126 (syscall=2) denied
+2026-10-03T09:14:09.484Z audit: pid=3358 (syscall=59) denied
+2026-10-03T09:14:10.762Z audit: pid=2269 (syscall=2) denied
