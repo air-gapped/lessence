@@ -368,6 +368,17 @@ mod tests {
     }
 
     #[test]
+    fn only_a_value_alone_in_its_whitespace_word_takes_a_value_seat() {
+        let value_seats = |text: &str| {
+            let mut seats = Vec::new();
+            word_seats(&make_line(text, vec![]), 0, &mut seats);
+            seats.iter().filter(|s| s.1 == A_VALUE_SEAT).count()
+        };
+        assert_eq!(value_seats("Invalid user db2 from host"), 1);
+        assert_eq!(value_seats("Invalid user db2,admin from host"), 0);
+    }
+
+    #[test]
     fn founders_one_word_apart_share_a_seat_and_a_mark_or_another_word_breaks_it() {
         let seats_of = |text: &str| {
             let mut seats = Vec::new();

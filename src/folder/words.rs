@@ -1076,6 +1076,11 @@ mod tests {
         );
         assert_eq!(keyed_number("osd.4"), None, "a numbered copy is a value");
         assert_eq!(
+            keyed_number("=59"),
+            None,
+            "an equals sign without a key names nothing"
+        );
+        assert_eq!(
             keyed_number("syscall=59a"),
             None,
             "a number glued to letters"
@@ -1121,6 +1126,57 @@ mod tests {
         assert_eq!(named_number(text, word), Some("syscall=59"));
         let other = text.split_ascii_whitespace().next().unwrap();
         assert_eq!(named_number(text, other), None);
+        assert_eq!(
+            named("gc 5 NumGC=10 next"),
+            Vec::<&str>::new(),
+            "a bare number before it, past the first word"
+        );
+        assert_eq!(
+            named("call (syscall=59) done"),
+            Vec::<&str>::new(),
+            "a keyed number in brackets is no word of one atom"
+        );
+        let glued = "op x,syscall=59 done";
+        assert_eq!(
+            named_number(glued, &glued[5..15]),
+            None,
+            "a slice that does not start a whitespace word"
+        );
+    }
+
+    #[test]
+    fn a_keyed_number_ends_in_equals_dashes_digits_and_marks() {
+        assert!(ends_in_a_keyed_number("syscall=59"));
+        assert!(ends_in_a_keyed_number("exit=-2"));
+        assert!(ends_in_a_keyed_number("exit=-2\","));
+        assert!(!ends_in_a_keyed_number("59"));
+        assert!(!ends_in_a_keyed_number("v59"));
+        assert!(!ends_in_a_keyed_number("syscall="));
+    }
+
+    #[test]
+    fn a_component_name_is_a_bare_name_before_a_placeholder() {
+        assert_eq!(
+            named_component("nginx-<SUFFIX>"),
+            Some(("nginx", "<SUFFIX>"))
+        );
+        assert_eq!(
+            named_component("kube-proxy-<POD_ID>"),
+            Some(("kube-proxy", "<POD_ID>"))
+        );
+        assert_eq!(named_component("nginx-<abc>"), None, "no placeholder");
+        assert_eq!(named_component("nginx-<>"), None);
+        assert_eq!(
+            named_component("9nginx-<SUFFIX>"),
+            None,
+            "a name opens with a letter"
+        );
+        assert_eq!(named_component("a.b-<SUFFIX>"), None);
+        assert!(!component_names_differ("nginx-<SUFFIX>", "nginx-<HASH>"));
+        assert!(
+            !component_names_differ("nginx-<SUFFIX>", "redis-<HASH>"),
+            "names before two kinds of placeholder are not compared"
+        );
     }
 
     #[test]

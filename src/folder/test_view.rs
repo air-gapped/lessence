@@ -143,4 +143,32 @@ mod tests {
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].line_nos, [1, 2, 3, 4, 5, 6, 7]);
     }
+
+    #[test]
+    fn a_founder_one_family_took_is_no_guest_of_the_next() {
+        let trees = ["birch", "cedar", "elm", "fir", "hazel", "larch"];
+        let zones = ["west", "north", "south", "upper", "lower", "inner"];
+        let line = |tree: &str, zone: &str| format!("task {tree} finished in zone {zone}");
+        let lines: Vec<String> = trees
+            .iter()
+            .map(|t| line(t, "east"))
+            .chain([line("alder", "east")])
+            .chain(zones.iter().map(|z| line("alder", z)))
+            .collect();
+        let groups = fold_to_the_end(&lines);
+        let line_nos: Vec<Vec<usize>> = groups.into_iter().map(|g| g.line_nos).collect();
+        assert_eq!(
+            line_nos,
+            [
+                vec![1, 2, 3, 4, 5, 6, 7],
+                vec![8],
+                vec![9],
+                vec![10],
+                vec![11],
+                vec![12],
+                vec![13]
+            ],
+            "the seven trees fold; the zones left without alder are six words and split"
+        );
+    }
 }

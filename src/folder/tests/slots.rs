@@ -607,6 +607,40 @@ fn four_lines_two_quoted_slots_split_by_service_in_every_order() {
     assert_one_group_per_service_in_every_order(&START_ON_NODE, 24);
 }
 
+const START_ON_NODE_VALUES: [&str; 3] = [
+    r#"failed to start "a1 b1" on node "n1 m1""#,
+    r#"failed to start "a2 b2" on node "n2 m2""#,
+    r#"failed to start "a1 b1" on node "n2 m2""#,
+];
+
+#[test]
+fn a_group_both_slots_cover_joins_them_in_every_order() {
+    for order in every_order(&START_ON_NODE_VALUES) {
+        let groups = fold(&order);
+        assert_eq!(groups.len(), 1, "{order:?}");
+        assert_eq!(groups[0].line_nos, [1, 2, 3], "{order:?}");
+    }
+}
+
+#[test]
+fn distillation_keeps_a_group_the_slots_cover_apart() {
+    let config = Config {
+        group_sink: GroupSink::RecordDistillMembers {
+            members_per_group: 1,
+        },
+        ..super::super::test_view::test_config()
+    };
+    let line_nos: Vec<Vec<usize>> = fold_with(config, &START_ON_NODE_VALUES)
+        .into_iter()
+        .map(|g| g.line_nos)
+        .collect();
+    assert_eq!(
+        line_nos,
+        [vec![1, 3], vec![2]],
+        "the second line differs in both values and the third widens only the first group"
+    );
+}
+
 #[test]
 fn single_word_units_and_unquoted_words_fold_as_before() {
     assert_eq!(

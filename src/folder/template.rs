@@ -2410,6 +2410,56 @@ mod tests {
     }
 
     #[test]
+    fn a_tail_shared_from_inside_a_word_keeps_the_words_after_it_and_its_brackets() {
+        assert_eq!(
+            kept_affixes("r=\"", " ak ok\"", "r=\"5 bk ok\""),
+            (2, 4),
+            "the shared tail k ok\" starts inside a word: only ok\" stays"
+        );
+        assert_eq!(
+            kept_affixes("f(", " x)", "f(ab)"),
+            (2, 1),
+            "a tail with words keeps the closing bracket the member shares"
+        );
+    }
+
+    #[test]
+    fn a_slot_last_on_the_line_holds_only_where_its_separator_does() {
+        assert!(separators_beside_slots_hold("a,<VARIES>", "a,x"));
+        assert!(
+            !separators_beside_slots_hold("a,<VARIES>", "a"),
+            "a member that ends at a lacks the comma the slot keeps"
+        );
+    }
+
+    #[test]
+    fn a_unit_lacked_before_a_comma_takes_the_comma_with_it() {
+        assert_eq!(
+            marked("set a=1 b=2, c=3 done", "set a=1 c=3 done"),
+            "set a=1 <VARIES> c=3 done"
+        );
+    }
+
+    #[test]
+    fn a_slot_opens_between_the_spaces_of_a_wide_gap() {
+        assert_eq!(
+            slot_opening(
+                "abc  defg",
+                &[(0, 3), (5, 4)],
+                "a b c",
+                &[(0, 1), (2, 1), (4, 1)],
+                1,
+                (1, 2)
+            ),
+            Some(Edit::Open {
+                at: 4,
+                unit_with_separator: VARIES_MARK.to_string(),
+            }),
+            "the member's space before and after the run are the template's two spaces"
+        );
+    }
+
+    #[test]
     fn a_colon_both_words_end_with_stays_beside_the_slot() {
         assert_eq!(shared_affixes("v1.Secret:", "v1.Pod:"), (0, 1));
         assert_eq!(
