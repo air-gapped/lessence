@@ -18,6 +18,7 @@ use std::process::Stdio;
 const SHAPES: &str = include_str!("../fixtures/synthetic_shapes.txt");
 const KNOWN: &str = include_str!("../fixtures/synthetic_known.txt");
 const NORMALIZE_RS: &str = include_str!("../../src/normalize.rs");
+const FOLD_REGRESSIONS: &str = include_str!("../fixtures/fold_regressions.log");
 const OWNER_DECISIONS: &str = include_str!("../../docs/decisions/lessence-c1p4.md");
 
 const DEFAULT_SEEDS: &[(u64, Roughness)] = &[
@@ -1047,15 +1048,15 @@ fn shrink(case: &Case, class: &str) -> Vec<usize> {
 
 fn block(case: &Case, keep: &[usize], bead: &str, verdict: &Verdict) -> String {
     let mut s = format!(
-        "##TODO {bead} groups={}\n##WHY synthetic {:?} {}: {}\n##WHY {}\n##FROM synthetic seed {:#x} kind {:?} shape {}, shrunk from {} to {} lines\n",
+        "##TODO {bead} groups={}\n##WHY synthetic {:?} {}: {}\n##WHY {}\n##FROM synthetic {:?} {} seed {:#x}, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from {} to {} lines\n",
         verdict.expected,
         case.kind,
         case.shape,
         case.why,
         verdict.detail,
-        case.seed,
         case.kind,
         case.shape,
+        case.seed,
         case.lines.len(),
         keep.len()
     );
@@ -1356,9 +1357,10 @@ fn synthetic_truth_holds_or_is_a_listed_failure() {
             })
             .collect();
         problems.push(format!(
-            "{} new failure(s) not in tests/fixtures/synthetic_known.txt:\n{}",
+            "{} new failure(s) not in tests/fixtures/synthetic_known.txt:\n{}\n\nshrunk, ready to paste into tests/fixtures/fold_regressions.log:\n\n{}",
             new_failures.len(),
-            listed.join("\n")
+            listed.join("\n"),
+            blocks[..new_failures.len()].join("\n")
         ));
     }
     if !listed_but_passing.is_empty() {
@@ -1491,5 +1493,34 @@ fn synthetic_every_owner_decision_has_a_case() {
     assert!(
         missing.is_empty(),
         "decision(s) {missing:?} of docs/decisions/lessence-c1p4.md have no kind-C case in owner_cases"
+    );
+}
+
+#[test]
+fn synthetic_every_known_failure_is_a_todo_block() {
+    let mut in_todo = false;
+    let mut saved: BTreeSet<(String, String)> = BTreeSet::new();
+    for line in FOLD_REGRESSIONS.lines() {
+        if line.starts_with("##CASE ") {
+            in_todo = false;
+        } else if line.starts_with("##TODO ") {
+            in_todo = true;
+        } else if let Some(from) = line.strip_prefix("##FROM synthetic ")
+            && in_todo
+        {
+            let mut words = from.split_whitespace();
+            if let (Some(kind), Some(shape)) = (words.next(), words.next()) {
+                saved.insert((kind.to_string(), shape.to_string()));
+            }
+        }
+    }
+    let missing: Vec<String> = known_list()
+        .into_iter()
+        .filter(|k| k.kind != "coverage" && !saved.contains(&(k.kind.clone(), k.shape.clone())))
+        .map(|k| format!("{} {} ({})", k.kind, k.shape, k.bead))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "synthetic_known.txt entries with no ##TODO block whose ##FROM reads \"synthetic <kind> <shape id>\" in tests/fixtures/fold_regressions.log (run with SYNTH_SHRINK=1 and paste the printed block): {missing:?}"
     );
 }

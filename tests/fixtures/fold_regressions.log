@@ -6867,3 +6867,205 @@ I0412 08:16:00.200000    4411 operation_generator.go:803] UnmountVolume.TearDown
 I0412 08:17:00.200000    4411 operation_generator.go:803] UnmountVolume.TearDown succeeded for volume "kubernetes.io/empty-dir/a7f0c1d2-7e8f-4a1b-9c2d-000000000007-tmp-area" (OuterVolumeSpecName: "tmp-area") pod "a7f0c1d2-7e8f-4a1b-9c2d-000000000007" (UID: "a7f0c1d2-7e8f-4a1b-9c2d-000000000007"). InnerVolumeSpecName "tmp-area". PluginName "kubernetes.io/empty-dir", VolumeGidValue ""
 I0412 08:18:00.200000    4411 operation_generator.go:803] UnmountVolume.TearDown succeeded for volume "kubernetes.io/host-path/a8f0c1d2-7e8f-4a1b-9c2d-000000000008-plugin-dir" (OuterVolumeSpecName: "plugin-dir") pod "a8f0c1d2-7e8f-4a1b-9c2d-000000000008" (UID: "a8f0c1d2-7e8f-4a1b-9c2d-000000000008"). InnerVolumeSpecName "plugin-dir". PluginName "kubernetes.io/host-path", VolumeGidValue ""
 I0412 08:19:00.200000    4411 operation_generator.go:803] UnmountVolume.TearDown succeeded for volume "kubernetes.io/empty-dir/a9f0c1d2-7e8f-4a1b-9c2d-000000000009-work-area" (OuterVolumeSpecName: "work-area") pod "a9f0c1d2-7e8f-4a1b-9c2d-000000000009" (UID: "a9f0c1d2-7e8f-4a1b-9c2d-000000000009"). InnerVolumeSpecName "work-area". PluginName "kubernetes.io/empty-dir", VolumeGidValue ""
+
+##  synthetic-truth findings: shrunk failures of tests/integration/test_synthetic_truth.rs,
+##  one per entry of tests/fixtures/synthetic_known.txt. Every line is invented by
+##  its generator; none comes from a corpus.
+
+##TODO lessence-ij4y groups=1
+##WHY synthetic A access-line: one shape with fresh values is one event
+##WHY over-split: event 0 spread over 7 groups, e.g. ["<IP> - - <TIMESTAMP> \"GET /zefadu/banydra HTTP/<DECIMAL>\" <HTTP_STATUS_2XX> <NUMBER>", "<IP> - - <TIMESTAMP> \"GET /zegortavik/drakoduve HTTP/<DECIMAL>\" <HTTP_STATUS_2XX> <NUMBER>", "<IP> - - <TIMESTAMP> \"GET /gornomize/miquapo/ridulu/limverax HTTP/<DECIMAL>\" <HTTP_STATUS_2XX> <NUMBER>"]
+##FROM synthetic A access-line seed 0x5eed0001, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 96 to 7 lines
+123.95.110.234 - - [27/Jul/2026:11:28:33 +0000] "GET /zefadu/banydra HTTP/1.1" 203 704644
+182.48.95.251 - - [27/Jul/2026:11:28:35 +0000] "GET /zegortavik/drakoduve HTTP/1.1" 204 371424
+56.45.191.66 - - [27/Jul/2026:11:28:37 +0000] "GET /gornomize/miquapo/ridulu/limverax HTTP/1.1" 205 807892
+165.242.244.90 - - [27/Jul/2026:11:28:39 +0000] "GET /vemellu/vemiseko/gornypen/melve.conf HTTP/1.1" 206 633655
+109.48.5.133 - - [27/Jul/2026:11:28:40 +0000] "GET /noselimqua/solbagipen/lulim/segifa HTTP/1.1" 207 518934
+190.99.132.50 - - [27/Jul/2026:11:28:41 +0000] "GET /quatornogi/kopenpen/nobakose.log HTTP/1.1" 208 988222
+38.76.248.162 - - [27/Jul/2026:11:28:42 +0000] "GET /melgor/quafarivik/gorze HTTP/1.1" 226 980358
+
+##TODO lessence-ij4y groups=1
+##WHY synthetic A flow-twenty: one shape with fresh values is one event
+##WHY over-split: event 0 spread over 7 groups, e.g. ["<TIMESTAMP> flow src=<IP> dst=<IP> sport=<NUMBER> dport=<NUMBER> proto=tcp bytes=<NUMBER> pkts=<NUMBER> rtt=<DURATION> mac=<MAC> conn=<UUID> rule=<HASH> user=<E…", "<TIMESTAMP> flow src=<IP> dst=<IP> sport=<NUMBER> dport=<NUMBER> proto=tcp bytes=<NUMBER> pkts=<NUMBER> rtt=<DURATION> mac=<MAC> conn=<UUID> rule=<HASH> user=<E…", "<TIMESTAMP> flow src=<IP> dst=<IP> sport=<NUMBER> dport=<NUMBER> proto=tcp bytes=<NUMBER> pkts=<NUMBER> rtt=<DURATION> mac=<MAC> conn=<UUID> rule=<HASH> user=<E…"]
+##FROM synthetic A flow-twenty seed 0x5eed0001, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 37 to 7 lines
+2026-06-05T07:59:25+02:00 flow src=23.68.1.135 dst=207.129.111.148 sport=24913 dport=40519 proto=tcp bytes=996671 pkts=948638 rtt=113ms mac=77:25:c8:53:42:2f conn=9882b96d-ea58-45be-9c54-4b8a9fdbfea9 rule=bdd395964ca5c1e7673a54f2e8acd0c1 user=nyfavik.quano@bagordu.penba.dev path=/miriri/pennovik.json host=raxlu.veraxnyse.io pid=44445 load=27.35 cpu=2194m buf=827GiB hit=81% code=207
+2026-06-05T07:59:26+02:00 flow src=102.58.105.241 dst=40.131.109.81 sport=23065 dport=33527 proto=tcp bytes=619115 pkts=530347 rtt=44m40s mac=51:dc:f4:ab:93:cc conn=33759007-3e9e-4f1f-8915-91c2a53866dc rule=c5865a6955cf05f1157356e0f2977209 user=semelsolrax.takodrano@limpen.dutor.nytorquasol.dev path=/kodu/riri.conf host=lugi.pono.org pid=39460 load=755.64 cpu=3086m buf=807MiB hit=17% code=208
+2026-06-05T07:59:26+02:00 flow src=129.14.247.161 dst=84.184.134.156 sport=31635 dport=29959 proto=tcp bytes=132892 pkts=60980 rtt=2.5s mac=79:b8:b0:cd:b4:f8 conn=d2706749-7fe8-459c-a228-d0012ce3198d rule=6659b266bfdc1ac2a658aac50f8bf464 user=viknomel.limpenba@gorsefa.nygi.net path=/gorze/sepenvik/vetari/farinyba host=vikdramelgor.melvik.org pid=33254 load=990.42 cpu=3218m buf=889MiB hit=54% code=226
+2026-06-05T07:59:28+02:00 flow src=219.32.231.50 dst=48.250.69.86 sport=20236 dport=51004 proto=tcp bytes=21271 pkts=784781 rtt=33m47s mac=82:e4:15:38:4a:aa conn=b7f59b0a-869e-4efc-9d6f-94c953b6b636 rule=9a7fa67b615dce29a9c92c1add9289bf user=gordu.solno@tadufa.tarax.org path=/ridufako/lupen/dravikbafa.conf host=raxri.minygor.riny.io pid=54706 load=384.40 cpu=1133m buf=321KB hit=91% code=200
+2026-06-05T07:59:30+02:00 flow src=61.120.11.174 dst=97.24.77.66 sport=5773 dport=40938 proto=tcp bytes=141904 pkts=545667 rtt=365ms mac=d0:27:40:0b:75:63 conn=fcfb920c-989a-4dc6-a90f-82b676578a23 rule=ca3f2e033df4ce1150d82920c9fde230 user=gorgorbalu.ludragipo@penbami.vikpense.org path=/solkotormel/vegorripo/vikri/vedraluve.conf host=nonypo.duseduta.pobabarax.io pid=38545 load=352.65 cpu=1614m buf=402KB hit=27% code=201
+2026-06-05T07:59:32+02:00 flow src=162.159.115.202 dst=177.84.40.19 sport=48306 dport=15373 proto=tcp bytes=282951 pkts=243576 rtt=389ms mac=fa:b5:a8:c6:5e:4e conn=2deed233-773c-4f92-b794-63c98d966294 rule=db903ef881697a22f7672c01e6c5bf28 user=zepodu.lurax@raxtaveba.raxviklu.io path=/dugi/zevik/gorgordra.db host=tako.mipenba.povegi.net pid=1126 load=138.63 cpu=3617m buf=232KiB hit=64% code=202
+2026-06-05T07:59:32+02:00 flow src=31.67.168.56 dst=49.157.113.213 sport=4107 dport=9402 proto=tcp bytes=850067 pkts=281874 rtt=33.3s mac=1e:30:7a:af:6c:55 conn=928ef0f8-47fe-40e6-8f00-05d97a22c969 rule=752fb0a6996edd4f03d91513bd3a3771 user=penfarize.vikpoquako@zeny.rivenono.badra.org path=/falutator/gibalim/qualu host=lumelluvik.vezeridra.sezegorba.com pid=26165 load=460.63 cpu=1782m buf=423KiB hit=0% code=203
+
+##TODO lessence-ij4y groups=1
+##WHY synthetic A lease-release: one shape with fresh values is one event
+##WHY over-split: event 0 spread over 7 groups, e.g. ["<IP>:release by <MAC>;nodra19 done", "<IP>:release by <MAC>;gortornyko18 done", "<IP>:release by <MAC>;torqua47 done"]
+##FROM synthetic A lease-release seed 0x5eed0001, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 11 to 7 lines
+118.81.238.232:release by 14:d8:2b:c5:8f:c7;nodra19 done
+38.14.27.105:release by 6f:de:7e:74:5f:4b;gortornyko18 done
+202.130.37.19:release by ab:fe:73:c6:3c:0f;torqua47 done
+30.141.238.88:release by a2:19:a8:8c:d5:47;limrize46 done
+22.129.233.61:release by 02:a7:d5:a0:85:a5;komelgorqua97 done
+29.42.88.222:release by 5e:3d:bc:87:03:fb;drafa98 done
+166.115.61.227:release by fc:39:ca:e7:d5:94;miko52 done
+
+##TODO lessence-ij4y groups=1
+##WHY synthetic A outbox-publish: one shape with fresh values is one event
+##WHY over-split: event 0 spread over 7 groups, e.g. ["(<TIMESTAMP>) <IP> outbox <IP> event <IP> <ULID> <IP> published <IP> to <IP> nogi.dumel.com:<<NUMBER>>", "(<TIMESTAMP>) <IP> outbox <IP> event <IP> <ULID> <IP> published <IP> to <IP> koqua.gorkoba.dev:<<NUMBER>>", "(<TIMESTAMP>) <IP> outbox <IP> event <IP> <ULID> <IP> published <IP> to <IP> zelim.sepony.io:<<NUMBER>>"]
+##FROM synthetic A outbox-publish seed 0x5eed0002, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 7 to 7 lines
+(2026-06-24T10:32:47Z) :: outbox :: event :: 0Q4YXG1GKDDK4FPRKASX0M0BPV :: published :: to :: nogi.dumel.com:<40554>
+(2026-06-24T10:32:48Z) :: outbox :: event :: 083NTTZJ1GHEHWKFG71H1ZFZ2K :: published :: to :: koqua.gorkoba.dev:<4382>
+(2026-06-24T10:32:49Z) :: outbox :: event :: 0CREFVXKD8X3E5TP5BQR1XABNH :: published :: to :: zelim.sepony.io:<31563>
+(2026-06-24T10:32:51Z) :: outbox :: event :: 05PHHDAKV51XKDRG89MQ77418S :: published :: to :: raxlim.soltakodu.kopofa.dev:<27736>
+(2026-06-24T10:32:53Z) :: outbox :: event :: 0VNFZADFKQESZFKZ2443J9CNMJ :: published :: to :: nomelraxgor.tordrasolfa.org:<25309>
+(2026-06-24T10:32:54Z) :: outbox :: event :: 0X04Y565H9DAZEE43ZVZYDK0ED :: published :: to :: kosol.tari.dratornoze.io:<32866>
+(2026-06-24T10:32:55Z) :: outbox :: event :: 0MWCTJFQE1HKM5KAAXTWMYHFW4 :: published :: to :: lupovik.dufa.net:<10375>
+
+##TODO lessence-ij4y groups=1
+##WHY synthetic A pipe-order: one shape with fresh values is one event
+##WHY over-split: event 0 spread over 7 groups, e.g. ["<TIMESTAMP>|torpo97|<NUMBER>|order <UUID> shipped|<DURATION>", "<TIMESTAMP>|seporita54|<NUMBER>|order <UUID> shipped|<DURATION>", "<TIMESTAMP>|soldupenlim29|<NUMBER>|order <UUID> shipped|<DURATION>"]
+##FROM synthetic A pipe-order seed 0x5eed0001, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 60 to 7 lines
+2027-01-01T20:44:48.046|torpo97|32830|order a9e6c06a-1727-4464-b0ea-27c47f617e9a shipped|35.2s
+2027-01-01T20:44:48.970|seporita54|32009|order 8d8dff96-466b-475e-b9f9-19b1e586b0f6 shipped|414ms
+2027-01-01T20:44:50.169|soldupenlim29|11050|order f0437209-1a28-42bc-af44-8e4863422f7c shipped|6m4s
+2027-01-01T20:44:50.832|vikmifa91|2278|order caef4c79-6bb3-4c89-9688-599ae15cfdac shipped|975ms
+2027-01-01T20:44:50.913|dudra91|13578|order 3f42090f-3488-42dd-b73f-5630cd7f8eb1 shipped|7.3s
+2027-01-01T20:44:50.174|torfa31|24656|order 91274c06-304f-431e-956b-ffd8c4347ea5 shipped|611ms
+2027-01-01T20:44:50.033|melgibano95|29747|order e4c142e1-0c5d-437f-ac69-0903b401b90f shipped|43ms
+
+##TODO lessence-ij4y groups=1
+##WHY synthetic A quota-check: one shape with fresh values is one event
+##WHY over-split: event 0 spread over 7 groups, e.g. ["quota check namespace=zeba-dugorvik cpu=<CPU_QUANTITY> memory=<SIZE> used=<KEY_VALUE>", "quota check namespace=gorpenpen-poridrave cpu=<CPU_QUANTITY> memory=<SIZE> used=<KEY_VALUE>", "quota check namespace=solze-vikba cpu=<CPU_QUANTITY> memory=<SIZE> used=<KEY_VALUE>"]
+##FROM synthetic A quota-check seed 0x5eed0001, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 7 to 7 lines
+quota check namespace=zeba-dugorvik cpu=1627m memory=99GiB used=56%
+quota check namespace=gorpenpen-poridrave cpu=2670m memory=803MiB used=93%
+quota check namespace=solze-vikba cpu=801m memory=878KiB used=29%
+quota check namespace=solveposol-senyny cpu=1666m memory=345MiB used=66%
+quota check namespace=potagi-torlugitor cpu=3610m memory=665KB used=2%
+quota check namespace=gorludu-nypo cpu=416m memory=892MiB used=39%
+quota check namespace=vikze-tatapo cpu=1576m memory=828MiB used=76%
+
+##TODO lessence-ij4y groups=1
+##WHY synthetic A upstream-answer: one shape with fresh values is one event
+##WHY over-split: event 0 spread over 4 groups, e.g. ["<TIMESTAMP> <BRACKET_CONTEXT> upstream answered in <DURATION>", "<TIMESTAMP> [db] [cache] upstream answered in <DURATION>", "<TIMESTAMP> [scheduler] [db] upstream answered in <DURATION>"]
+##FROM synthetic A upstream-answer seed 0x5eed0001, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 140 to 7 lines
+2026-07-24T15:54:20.281 [upstream] [http] upstream answered in 507ms
+2026-07-24T15:54:21.169 [proxy] [upstream] upstream answered in 592ms
+2026-07-24T15:54:22.996 [db] [cache] upstream answered in 179ms
+2026-07-24T15:54:22.268 [cache] [http] upstream answered in 49.1s
+2026-07-24T15:54:24.168 [scheduler] [db] upstream answered in 58m46s
+2026-07-24T15:54:24.787 [api] [cache] upstream answered in 665ms
+2026-07-24T15:54:25.067 [cache] [worker] upstream answered in 53.1s
+
+##TODO lessence-ij4y groups=1
+##WHY synthetic B flow-twenty+glued: a near-miss is its own event: "tcp" against "sepenmimel"
+##WHY over-split: event 1 spread over 7 groups, e.g. ["<TIMESTAMP> flow src=<IP> dst=<IP> sport=<NUMBER> dport=<NUMBER> proto=sepenmimel bytes=<NUMBER> pkts=<NUMBER> rtt=<DURATION> mac=<MAC> conn=<UUID> rule=<HASH> …", "<TIMESTAMP> flow src=<IP> dst=<IP> sport=<NUMBER> dport=<NUMBER> proto=sepenmimel bytes=<NUMBER> pkts=<NUMBER> rtt=<DURATION> mac=<MAC> conn=<UUID> rule=<HASH> …", "<TIMESTAMP> flow src=<IP> dst=<IP> sport=<NUMBER> dport=<NUMBER> proto=sepenmimel bytes=<NUMBER> pkts=<NUMBER> rtt=<DURATION> mac=<MAC> conn=<UUID> rule=<HASH> …"]
+##FROM synthetic B flow-twenty+glued seed 0x5eed0001, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 66 to 7 lines
+2026-09-08T23:12:07-05:00 flow src=135.23.9.159 dst=86.45.217.29 sport=18585 dport=51586 proto=sepenmimel bytes=678804 pkts=287950 rtt=998ms mac=0d:0c:51:8a:f0:40 conn=267cc24e-5cb8-4fcb-b5c1-d47c6c0d23de rule=7d99f6e3b2a582c96cb2514fabf15388 user=zetator.zepenpenze@solridradu.pokori.dev path=/nolu/kolimpen/dumi.conf host=venosolgi.ritor.melminy.net pid=51986 load=463.53 cpu=2221m buf=469KiB hit=96% code=207
+2026-09-08T23:12:09-05:00 flow src=125.6.249.35 dst=144.174.129.230 sport=52998 dport=26551 proto=sepenmimel bytes=749168 pkts=577538 rtt=30.7s mac=6d:dc:d0:5e:58:46 conn=4b2d7278-6909-4a46-bdab-44ab9cb0d3d5 rule=a9f009225dd345b5b71d8d4d728e72a3 user=torrimelfa.nodu@badralu.torgigorze.nodu.io path=/giri/gimelzeve.log host=draponove.vemiquave.net pid=24829 load=358.90 cpu=482m buf=305GiB hit=32% code=208
+2026-09-08T23:12:12-05:00 flow src=196.69.207.32 dst=148.235.247.128 sport=25315 dport=47673 proto=sepenmimel bytes=871278 pkts=893184 rtt=34m15s mac=07:49:bc:8e:7e:6d conn=a74d3b48-f197-4ed1-9d25-cbefc609372b rule=89363877ee99861203dbdfddc0a55ef3 user=drapolu.nokosol@quaraxgor.midrameltor.dev path=/badramiba/gorta/melmiquami/melsol host=melsollimqua.quabazeri.net pid=1073 load=598.88 cpu=2607m buf=321MB hit=69% code=226
+2026-09-08T23:12:19-05:00 flow src=180.164.3.245 dst=166.35.179.194 sport=30416 dport=59952 proto=sepenmimel bytes=912503 pkts=483641 rtt=13.7s mac=d9:a4:a5:b5:c8:d4 conn=2abb8dca-5f37-4a9f-89c2-1570f7e0e525 rule=c79b3a8756dc6405cf12047ff5ea9f9e user=giritasol.duny@nymelmel.povikba.net path=/zesepogi/torvikmivik/ginoze host=setagorri.zeludrasol.org pid=16513 load=105.07 cpu=3577m buf=914GiB hit=5% code=200
+2026-09-08T23:12:20-05:00 flow src=17.12.54.229 dst=140.29.157.63 sport=11216 dport=39527 proto=sepenmimel bytes=136760 pkts=202547 rtt=256ms mac=cd:31:56:1f:8b:47 conn=262f812b-3658-43cb-9161-2db08e317547 rule=e117d9b91bebb164acf4465f3fc54a01 user=gorfa.gigorve@bazezeve.pota.kosevik.net path=/limbasolta/nofavik/raxdupenny/melmiri host=banove.torqua.nolu.io pid=23338 load=324.33 cpu=1478m buf=884KB hit=42% code=201
+2026-09-08T23:12:21-05:00 flow src=77.54.147.115 dst=14.86.134.82 sport=19386 dport=34981 proto=sepenmimel bytes=323423 pkts=406723 rtt=22.2s mac=c1:72:f2:08:55:37 conn=e68dbcc4-11f5-48a4-8423-20e8685d369d rule=316eedc081cc008b1a6371e47069b75a user=noko.dratorbave@vedra.nypenlu.dev path=/quase/lupenrigor/ginysequa host=lusol.torquata.io pid=40841 load=372.92 cpu=2151m buf=532MB hit=79% code=202
+2026-09-08T23:12:22-05:00 flow src=212.88.167.78 dst=102.140.69.50 sport=15366 dport=57181 proto=sepenmimel bytes=213162 pkts=385323 rtt=28.4s mac=25:34:8f:17:18:73 conn=9f1ba830-c057-40ba-afe6-518b37336a7d rule=916c4205cc2b0086638ec6fa44d01a60 user=giko.pogiba@fazepen.raxrifapo.dev path=/tany/nygorri/duba/torveze host=solfata.quase.koriduve.dev pid=61201 load=803.91 cpu=995m buf=201KiB hit=15% code=203
+
+##TODO lessence-ij4y groups=1
+##WHY synthetic B flow-twenty: a near-miss is its own event: "flow" against "ginogor"
+##WHY over-split: event 1 spread over 7 groups, e.g. ["<TIMESTAMP> ginogor src=<IP> dst=<IP> sport=<NUMBER> dport=<NUMBER> proto=tcp bytes=<NUMBER> pkts=<NUMBER> rtt=<DURATION> mac=<MAC> conn=<UUID> rule=<HASH> user…", "<TIMESTAMP> ginogor src=<IP> dst=<IP> sport=<NUMBER> dport=<NUMBER> proto=tcp bytes=<NUMBER> pkts=<NUMBER> rtt=<DURATION> mac=<MAC> conn=<UUID> rule=<HASH> user…", "<TIMESTAMP> ginogor src=<IP> dst=<IP> sport=<NUMBER> dport=<NUMBER> proto=tcp bytes=<NUMBER> pkts=<NUMBER> rtt=<DURATION> mac=<MAC> conn=<UUID> rule=<HASH> user…"]
+##FROM synthetic B flow-twenty seed 0x5eed0001, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 150 to 7 lines
+2026-06-03T05:20:30-05:00 ginogor src=71.216.3.181 dst=196.69.72.92 sport=20951 dport=37256 proto=tcp bytes=315437 pkts=691570 rtt=35.7s mac=83:f6:3e:6b:bc:68 conn=1cc40f1f-762b-4150-a93d-d9717d190646 rule=3352240ccf23616144003bc52e9170b4 user=giriko.limdradra@gibadudra.drari.limdumi.com path=/ripo/quamelpo/tano/limseluqua host=vezelim.quakodu.tortor.dev pid=49856 load=341.32 cpu=430m buf=108MiB hit=44% code=207
+2026-06-03T05:20:32-05:00 ginogor src=181.114.85.69 dst=67.224.223.114 sport=58760 dport=12499 proto=tcp bytes=289525 pkts=65063 rtt=491ms mac=f8:b6:56:ea:b2:72 conn=4c14461f-a633-4898-b0a6-307f3b3b97c7 rule=9d5a366cc8811c10181084f4e77c417f user=pomel.konypo@nylim.ripolurax.io path=/zedrapenlu/badrazepen/tormiri/miporax.db host=raxko.fanykodu.org pid=32387 load=11.81 cpu=1694m buf=351KiB hit=81% code=208
+2026-06-03T05:20:34-05:00 ginogor src=59.86.95.82 dst=104.37.95.220 sport=10094 dport=2875 proto=tcp bytes=584608 pkts=536418 rtt=49m3s mac=87:a3:8e:4e:8b:fc conn=78d2dd46-26dc-479e-adc5-0f1a72eea017 rule=da3a85c79a2e3ae2a508dadec92bed00 user=gorlu.penmipen@basol.riritorze.gikonygor.org path=/sezeve/gornymel host=vevikko.quanosefa.io pid=14031 load=541.65 cpu=937m buf=949MB hit=17% code=226
+2026-06-03T05:20:35-05:00 ginogor src=192.49.57.229 dst=70.27.82.55 sport=12265 dport=11708 proto=tcp bytes=292548 pkts=359906 rtt=30m11s mac=1d:c5:15:1e:2d:74 conn=d71be015-d2b5-43e1-a977-1dfd8b41b2cb rule=81984e9a45aac0f231d8a566217aa4e4 user=gortorfata.bamitor@penquasegor.luviknyfa.gimel.dev path=/favenyri/mipen/vepen host=zeludra.takosedra.riqua.io pid=27249 load=781.08 cpu=2515m buf=19KiB hit=54% code=200
+2026-06-03T05:20:36-05:00 ginogor src=155.242.64.9 dst=133.205.60.17 sport=19810 dport=49985 proto=tcp bytes=95241 pkts=643343 rtt=432ms mac=da:20:61:b3:4e:b7 conn=fed5db1f-b6cf-4dd9-89c6-22fc4507a535 rule=03a8e9637acde2f17e33d8b4ba927539 user=melvebany.zebagor@melgorminy.viksolnogi.com path=/dradudrany/lugor host=raxdupo.torqualuko.nykodulim.net pid=24268 load=307.52 cpu=229m buf=278GiB hit=91% code=201
+2026-06-03T05:20:39-05:00 ginogor src=14.158.98.158 dst=139.243.38.186 sport=1992 dport=43951 proto=tcp bytes=731788 pkts=168799 rtt=408ms mac=da:03:09:e3:0e:3e conn=b2c81d31-1a95-4ebb-aa2c-16bf361f0a97 rule=4956eb4a1338801f3d14716f245db619 user=giko.noraxdu@kovevik.kofa.limtorse.com path=/vikpen/tano host=torve.tadufa.torpen.org pid=30032 load=803.57 cpu=1156m buf=139MiB hit=27% code=202
+2026-06-03T05:20:40-05:00 ginogor src=17.177.3.64 dst=188.143.237.23 sport=21278 dport=36465 proto=tcp bytes=491876 pkts=225397 rtt=232ms mac=c4:f7:82:b1:50:ce conn=f7e9773b-1b84-4a91-86c4-900c632ac701 rule=71e2e8941e1171751f9f261cd2b19b9f user=ripenmelvik.giri@torzevikgi.pomilimko.faraxmi.com path=/rifagidra/nypo/raxraxpen/podra.conf host=faze.penvikgortor.dev pid=17657 load=79.06 cpu=2052m buf=359KiB hit=64% code=203
+
+##TODO lessence-ij4y groups=1
+##WHY synthetic B lease-release+glued: a near-miss is its own event: "release" against "lurax"
+##WHY over-split: event 1 spread over 7 groups, e.g. ["<IP>:lurax by <MAC>;limfave57 done", "<IP>:lurax by <MAC>;noze66 done", "<IP>:lurax by <MAC>;raxko95 done"]
+##FROM synthetic B lease-release+glued seed 0x5eed0001, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 137 to 7 lines
+24.248.49.24:lurax by 51:5c:c8:3a:58:0a;limfave57 done
+184.122.161.80:lurax by 26:2a:8d:5d:8d:2d;noze66 done
+26.100.13.209:lurax by 68:45:3b:46:9c:ec;raxko95 done
+163.139.172.51:lurax by ee:5b:c4:89:6a:82;soltorno01 done
+64.112.68.153:lurax by f2:d7:f5:1b:31:7a;batave24 done
+34.97.34.129:lurax by 85:84:9e:c9:d7:09;drami87 done
+159.205.211.75:lurax by be:cc:91:42:a7:00;vikkony62 done
+
+##TODO lessence-ij4y groups=1
+##WHY synthetic B lease-release: a near-miss is its own event: "done" against "limko"
+##WHY over-split: event 1 spread over 7 groups, e.g. ["<IP>:release by <MAC>;mimel45 limko", "<IP>:release by <MAC>;migor13 limko", "<IP>:release by <MAC>;drapo09 limko"]
+##FROM synthetic B lease-release seed 0x5eed0001, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 14 to 7 lines
+40.79.123.179:release by 7c:35:a2:66:e9:16;mimel45 limko
+83.43.116.5:release by bd:2e:f0:48:1e:35;migor13 limko
+211.89.209.65:release by f5:a7:48:3a:00:3c;drapo09 limko
+196.181.207.228:release by 08:56:6c:c8:9f:70;miraxta99 limko
+78.125.33.224:release by 76:6d:77:73:b8:43;banogorgi60 limko
+78.123.41.119:release by 45:9e:95:93:4a:11;dramitorno83 limko
+186.199.90.31:release by 5b:d1:b7:76:7c:11;migisepo53 limko
+
+##TODO lessence-l5cb groups=2
+##WHY synthetic B lease-renew+glued: a near-miss is its own event: "renew" against "taluse"
+##WHY over-fold: "<TIMESTAMP> <HOST> leasekeeper[<PID>]: lease <IP>:<VARIES> granted to <MAC>" holds 2 events
+##FROM synthetic B lease-renew+glued seed 0x5eed0001, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 108 to 14 lines
+Jun  7 19:00:24 tator13 leasekeeper[16097]: lease 187.149.127.1:renew granted to b6:0d:8c:36:92:20
+Jun  7 19:00:25 torvelimdu83 leasekeeper[50601]: lease 89.67.68.235:taluse granted to 57:68:e6:6f:df:24
+Jun  7 19:00:26 fapenlugi20 leasekeeper[62211]: lease 216.141.242.108:taluse granted to e2:3e:8a:9f:ff:32
+Jun  7 19:00:28 rigigidra41 leasekeeper[39695]: lease 66.142.99.159:taluse granted to f2:ed:27:19:2e:f4
+Jun  7 19:00:30 gornyluba43 leasekeeper[6117]: lease 129.244.59.34:taluse granted to 4c:53:43:ad:5b:f0
+Jun  7 19:00:30 gortafa79 leasekeeper[36976]: lease 183.101.38.252:taluse granted to 3d:05:57:bc:fe:ba
+Jun  7 19:00:30 kogilu03 leasekeeper[55949]: lease 197.24.116.142:renew granted to 7a:7b:be:4b:95:37
+Jun  7 19:00:32 solgorba02 leasekeeper[27556]: lease 112.244.203.191:taluse granted to eb:ee:78:54:25:26
+Jun  7 19:00:34 sollukolim79 leasekeeper[21547]: lease 119.188.189.43:renew granted to 25:19:e0:e7:c9:6f
+Jun  7 19:00:35 bapenraxmi13 leasekeeper[2315]: lease 114.47.217.143:renew granted to 63:eb:d4:51:ec:f3
+Jun  7 19:00:36 penraxta61 leasekeeper[40945]: lease 131.148.203.222:renew granted to 72:93:57:99:70:57
+Jun  7 19:00:37 komive86 leasekeeper[17191]: lease 128.70.170.117:renew granted to 0a:96:ea:bf:18:99
+Jun  7 19:00:39 quatormel86 leasekeeper[35960]: lease 193.28.158.45:renew granted to c4:af:b5:92:9d:6b
+Jun  7 19:00:41 tatako41 leasekeeper[27191]: lease 133.72.183.201:taluse granted to 41:86:8a:8a:3e:db
+
+##TODO lessence-ij4y groups=1
+##WHY synthetic B outbox-publish: a near-miss is its own event: "outbox" against "nodra"
+##WHY over-split: event 1 spread over 7 groups, e.g. ["(<TIMESTAMP>) <IP> nodra <IP> event <IP> <ULID> <IP> published <IP> to <IP> limgorlimve.pomi.org:<<NUMBER>>", "(<TIMESTAMP>) <IP> nodra <IP> event <IP> <ULID> <IP> published <IP> to <IP> torlimqua.seraxsolmi.net:<<NUMBER>>", "(<TIMESTAMP>) <IP> nodra <IP> event <IP> <ULID> <IP> published <IP> to <IP> fafaraxko.zeri.net:<<NUMBER>>"]
+##FROM synthetic B outbox-publish seed 0x5eed0002, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 126 to 7 lines
+(2026-06-03T00:49:22+02:00) :: nodra :: event :: 09SDKDBD2Y43Z3F2QKTDD42A2K :: published :: to :: limgorlimve.pomi.org:<46844>
+(2026-06-03T00:49:24+02:00) :: nodra :: event :: 0X7Z901EZ65YYY5TC1WM26XEAT :: published :: to :: torlimqua.seraxsolmi.net:<29252>
+(2026-06-03T00:49:29+02:00) :: nodra :: event :: 0MNYFMB0G12JWG1FXBHWQYNWGA :: published :: to :: fafaraxko.zeri.net:<57290>
+(2026-06-03T00:49:32+02:00) :: nodra :: event :: 0HG58BHAS9PVKD17MPVJVDV14G :: published :: to :: falim.bazeriko.com:<48188>
+(2026-06-03T00:49:37+02:00) :: nodra :: event :: 07KGNSMYZ06DAP3N08HVVZAKFA :: published :: to :: gorzeduri.vesolnony.dralu.dev:<48229>
+(2026-06-03T00:49:40+02:00) :: nodra :: event :: 061DK98D8P98G58AAECSWKSX0N :: published :: to :: gilim.tari.popony.org:<54852>
+(2026-06-03T00:49:42+02:00) :: nodra :: event :: 0ECFH7830ECF92HDXF07Z5XTWD :: published :: to :: dutafaqua.polunovik.org:<49518>
+
+##TODO lessence-ij4y groups=1
+##WHY synthetic B quota-check: a near-miss is its own event: "check" against "poquatave"
+##WHY over-split: event 1 spread over 7 groups, e.g. ["quota poquatave namespace=favikba-porax cpu=<CPU_QUANTITY> memory=<KEY_VALUE> used=<KEY_VALUE>", "quota poquatave namespace=sefa-miseta cpu=<CPU_QUANTITY> memory=<SIZE> used=<KEY_VALUE>", "quota poquatave namespace=gorvik-gorquagordra cpu=<CPU_QUANTITY> memory=<SIZE> used=<KEY_VALUE>"]
+##FROM synthetic B quota-check seed 0x5eed0001, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 188 to 7 lines
+quota poquatave namespace=favikba-porax cpu=2105m memory=715MB used=6%
+quota poquatave namespace=sefa-miseta cpu=2057m memory=224MiB used=43%
+quota poquatave namespace=gorvik-gorquagordra cpu=548m memory=675KiB used=80%
+quota poquatave namespace=bapolu-duba cpu=247m memory=570MB used=16%
+quota poquatave namespace=gortorsol-pove cpu=1721m memory=999GiB used=53%
+quota poquatave namespace=gorgiqua-nosolnopen cpu=3840m memory=292MB used=90%
+quota poquatave namespace=givik-gortorkoqua cpu=3713m memory=97KiB used=26%
+
+##TODO lessence-ij4y groups=1
+##WHY synthetic B upstream-answer: a near-miss is its own event: "answered" against "limmel"
+##WHY over-split: event 1 spread over 4 groups, e.g. ["<TIMESTAMP> <BRACKET_CONTEXT> upstream limmel in <DURATION>", "<TIMESTAMP> [scheduler] [cache] upstream limmel in <DURATION>", "<TIMESTAMP> [cache] [grpc] upstream limmel in <DURATION>"]
+##FROM synthetic B upstream-answer seed 0x5eed0001, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 213 to 7 lines
+2026-12-25T03:13:25.196 [grpc] [worker] upstream limmel in 1.5s
+2026-12-25T03:13:27.226 [scheduler] [auth] upstream limmel in 16m15s
+2026-12-25T03:13:28.509 [grpc] [upstream] upstream limmel in 301ms
+2026-12-25T03:13:29.496 [worker] [worker] upstream limmel in 296ms
+2026-12-25T03:13:29.871 [scheduler] [cache] upstream limmel in 117ms
+2026-12-25T03:13:29.593 [cache] [grpc] upstream limmel in 304ms
+2026-12-25T03:13:31.095 [db] [scheduler] upstream limmel in 46.9s
+
+##TODO lessence-c1p4 groups=2
+##WHY synthetic C c6-syscall: decision 6: syscall=59, 54 and 42 name different actions, three events
+##WHY over-fold: "type=SYSCALL msg=audit(<TIMESTAMP>:<NUMBER>): arch=<HASH> syscall=<VARIES> success=yes exit=0 pid=<PID> comm=\"bash\"" holds 2 events
+##FROM synthetic C c6-syscall seed 0x5eed0001, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 29 to 6 lines
+type=SYSCALL msg=audit(1797522867.267993:614546): arch=c000003e syscall=54 success=yes exit=0 pid=56849 comm="bash"
+type=SYSCALL msg=audit(1797522867.24750:333420): arch=c000003e syscall=42 success=yes exit=0 pid=33269 comm="bash"
+type=SYSCALL msg=audit(1797522867.315449:177386): arch=c000003e syscall=54 success=yes exit=0 pid=3440 comm="bash"
+type=SYSCALL msg=audit(1797522868.78996:61207): arch=c000003e syscall=42 success=yes exit=0 pid=14099 comm="bash"
+type=SYSCALL msg=audit(1797522869.921237:617662): arch=c000003e syscall=42 success=yes exit=0 pid=62429 comm="bash"
+type=SYSCALL msg=audit(1797522871.917006:642701): arch=c000003e syscall=54 success=yes exit=0 pid=50238 comm="bash"
