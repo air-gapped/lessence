@@ -1,0 +1,14 @@
+# Literal logs for the fixed metamorphic cases of
+# tests/integration/test_synthetic_truth.rs. Each block is "## <shape id>"
+# and its lines; the lines folded in this order and in reverse must give the
+# same groups. Lines are invented by the synthetic generator (shape
+# quota-check of synthetic_shapes.txt), shrunk to the fewest that still fail.
+## order-quota
+quota check namespace=limvefany-luze cpu=1132m memory=555KB used=82%
+quota check namespace=pendu-noseraxqua cpu=2819m memory=317KB used=44%
+quota check namespace=solgorlim-zelimmigor cpu=944m memory=272MB used=5%
+quota check namespace=rikomellu-luzesol cpu=436m memory=210MB used=45%
+quota check namespace=nodu-vikselim cpu=1494m memory=63MB used=86%
+quota check namespace=veritortor-melmel cpu=958m memory=133MB used=22%
+quota check namespace=sedraze-faveraxgi cpu=2831m memory=404MB used=18%
+quota check namespace=fafaraxve-luno cpu=2655m memory=329MiB used=47%

@@ -7024,18 +7024,6 @@ Jun  7 19:00:39 quatormel86 leasekeeper[35960]: lease 193.28.158.45:renew grante
 Jun  7 19:00:41 tatako41 leasekeeper[27191]: lease 133.72.183.201:taluse granted to 41:86:8a:8a:3e:db
 
 ##TODO lessence-ij4y groups=1
-##WHY synthetic B outbox-publish: a near-miss is its own event: "outbox" against "nodra"
-##WHY over-split: event 1 spread over 7 groups, e.g. ["(<TIMESTAMP>) <IP> nodra <IP> event <IP> <ULID> <IP> published <IP> to <IP> limgorlimve.pomi.org:<<NUMBER>>", "(<TIMESTAMP>) <IP> nodra <IP> event <IP> <ULID> <IP> published <IP> to <IP> torlimqua.seraxsolmi.net:<<NUMBER>>", "(<TIMESTAMP>) <IP> nodra <IP> event <IP> <ULID> <IP> published <IP> to <IP> fafaraxko.zeri.net:<<NUMBER>>"]
-##FROM synthetic B outbox-publish seed 0x5eed0002, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 126 to 7 lines
-(2026-06-03T00:49:22+02:00) :: nodra :: event :: 09SDKDBD2Y43Z3F2QKTDD42A2K :: published :: to :: limgorlimve.pomi.org:<46844>
-(2026-06-03T00:49:24+02:00) :: nodra :: event :: 0X7Z901EZ65YYY5TC1WM26XEAT :: published :: to :: torlimqua.seraxsolmi.net:<29252>
-(2026-06-03T00:49:29+02:00) :: nodra :: event :: 0MNYFMB0G12JWG1FXBHWQYNWGA :: published :: to :: fafaraxko.zeri.net:<57290>
-(2026-06-03T00:49:32+02:00) :: nodra :: event :: 0HG58BHAS9PVKD17MPVJVDV14G :: published :: to :: falim.bazeriko.com:<48188>
-(2026-06-03T00:49:37+02:00) :: nodra :: event :: 07KGNSMYZ06DAP3N08HVVZAKFA :: published :: to :: gorzeduri.vesolnony.dralu.dev:<48229>
-(2026-06-03T00:49:40+02:00) :: nodra :: event :: 061DK98D8P98G58AAECSWKSX0N :: published :: to :: gilim.tari.popony.org:<54852>
-(2026-06-03T00:49:42+02:00) :: nodra :: event :: 0ECFH7830ECF92HDXF07Z5XTWD :: published :: to :: dutafaqua.polunovik.org:<49518>
-
-##TODO lessence-ij4y groups=1
 ##WHY synthetic B quota-check: a near-miss is its own event: "check" against "poquatave"
 ##WHY over-split: event 1 spread over 7 groups, e.g. ["quota poquatave namespace=favikba-porax cpu=<CPU_QUANTITY> memory=<KEY_VALUE> used=<KEY_VALUE>", "quota poquatave namespace=sefa-miseta cpu=<CPU_QUANTITY> memory=<SIZE> used=<KEY_VALUE>", "quota poquatave namespace=gorvik-gorquagordra cpu=<CPU_QUANTITY> memory=<SIZE> used=<KEY_VALUE>"]
 ##FROM synthetic B quota-check seed 0x5eed0001, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 188 to 7 lines
@@ -7069,3 +7057,20 @@ type=SYSCALL msg=audit(1797522867.315449:177386): arch=c000003e syscall=54 succe
 type=SYSCALL msg=audit(1797522868.78996:61207): arch=c000003e syscall=42 success=yes exit=0 pid=14099 comm="bash"
 type=SYSCALL msg=audit(1797522869.921237:617662): arch=c000003e syscall=42 success=yes exit=0 pid=62429 comm="bash"
 type=SYSCALL msg=audit(1797522871.917006:642701): arch=c000003e syscall=54 success=yes exit=0 pid=50238 comm="bash"
+
+##TODO untracked groups=2
+##WHY synthetic D order-quota: the fold depends on line order. In this order the eight
+##WHY lines split into 8 groups; in the reverse order the seven KB/MB lines fold into
+##WHY namespace=<VARIES> and only the MiB line stays apart, 2 groups. groups=2 is the
+##WHY reverse order's answer: it fails today and passes once order stops deciding the fold
+##WHY (one event would be groups=1, but the MiB line also reads as <SIZE> where KB and MB
+##WHY read as <KEY_VALUE>, a separate split this block does not test)
+##FROM synthetic D order-quota seed 0x0, invented lines from tests/fixtures/synthetic_fixed_d.txt, shrunk from 40 to 8 lines
+quota check namespace=fafaraxve-luno cpu=2655m memory=329MiB used=47%
+quota check namespace=sedraze-faveraxgi cpu=2831m memory=404MB used=18%
+quota check namespace=veritortor-melmel cpu=958m memory=133MB used=22%
+quota check namespace=nodu-vikselim cpu=1494m memory=63MB used=86%
+quota check namespace=rikomellu-luzesol cpu=436m memory=210MB used=45%
+quota check namespace=solgorlim-zelimmigor cpu=944m memory=272MB used=5%
+quota check namespace=pendu-noseraxqua cpu=2819m memory=317KB used=44%
+quota check namespace=limvefany-luze cpu=1132m memory=555KB used=82%

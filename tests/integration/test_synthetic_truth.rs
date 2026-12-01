@@ -17,6 +17,8 @@ use std::process::Stdio;
 
 const SHAPES: &str = include_str!("../fixtures/synthetic_shapes.txt");
 const KNOWN: &str = include_str!("../fixtures/synthetic_known.txt");
+const FIXED_D: &str = include_str!("../fixtures/synthetic_fixed_d.txt");
+const FIXED_CASE_SEED: u64 = 0;
 const NORMALIZE_RS: &str = include_str!("../../src/normalize.rs");
 const FOLD_REGRESSIONS: &str = include_str!("../fixtures/fold_regressions.log");
 const OWNER_DECISIONS: &str = include_str!("../../docs/decisions/lessence-c1p4.md");
@@ -40,6 +42,7 @@ const DEFAULT_SEEDS: &[(u64, Roughness)] = &[
 const EXTRA_SEEDS_ENV: &str = "SYNTH_SEEDS";
 const EXTRA_SEED_BASE_ENV: &str = "SYNTH_SEED_BASE";
 const SHRINK_EVERY_FAILURE_ENV: &str = "SYNTH_SHRINK";
+const NO_GOLDENS_ENV: &str = "SYNTH_NO_GOLDENS";
 const GOLDEN_SHAPES_PER_SEED: usize = 40;
 const MIN_LINES_PER_SHAPE_EVENT: usize = 7;
 const MIN_LINES_PER_OWNER_EVENT: usize = 3;
@@ -126,6 +129,7 @@ enum Meta {
     Shuffle(u64),
     OddLine(u64),
     Duplicate(u64),
+    Reverse,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -153,23 +157,40 @@ struct Case {
     truth: Truth,
 }
 
+/// One random stream per kind of case, from the seed and the kind's name, so
+/// that what one kind draws (or whether golden shapes exist at all) never
+/// changes the logs of another.
+fn stream(seed: u64, kind: &str) -> Rng {
+    let name = kind.bytes().fold(0xCBF2_9CE4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01B3)
+    });
+    let mut mixer = Rng::new(seed ^ name);
+    Rng::new(mixer.next_u64())
+}
+
 fn build_cases(plan: &Plan, fixture: &[Shape], golden: &[Shape]) -> Vec<Case> {
-    let mut rng = Rng::new(plan.seed);
     let usable = |s: &Shape| s.kinds().is_subset(&plan.enabled);
+    let mut a_rng = stream(plan.seed, "A");
+    let mut b_rng = stream(plan.seed, "B");
+    let mut golden_rng = stream(plan.seed, "golden");
     let mut cases = Vec::new();
-    for (origin, shapes) in [(Origin::Fixture, fixture), (Origin::Golden, golden)] {
-        let picked: Vec<&Shape> = if origin == Origin::Golden {
-            let mut all: Vec<&Shape> = shapes.iter().filter(|s| usable(s)).collect();
-            rng.shuffle(&mut all);
-            all.truncate(GOLDEN_SHAPES_PER_SEED);
-            all
+    let mut golden_picked: Vec<&Shape> = golden.iter().filter(|s| usable(s)).collect();
+    golden_rng.shuffle(&mut golden_picked);
+    golden_picked.truncate(GOLDEN_SHAPES_PER_SEED);
+    let fixture_picked: Vec<&Shape> = fixture.iter().filter(|s| usable(s)).collect();
+    for (origin, picked) in [
+        (Origin::Fixture, fixture_picked),
+        (Origin::Golden, golden_picked),
+    ] {
+        let rng = if origin == Origin::Golden {
+            &mut golden_rng
         } else {
-            shapes.iter().filter(|s| usable(s)).collect()
+            &mut a_rng
         };
         for shape in picked {
-            let shape = roughen(shape, plan.rough, &mut rng);
+            let shape = roughen(shape, plan.rough, rng);
             let n = rng.zipf_count(MIN_LINES_PER_SHAPE_EVENT as u64, 200);
-            let (lines, tags) = interleave(&[(shape.clone(), n)], &mut rng);
+            let (lines, tags) = interleave(&[(shape.clone(), n)], rng);
             cases.push(Case {
                 kind: CaseKind::A,
                 origin,
@@ -187,12 +208,12 @@ fn build_cases(plan: &Plan, fixture: &[Shape], golden: &[Shape]) -> Vec<Case> {
                 continue;
             }
             for (at, suffix) in [(MissAt::PlainWord, ""), (MissAt::GluedWord, "+glued")] {
-                let Some((miss, old, new)) = near_miss(&shape, at, &mut rng) else {
+                let Some((miss, old, new)) = near_miss(&shape, at, &mut b_rng) else {
                     continue;
                 };
-                let n1 = rng.zipf_count(MIN_LINES_PER_SHAPE_EVENT as u64, 120);
-                let n2 = rng.zipf_count(MIN_LINES_PER_SHAPE_EVENT as u64, 120);
-                let (lines, tags) = interleave(&[(shape.clone(), n1), (miss, n2)], &mut rng);
+                let n1 = b_rng.zipf_count(MIN_LINES_PER_SHAPE_EVENT as u64, 120);
+                let n2 = b_rng.zipf_count(MIN_LINES_PER_SHAPE_EVENT as u64, 120);
+                let (lines, tags) = interleave(&[(shape.clone(), n1), (miss, n2)], &mut b_rng);
                 cases.push(Case {
                     kind: CaseKind::B,
                     origin,
@@ -209,8 +230,12 @@ fn build_cases(plan: &Plan, fixture: &[Shape], golden: &[Shape]) -> Vec<Case> {
             }
         }
     }
-    cases.extend(owner_cases(plan, &mut rng));
-    cases.extend(metamorphic_cases(plan, fixture, &mut rng));
+    cases.extend(owner_cases(plan, &mut stream(plan.seed, "C")));
+    cases.extend(metamorphic_cases(
+        plan,
+        fixture,
+        &mut stream(plan.seed, "D"),
+    ));
     cases
 }
 
@@ -498,6 +523,36 @@ fn spread_case(plan: &Plan, rng: &mut Rng, words: usize, id: &str, why: &str) ->
             other: Some(padding),
         },
     }
+}
+
+/// Metamorphic cases held as literal lines: a log that once showed a
+/// failure, kept so it runs every time whatever the generator does. Each
+/// block in synthetic_fixed_d.txt is `## <shape id>` and its lines; the
+/// lines and their reverse must fold into the same groups.
+fn fixed_cases() -> Vec<Case> {
+    let mut out: Vec<Case> = Vec::new();
+    for raw in FIXED_D.lines() {
+        if let Some(id) = raw.strip_prefix("## ") {
+            out.push(Case {
+                kind: CaseKind::D,
+                origin: Origin::Fixture,
+                shape: id.trim().to_string(),
+                seed: FIXED_CASE_SEED,
+                why: "the same lines in reverse order fold into the same groups".into(),
+                decision: None,
+                lines: Vec::new(),
+                tags: Vec::new(),
+                truth: Truth::Metamorphic(Meta::Reverse),
+            });
+        } else if !raw.starts_with('#') && !raw.trim().is_empty() {
+            let case = out
+                .last_mut()
+                .expect("synthetic_fixed_d.txt: a line before the first ## header");
+            case.lines.push(raw.to_string());
+            case.tags.push(0);
+        }
+    }
+    out
 }
 
 fn metamorphic_cases(plan: &Plan, fixture: &[Shape], rng: &mut Rng) -> Vec<Case> {
@@ -911,6 +966,7 @@ fn transformed(lines: &[&str], meta: Meta) -> Vec<String> {
             let at = Rng::new(s).below(out.len() as u64 + 1) as usize;
             out.insert(at, ODD_LINE.to_string());
         }
+        Meta::Reverse => out.reverse(),
         Meta::Duplicate(s) => {
             let mut rng = Rng::new(s);
             let which = rng.below(out.len() as u64) as usize;
@@ -954,7 +1010,7 @@ fn evaluate_metamorphic(case: &Case, keep: &[usize], meta: Meta) -> Verdict {
     let (b, c) = (multiset(&base), multiset(&changed));
     let (gone, added) = (minus(&b, &c), minus(&c, &b));
     let holds = match meta {
-        Meta::Shuffle(_) => gone.is_empty() && added.is_empty(),
+        Meta::Shuffle(_) | Meta::Reverse => gone.is_empty() && added.is_empty(),
         Meta::OddLine(_) => gone.is_empty() && added.len() == 1 && added[0].1 == 1,
         Meta::Duplicate(_) => {
             gone.len() == 1
@@ -1122,6 +1178,9 @@ fn par_map<C: Sync, T: Send>(items: &[C], f: impl Fn(&C) -> T + Sync) -> Vec<T> 
 }
 
 fn golden_shapes() -> Vec<Shape> {
+    if std::env::var_os(NO_GOLDENS_ENV).is_some() {
+        return Vec::new();
+    }
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/distilled");
     let Ok(entries) = std::fs::read_dir(&dir) else {
         return Vec::new();
@@ -1160,15 +1219,20 @@ fn synthetic_truth_holds_or_is_a_listed_failure() {
     let fixture = parse_shapes(SHAPES);
     let golden = golden_shapes();
     let plans = plans();
-    let cases: Vec<Case> = plans
+    let mut cases: Vec<Case> = plans
         .iter()
         .flat_map(|p| build_cases(p, &fixture, &golden))
         .collect();
+    cases.extend(fixed_cases());
     let verdicts: Vec<Verdict> = par_map(&cases, |c| {
         evaluate(c, &(0..c.lines.len()).collect::<Vec<_>>()).expect("a whole case is valid")
     });
     let known = known_list();
-    let default_seeds: BTreeSet<u64> = DEFAULT_SEEDS.iter().map(|(s, _)| *s).collect();
+    let default_seeds: BTreeSet<u64> = DEFAULT_SEEDS
+        .iter()
+        .map(|(s, _)| *s)
+        .chain([FIXED_CASE_SEED])
+        .collect();
     let bead_for = |c: &Case| {
         known
             .iter()
