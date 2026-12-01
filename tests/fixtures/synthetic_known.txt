@@ -21,3 +21,10 @@ B	upstream-answer	lessence-ij4y	a value slot with more than 6 values prints one 
 C	c6-syscall	lessence-c1p4	decision 6: syscall=59/54/42 fold into one syscall=<VARIES> line
 coverage	json	lessence-ihd9	pattern_hits.json stays 0 by default: the path detector takes &Event{ObjectMeta:...} before the json detector
 D	order-quota	lessence-m8g9	the fold depends on line order
+A	relay-colons	lessence-j1qu	a " :: " field separator prints as <IP>, an address the line does not hold
+B	relay-colons	lessence-j1qu	a " :: " field separator prints as <IP>, an address the line does not hold
+A	job-retry	lessence-j1qu	a " :: " field separator prints as <IP>, an address the line does not hold
+B	job-retry	lessence-j1qu	a " :: " field separator prints as <IP>, an address the line does not hold
+A	gc-stats	lessence-j1qu	a " :: " field separator prints as <IP>, an address the line does not hold
+A	callback-url	lessence-j1qu	a " :: " field separator prints as <IP>, an address the line does not hold
+B	callback-url	lessence-j1qu	a " :: " field separator prints as <IP>, an address the line does not hold

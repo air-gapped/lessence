@@ -42,3 +42,4 @@ copy-done	copied ${size} from ${path} to ${path} in ${dur}
 nightly-compaction	${ts:syslog} ${host} cronlet[${pid}]: nightly compaction finished
 phase-timing	phase warmup ${dur} phase load ${dur} phase drain ${dur}
 token-refresh	${ts:isoz} token for ${email} refreshed from ${ip}:${port} session=${uuid}
+relay-colons	${ts:iso} relay sync :: handed off parcel ${uuid} :: took ${dur}

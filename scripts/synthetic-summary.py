@@ -9,4 +9,8 @@ try:
 except OSError:
     sys.exit("synthetic: target/synthetic-truth.json missing; the synthetic test did not run")
 kinds = " ".join(f"{k} {v['pass']}/{v['total']}" for k, v in sorted(d["cases"].items()))
-print(f"synthetic: {kinds} · over-fold {d['over_fold_events']} events · over-split {d['over_split_events']} events")
+print(
+    f"synthetic: {kinds} · over-fold {d['over_fold_events']} events"
+    f" · over-split {d['over_split_events']} events"
+    f" · false text {d.get('false_text_templates', 0)} templates"
+)

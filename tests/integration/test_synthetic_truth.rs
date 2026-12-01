@@ -674,7 +674,7 @@ fn fold(lines: &[&str]) -> Fold {
 
 enum Elem {
     Lit(Vec<u8>),
-    Any { at_least: usize },
+    Any { at_least: usize, name: String },
 }
 
 fn glob(template: &str) -> Vec<Elem> {
@@ -695,9 +695,10 @@ fn glob(template: &str) -> Vec<Elem> {
                 if !lit.is_empty() {
                     out.push(Elem::Lit(std::mem::take(&mut lit)));
                 }
-                let varies = &template[i..=j] == "<VARIES>";
+                let name = template[i + 1..j].to_string();
                 out.push(Elem::Any {
-                    at_least: usize::from(!varies),
+                    at_least: usize::from(name != "VARIES"),
+                    name,
                 });
                 i = j + 1;
                 continue;
@@ -713,6 +714,56 @@ fn glob(template: &str) -> Vec<Elem> {
 }
 
 fn glob_matches(elems: &[Elem], text: &str) -> bool {
+    glob_matches_where(elems, text, &|_, _| true)
+}
+
+/// Placeholders whose text is checked: each stands for a value of one
+/// sort, and the text it covers on a member line must hold such a value.
+const CHECKED_PLACEHOLDERS: &[(&str, fn(&str) -> bool)] =
+    &[("IP", holds_an_address), ("IP_ADDR", holds_an_address)];
+const LONGEST_CHECKED_SPAN: usize = 64;
+
+/// An IPv4 or IPv6 address somewhere in the text, with or without a port
+/// or brackets. A run of colons alone is no address: `::` parses as the
+/// unspecified IPv6 address, but in a log line it is a separator.
+fn holds_an_address(span: &str) -> bool {
+    use std::net::{IpAddr, SocketAddr};
+    span.split(|c: char| !(c.is_ascii_hexdigit() || matches!(c, ':' | '.' | '[' | ']')))
+        .map(|t| t.trim_matches(|c| c == '.'))
+        .filter(|t| t.chars().any(|c| c.is_ascii_hexdigit()))
+        .any(|t| {
+            let bare = t.trim_matches(|c| c == '[' || c == ']');
+            bare.parse::<IpAddr>().is_ok()
+                || t.parse::<SocketAddr>().is_ok()
+                || t.rsplit_once(':').is_some_and(|(ip, port)| {
+                    port.parse::<u16>().is_ok() && ip.parse::<IpAddr>().is_ok()
+                })
+        })
+}
+
+/// The first placeholder of the template that holds false text on the line:
+/// the line fits the template, but in no way where every checked
+/// placeholder covers text of its sort. None when the line does not fit
+/// the template as written (a declared rewrite) or every placeholder holds.
+fn false_placeholder(elems: &[Elem], line: &str) -> Option<String> {
+    let checked = |name: &str| CHECKED_PLACEHOLDERS.iter().find(|(n, _)| *n == name);
+    if !elems
+        .iter()
+        .any(|e| matches!(e, Elem::Any { name, .. } if checked(name).is_some()))
+        || !glob_matches(elems, line)
+        || glob_matches_where(elems, line, &|name, span| {
+            checked(name).is_none_or(|(_, holds)| holds(span))
+        })
+    {
+        return None;
+    }
+    elems.iter().find_map(|e| match e {
+        Elem::Any { name, .. } if checked(name).is_some() => Some(format!("<{name}>")),
+        _ => None,
+    })
+}
+
+fn glob_matches_where(elems: &[Elem], text: &str, holds: &dyn Fn(&str, &str) -> bool) -> bool {
     let t = text.as_bytes();
     let n = t.len();
     let mut next = vec![false; n + 1];
@@ -725,7 +776,14 @@ fn glob_matches(elems: &[Elem], text: &str) -> bool {
                     *slot = t[j..].starts_with(l) && next[j + l.len()];
                 }
             }
-            Elem::Any { at_least } => {
+            Elem::Any { at_least, name } if CHECKED_PLACEHOLDERS.iter().any(|(n, _)| n == name) => {
+                for (j, slot) in cur.iter_mut().enumerate() {
+                    let last = (j + LONGEST_CHECKED_SPAN).min(n);
+                    *slot = (j + at_least..=last)
+                        .any(|k| next[k] && text.get(j..k).is_some_and(|span| holds(name, span)));
+                }
+            }
+            Elem::Any { at_least, .. } => {
                 let mut any_after = false;
                 for j in (0..=n).rev() {
                     if j + at_least <= n && next[j + at_least] {
@@ -838,6 +896,7 @@ struct Verdict {
     expected: usize,
     over_fold_hidden: usize,
     over_split: usize,
+    false_text: usize,
     ambiguous: usize,
     detail: String,
     hits: BTreeMap<String, u64>,
@@ -909,6 +968,23 @@ fn evaluate(case: &Case, keep: &[usize]) -> Option<Verdict> {
             v.over_fold_hidden = by_group.values().map(|e| e.len() - 1).sum();
             v.over_split = by_event.values().filter(|g| g.len() > 1).count();
             let mut notes = Vec::new();
+            let globs: Vec<Vec<Elem>> = out.groups.iter().map(|g| glob(&g.template)).collect();
+            let mut false_in: BTreeMap<usize, String> = BTreeMap::new();
+            for (i, &g) in m.group_of.iter().enumerate() {
+                if false_in.contains_key(&g) {
+                    continue;
+                }
+                if let Some(p) = false_placeholder(&globs[g], lines[i]) {
+                    false_in.insert(g, p);
+                }
+            }
+            v.false_text = false_in.len();
+            for (g, p) in &false_in {
+                notes.push(format!(
+                    "false text: {:?} says {p} where a member line holds none",
+                    clipped(&out.groups[*g].template)
+                ));
+            }
             for (g, evs) in &by_group {
                 if evs.len() > 1 {
                     notes.push(format!(
@@ -933,6 +1009,8 @@ fn evaluate(case: &Case, keep: &[usize]) -> Option<Verdict> {
             }
             v.class = if v.over_fold_hidden > 0 {
                 "over-fold"
+            } else if v.false_text > 0 {
+                "false-text"
             } else if v.over_split > 0 {
                 "over-split"
             } else if v.groups != expected {
@@ -1241,7 +1319,8 @@ fn synthetic_truth_holds_or_is_a_listed_failure() {
     };
 
     let mut tally: BTreeMap<CaseKind, (usize, usize)> = BTreeMap::new();
-    let (mut over_fold, mut over_split, mut ambiguous) = (0usize, 0usize, 0usize);
+    let (mut over_fold, mut over_split, mut false_text, mut ambiguous) =
+        (0usize, 0usize, 0usize, 0usize);
     let (mut golden_pass, mut golden_total) = (0usize, 0usize);
     let mut golden_fail: Vec<usize> = Vec::new();
     let mut hits: BTreeMap<String, u64> = BTreeMap::new();
@@ -1266,6 +1345,7 @@ fn synthetic_truth_holds_or_is_a_listed_failure() {
         }
         over_fold += v.over_fold_hidden;
         over_split += v.over_split;
+        false_text += v.false_text;
         if c.kind == CaseKind::A {
             for (k, n) in &v.hits {
                 *hits.entry(k.clone()).or_default() += n;
@@ -1328,7 +1408,7 @@ fn synthetic_truth_holds_or_is_a_listed_failure() {
         format!("{p}/{t}")
     };
     eprintln!(
-        "synthetic: A {} B {} C {} D {} · over-fold {over_fold} events · over-split {over_split} events",
+        "synthetic: A {} B {} C {} D {} · over-fold {over_fold} events · over-split {over_split} events · false text {false_text} templates",
         fraction(CaseKind::A),
         fraction(CaseKind::B),
         fraction(CaseKind::C),
@@ -1345,7 +1425,7 @@ fn synthetic_truth_holds_or_is_a_listed_failure() {
             "kind": kind_letter(c.kind), "shape": c.shape, "seed": c.seed,
             "class": v.class, "detail": v.detail, "groups": v.groups,
             "expected": v.expected, "over_fold_hidden": v.over_fold_hidden,
-            "over_split": v.over_split, "bead": bead_for(c),
+            "over_split": v.over_split, "false_text": v.false_text, "bead": bead_for(c),
         })
     };
     let decisions: Vec<serde_json::Value> = cases
@@ -1377,6 +1457,7 @@ fn synthetic_truth_holds_or_is_a_listed_failure() {
         "cases": per_kind,
         "over_fold_events": over_fold,
         "over_split_events": over_split,
+        "false_text_templates": false_text,
         "ambiguous_lines": ambiguous,
         "known": known_failures.iter().map(case_json).collect::<Vec<_>>(),
         "new": new_failures.iter().map(case_json).collect::<Vec<_>>(),
