@@ -424,6 +424,8 @@ pub struct PatternFolder {
     json_omitted_values_lower_bound: usize,
     rollup_computer: RollupComputer,
     distill_groups: Vec<DistillGroup>,
+    #[cfg(feature = "test-hooks")]
+    reports_members: bool,
 }
 
 enum LineDetection {
@@ -697,6 +699,16 @@ struct GroupRecord {
     variation: MaskedRollup,
     #[serde(skip_serializing_if = "Option::is_none")]
     nearest: Option<Nearest>,
+    /// The 1-based line numbers of every input line the group holds, ascending,
+    /// so a test reads membership instead of matching templates. Present only
+    /// in a build with the `test-hooks` feature run with
+    /// `LESSENCE_TEST_MEMBERS=1`; every other build and run prints the record
+    /// as before. A record framed from continuation lines (`--frame-continuations`)
+    /// is one member, numbered by the line it starts at; numbers count within
+    /// the member's own input, so with several inputs they can repeat.
+    #[cfg(feature = "test-hooks")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    members: Option<Vec<usize>>,
 }
 
 #[derive(Serialize)]
@@ -4136,7 +4148,17 @@ impl PatternFolder {
             rollup_computer: RollupComputer::with_defaults(),
             sanitizer,
             distill_groups: Vec::new(),
+            #[cfg(feature = "test-hooks")]
+            reports_members: std::env::var_os("LESSENCE_TEST_MEMBERS").is_some_and(|v| v == "1"),
         }
+    }
+
+    fn keeps_member_line_nos(&self) -> bool {
+        #[cfg(feature = "test-hooks")]
+        if self.reports_members {
+            return true;
+        }
+        self.config.group_sink.is_distilling()
     }
 
     pub(crate) fn take_distilled(&mut self) -> Vec<DistillGroup> {
@@ -4312,10 +4334,8 @@ impl PatternFolder {
             }
         };
 
-        let distill_line_no = self
-            .config
-            .group_sink
-            .is_distilling()
+        let member_line_no = self
+            .keeps_member_line_nos()
             .then(|| location.map_or(self.position_counter, |l| l.line_no));
 
         if let Some(index) = match_index {
@@ -4332,7 +4352,7 @@ impl PatternFolder {
                 self.position_counter,
                 &edits,
             );
-            if let Some(line_no) = distill_line_no {
+            if let Some(line_no) = member_line_no {
                 self.buffer[index].member_line_nos.push(line_no);
             }
             if !edits.is_empty() && !self.config.group_sink.is_distilling() {
@@ -4362,7 +4382,7 @@ impl PatternFolder {
             if let Some(epoch) = epoch {
                 group.timeline.record(epoch.seconds, epoch.clock);
             }
-            if let Some(line_no) = distill_line_no {
+            if let Some(line_no) = member_line_no {
                 group.member_line_nos.push(line_no);
             }
             self.buffer.push(group);

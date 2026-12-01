@@ -134,3 +134,120 @@ fn essence_lines_saved_agrees_between_text_and_json() {
     assert!(from_text["lines_saved"].as_u64().unwrap() > 0);
     assert_eq!(from_text["lines_saved"], summary["lines_saved"]);
 }
+
+fn members_by_group(args: &[&str], input: &str) -> Vec<Vec<usize>> {
+    let mut child = crate::common::lessence()
+        .args(args)
+        .env("LESSENCE_TEST_MEMBERS", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn lessence");
+    let mut stdin = child.stdin.take().unwrap();
+    let data = input.to_string();
+    let writer = std::thread::spawn(move || {
+        let _ = stdin.write_all(data.as_bytes());
+    });
+    let out = child.wait_with_output().expect("wait");
+    writer.join().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|v| v["type"] == "group")
+        .map(|v| {
+            let members: Vec<usize> = v["members"]
+                .as_array()
+                .expect("a group record lists its members")
+                .iter()
+                .map(|n| n.as_u64().unwrap() as usize)
+                .collect();
+            assert_eq!(members.len() as u64, v["count"].as_u64().unwrap(), "{v}");
+            assert!(members.is_sorted(), "members ascend: {v}");
+            members
+        })
+        .collect()
+}
+
+/// More than one 10,000-line batch, with groups that widen a slot and take
+/// in groups founded earlier, word families past the word cutoff, and lines
+/// that stand alone.
+fn members_input() -> String {
+    (0..23_000)
+        .map(|i| match i % 7 {
+            0 => format!("worker {} finished job {i} in {}ms", i % 13, i % 97),
+            1 => format!("connection from 10.0.{}.{} accepted", i % 250, i % 199),
+            2 if i % 2 == 1 => format!(
+                "invalid user {} from 10.1.{}.{} port {}",
+                untokenised_syllable_word(i % 40),
+                i % 200,
+                i % 91,
+                1024 + i
+            ),
+            2 => format!("configuring {}", untokenised_syllable_word(i % 20)),
+            3 => format!("cache {} miss", untokenised_syllable_word(i % 5)),
+            4 if i % 1000 == 4 => format!("disk {} failed at sector {i}", i % 3),
+            4 => "heartbeat ok".to_string(),
+            5 => format!("{{\"level\":\"info\",\"msg\":\"tick\",\"n\":{i}}}"),
+            _ => format!(
+                "request id={i} path=/api/v{}/items status={}",
+                i % 3,
+                200 + i % 5
+            ),
+        })
+        .map(|l| l + "\n")
+        .collect()
+}
+
+#[test]
+fn members_cover_every_input_line_exactly_once_at_1_and_8_threads() {
+    let input = members_input();
+    let lines = input.lines().count();
+    let mut by_threads = Vec::new();
+    for threads in ["1", "8"] {
+        let groups = members_by_group(&["--threads", threads, "-q", "--format", "json"], &input);
+        let mut every: Vec<usize> = groups.iter().flatten().copied().collect();
+        every.sort_unstable();
+        assert_eq!(
+            every,
+            (1..=lines).collect::<Vec<_>>(),
+            "at {threads} threads the groups' members are not every input line once"
+        );
+        assert!(
+            groups.len() > 7,
+            "the input folds into several groups: {}",
+            groups.len()
+        );
+        by_threads.push(groups);
+    }
+    assert_eq!(
+        by_threads[0], by_threads[1],
+        "the same members at 1 and 8 threads"
+    );
+}
+
+#[test]
+fn members_of_framed_records_are_the_lines_the_records_start_at() {
+    let input =
+        "job started\nerror: boom\n  at alpha\n  at beta\njob started\nerror: boom\n  at gamma\n";
+    let groups = members_by_group(&["--frame-continuations", "-q", "--format", "json"], input);
+    let mut every: Vec<usize> = groups.iter().flatten().copied().collect();
+    every.sort_unstable();
+    assert_eq!(every, vec![1, 2, 5, 6]);
+}
+
+#[test]
+fn members_are_listed_only_when_asked_for() {
+    let input = members_input();
+    let out = stdout(&["--threads", "1", "-q", "--format", "json"], &input);
+    assert!(
+        !out.contains("\"members\""),
+        "no members without LESSENCE_TEST_MEMBERS=1"
+    );
+}

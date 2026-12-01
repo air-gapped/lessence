@@ -44,7 +44,7 @@ exclude_re = [
     # lessence-c1p4: one_atom only picks a fast path that returns what the
     # general atoms() path returns for the same words; with its leading !
     # deleted the fast path is never taken and every answer is the same.
-    '^src/folder/mod\.rs:3062:5: delete ! in one_atom$',
+    '^src/folder/mod\.rs:3074:5: delete ! in one_atom$',
     # The same proof for one_atom returning false: every caller then takes the
     # general atoms() path, which answers the same for a one-atom word.
     'replace one_atom -> bool with false$',
@@ -87,14 +87,14 @@ exclude_re = [
     'replace && with \|\| in pci_addresses$',
     # At format_total == 0, nonnegative dominant_count < 0.0 is false
     # regardless of the first guard, so mixed remains false.
-    '^src/folder/render\.rs:455:34: replace > with >= in PatternFolder::build_briefing$',
+    '^src/folder/render\.rs:461:34: replace > with >= in PatternFolder::build_briefing$',
 
     # lessence-e8v: at a mismatch the current LCS cell is max(down, right).
     # down >= max(down, right) and down >= right choose the same branch.
-    '^src/folder/mod\.rs:1200:54: replace \+ with \* in align_exact$',
+    '^src/folder/mod\.rs:1212:54: replace \+ with \* in align_exact$',
     # An opening quote and an option's leading dash cannot occupy the same
     # byte, so option.start() == opening_quote is impossible.
-    '^src/folder/mod\.rs:2585:85: replace < with <= in cli_option_units$',
+    '^src/folder/mod\.rs:2597:85: replace < with <= in cli_option_units$',
 
     # --- lessence-e8v: non-folder equivalents, measured MISSED on 4029625
     # (evidence: /var/tmp/lessence-claude-nonfolder/mutants.out) and excluded

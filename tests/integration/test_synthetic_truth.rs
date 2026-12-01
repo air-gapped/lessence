@@ -8,8 +8,6 @@ use generator::{
     DETECTOR_GENERATORS, Kind, MissAt, Rng, Roughness, Shape, in_order, interleave, invented_word,
     kind_name, near_miss, parse_shapes, parse_template, roughen, shape_from_golden,
 };
-use lessence::Config;
-use lessence::normalize::Normalizer;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::Path;
@@ -613,8 +611,7 @@ fn metamorphic_cases(plan: &Plan, fixture: &[Shape], rng: &mut Rng) -> Vec<Case>
 struct Group {
     template: String,
     count: usize,
-    first: usize,
-    last: usize,
+    members: Vec<usize>,
 }
 
 struct Fold {
@@ -626,6 +623,7 @@ struct Fold {
 fn fold(lines: &[&str]) -> Fold {
     let mut child = crate::common::lessence()
         .args(["--threads", "1", "-q", "--format", "json"])
+        .env("LESSENCE_TEST_MEMBERS", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -642,18 +640,19 @@ fn fold(lines: &[&str]) -> Fold {
         let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else {
             continue;
         };
-        let at = |k: &str| {
-            v.get(k)
-                .and_then(|r| r.get("line_no"))
-                .and_then(serde_json::Value::as_u64)
-                .unwrap_or(0) as usize
-        };
         match v.get("type").and_then(|t| t.as_str()) {
             Some("group") => groups.push(Group {
                 template: v["normalized"].as_str().unwrap_or_default().to_string(),
                 count: v["count"].as_u64().unwrap_or(0) as usize,
-                first: at("first"),
-                last: at("last"),
+                members: v["members"]
+                    .as_array()
+                    .map(|m| {
+                        m.iter()
+                            .filter_map(serde_json::Value::as_u64)
+                            .map(|n| n as usize)
+                            .collect()
+                    })
+                    .unwrap_or_default(),
             }),
             Some("summary") => {
                 if let Some(map) = v.get("pattern_hits").and_then(|h| h.as_object()) {
@@ -798,94 +797,35 @@ fn glob_matches_where(elems: &[Elem], text: &str, holds: &dyn Fn(&str, &str) -> 
     next[0]
 }
 
-thread_local! {
-    static NORMALIZER: Normalizer = Normalizer::new(Config::default());
-}
-
-struct Membership {
-    group_of: Vec<usize>,
-    ambiguous: usize,
-}
-
-/// Which group holds each line. lessence prints no member list, so each
-/// line is matched against the group templates (as lessence normalizes it,
-/// and as written), pinned by each group's first and last line number, and
-/// the counts must come out exact. A line that fits several templates goes
-/// where room is left, preferring a group that already holds its event, and
-/// is counted as ambiguous.
-fn membership(lines: &[&str], tags: &[usize], groups: &[Group]) -> Result<Membership, String> {
-    let n = lines.len();
+/// Which group holds each line, read from the `members` lessence lists
+/// for each group (`LESSENCE_TEST_MEMBERS=1`, a `test-hooks` build). Every
+/// line must be listed by exactly one group, and each group must list as
+/// many lines as it counts.
+fn membership(n: usize, groups: &[Group]) -> Result<Vec<usize>, String> {
     let mut owner: Vec<Option<usize>> = vec![None; n];
     for (g, grp) in groups.iter().enumerate() {
-        for at in [grp.first, grp.last] {
+        if grp.members.len() != grp.count {
+            return Err(format!(
+                "group {g} ({:?}) counts {} lines but lists {}",
+                grp.template,
+                grp.count,
+                grp.members.len()
+            ));
+        }
+        for &at in &grp.members {
             if at == 0 || at > n {
-                return Err(format!("group {g} names line {at} of {n}"));
+                return Err(format!("group {g} lists line {at} of {n}"));
             }
-            match owner[at - 1] {
-                Some(o) if o != g => {
-                    return Err(format!("line {at} is the first or last of two groups"));
-                }
-                _ => owner[at - 1] = Some(g),
+            if let Some(o) = owner[at - 1].replace(g) {
+                return Err(format!("line {at} is listed by groups {o} and {g}"));
             }
         }
     }
-    let globs: Vec<Vec<Elem>> = groups.iter().map(|g| glob(&g.template)).collect();
-    let mut candidates: Vec<Vec<usize>> = vec![Vec::new(); n];
-    for i in 0..n {
-        if owner[i].is_some() {
-            continue;
-        }
-        let normalized = NORMALIZER.with(|norm| {
-            norm.normalize_line(lines[i].to_string())
-                .map(|l| l.normalized().to_string())
-                .unwrap_or_default()
-        });
-        candidates[i] = (0..groups.len())
-            .filter(|&g| glob_matches(&globs[g], &normalized) || glob_matches(&globs[g], lines[i]))
-            .collect();
-        if candidates[i].len() == 1 {
-            owner[i] = Some(candidates[i][0]);
-        }
-    }
-    let mut left: Vec<isize> = groups.iter().map(|g| g.count as isize).collect();
-    for o in owner.iter().flatten() {
-        left[*o] -= 1;
-    }
-    let mut ambiguous = 0;
-    for i in 0..n {
-        if owner[i].is_some() {
-            continue;
-        }
-        ambiguous += 1;
-        let holds_event = |g: usize| (0..n).any(|j| owner[j] == Some(g) && tags[j] == tags[i]);
-        let pool: Vec<usize> = if candidates[i].is_empty() {
-            (0..groups.len()).collect()
-        } else {
-            candidates[i].clone()
-        };
-        let choice = pool
-            .iter()
-            .copied()
-            .filter(|&g| left[g] > 0)
-            .max_by_key(|&g| (holds_event(g), left[g]));
-        let Some(g) = choice else {
-            return Err(format!("line {} fits no group with room left", i + 1));
-        };
-        owner[i] = Some(g);
-        left[g] -= 1;
-    }
-    if let Some(g) = left.iter().position(|&l| l != 0) {
-        return Err(format!(
-            "group {g} ({:?}) counts {} lines, {} matched it",
-            groups[g].template,
-            groups[g].count,
-            groups[g].count as isize - left[g]
-        ));
-    }
-    Ok(Membership {
-        group_of: owner.into_iter().map(|o| o.expect("assigned")).collect(),
-        ambiguous,
-    })
+    owner
+        .into_iter()
+        .enumerate()
+        .map(|(i, o)| o.ok_or_else(|| format!("line {} is listed by no group", i + 1)))
+        .collect()
 }
 
 #[derive(Clone, Debug, Default)]
@@ -897,7 +837,6 @@ struct Verdict {
     over_fold_hidden: usize,
     over_split: usize,
     false_text: usize,
-    ambiguous: usize,
     detail: String,
     hits: BTreeMap<String, u64>,
 }
@@ -952,16 +891,15 @@ fn evaluate(case: &Case, keep: &[usize]) -> Option<Verdict> {
         v.detail = out.stderr.trim_end().to_string();
         return Some(v);
     }
-    match membership(&lines, &events, &out.groups) {
+    match membership(lines.len(), &out.groups) {
         Err(why) => {
             v.class = "membership";
             v.detail = format!("membership unresolved: {why}");
         }
-        Ok(m) => {
-            v.ambiguous = m.ambiguous;
+        Ok(group_of) => {
             let mut by_group: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
             let mut by_event: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
-            for (i, &g) in m.group_of.iter().enumerate() {
+            for (i, &g) in group_of.iter().enumerate() {
                 by_group.entry(g).or_default().insert(events[i]);
                 by_event.entry(events[i]).or_default().insert(g);
             }
@@ -970,7 +908,7 @@ fn evaluate(case: &Case, keep: &[usize]) -> Option<Verdict> {
             let mut notes = Vec::new();
             let globs: Vec<Vec<Elem>> = out.groups.iter().map(|g| glob(&g.template)).collect();
             let mut false_in: BTreeMap<usize, String> = BTreeMap::new();
-            for (i, &g) in m.group_of.iter().enumerate() {
+            for (i, &g) in group_of.iter().enumerate() {
                 if false_in.contains_key(&g) {
                     continue;
                 }
@@ -1319,8 +1257,7 @@ fn synthetic_truth_holds_or_is_a_listed_failure() {
     };
 
     let mut tally: BTreeMap<CaseKind, (usize, usize)> = BTreeMap::new();
-    let (mut over_fold, mut over_split, mut false_text, mut ambiguous) =
-        (0usize, 0usize, 0usize, 0usize);
+    let (mut over_fold, mut over_split, mut false_text) = (0usize, 0usize, 0usize);
     let (mut golden_pass, mut golden_total) = (0usize, 0usize);
     let mut golden_fail: Vec<usize> = Vec::new();
     let mut hits: BTreeMap<String, u64> = BTreeMap::new();
@@ -1328,7 +1265,6 @@ fn synthetic_truth_holds_or_is_a_listed_failure() {
     let mut new_failures: Vec<usize> = Vec::new();
     let mut known_failures: Vec<usize> = Vec::new();
     for (i, (c, v)) in cases.iter().zip(&verdicts).enumerate() {
-        ambiguous += v.ambiguous;
         if c.origin == Origin::Golden {
             golden_total += 1;
             if v.pass {
@@ -1415,7 +1351,7 @@ fn synthetic_truth_holds_or_is_a_listed_failure() {
         fraction(CaseKind::D),
     );
     eprintln!(
-        "synthetic: golden-derived A {golden_pass}/{golden_total} (local only, not a verdict) · ambiguous lines {ambiguous} · {:.1}s",
+        "synthetic: golden-derived A {golden_pass}/{golden_total} (local only, not a verdict) · {:.1}s",
         started.elapsed().as_secs_f64()
     );
 
@@ -1458,7 +1394,6 @@ fn synthetic_truth_holds_or_is_a_listed_failure() {
         "over_fold_events": over_fold,
         "over_split_events": over_split,
         "false_text_templates": false_text,
-        "ambiguous_lines": ambiguous,
         "known": known_failures.iter().map(case_json).collect::<Vec<_>>(),
         "new": new_failures.iter().map(case_json).collect::<Vec<_>>(),
         "golden": {

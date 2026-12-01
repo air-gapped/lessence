@@ -170,6 +170,12 @@ impl PatternFolder {
             },
             variation,
             nearest: group.nearest.clone(),
+            #[cfg(feature = "test-hooks")]
+            members: self.reports_members.then(|| {
+                let mut members = group.member_line_nos.clone();
+                members.sort_unstable();
+                members
+            }),
         };
 
         Ok(serde_json::to_string(&record)?)
