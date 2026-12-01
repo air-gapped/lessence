@@ -20,20 +20,19 @@ b26ddbd, also present in v0.9.0. The hunt ran on 2026-11-29: 36 of 82 originals
 hold two kinds of message in one line, mostly a state word in a slot; the fix is
 docs/decisions/lessence-c1p4.md.)
 
-State 2026-12-01, evening. Done so far: a word position with 6 or fewer different words splits into one line per word (lessence-c1p4), also when the word is glued to a value by + # & ? : / * ~ % or a backtick (lessence-h9fu, lessence-l5cb), and a number after key= that names an action keeps its own line. Together slower by 18.5% since v0.9.0, accepted up to 20% because each fixed a false line.
+State 2026-12-01, night. Done so far: a word position with 6 or fewer different words splits into one line per word (lessence-c1p4), also when the word is glued to a value by + # & ? : / * ~ % or a backtick (lessence-h9fu, lessence-l5cb), and a number after key= that names an action keeps its own line. Together slower by 18.5% since v0.9.0, accepted up to 20% because each fixed a false line.
 
 Where the check stands:
 
-1. Planted test: 344 of 59,430 changes stayed hidden; the 11 real ones are fixed (lessence-l5cb), the rest are the test's own fault. Not re-run since.
+1. Planted test (rerun at 2b22ab2): 66 of 58,060 planted words stay hidden, none of them a hidden event. Each sits in a slot that holds more than 6 different words, so the rule folds it: 61 are listed in the slot's words, and 5 sit in slots of more than 64 words (user names, Kubernetes kinds), past what the JSON lists. --format json now lists every word of a folded slot up to 64.
 2. Agent test (run at 0edbadb): 7 wrong counts, all on the SSH log, where one event printed over two lines; no number lessence printed was wrong. Those lines now fold (lessence-l8rm), so the totals match grep -c, except a three-word user name that still prints apart (16 lines). Not re-run since.
 
 Also fixed: the variation line counted key=value pairs by type, not by value (lessence-3hut).
 
 Working on, in order:
 
-1. lessence-2uqi: fix the planted test, so its number means what it says.
-2. Re-run both checks on the current build.
-3. lessence-l8rm: the three-word name.
+1. Re-run the agent test on the current build (it runs many model sessions, so the owner starts it).
+2. lessence-l8rm: the three-word name.
 
 Stage 1 passes when the planted test finds no real hidden event and the agent test gives no wrong count of this kind.
 
