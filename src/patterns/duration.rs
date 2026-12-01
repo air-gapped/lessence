@@ -93,14 +93,24 @@ static HTTP_STATUS_REGEX: LazyLock<Regex> = LazyLock::new(|| {
 
 type MeasurementPass = fn(&mut String, &mut Vec<Token>);
 
+impl super::claims::Claimant for DurationDetector {
+    fn claims(value: &str) -> bool {
+        Self::is_one_duration(value) || WHOLE_SIZE_REGEX.is_match(value)
+    }
+}
+
 pub struct DurationDetector;
 
 impl DurationDetector {
-    /// Whether `value` is one size in any unit (`555KB`, `329MiB`, `2G`):
-    /// the shape this detector folds to `<SIZE>`, so a key-value pass leaves
-    /// it here and every unit reads alike.
-    pub(crate) fn is_size(value: &str) -> bool {
-        WHOLE_SIZE_REGEX.is_match(value)
+    /// Whether `value` ends in a digit and then `ms`, `us`, `ns` or `s`.
+    pub(crate) fn is_one_duration(value: &str) -> bool {
+        let digit_before = |unit: &str| {
+            value
+                .strip_suffix(unit)
+                .and_then(|rest| rest.chars().next_back())
+                .is_some_and(|c| c.is_ascii_digit())
+        };
+        ["ms", "us", "ns", "s"].into_iter().any(digit_before)
     }
 
     const PASSES_MOST_SPECIFIC_FIRST: [MeasurementPass; 8] = [

@@ -1,4 +1,4 @@
-use super::{Token, ValueType};
+use super::{Token, ValueType, claims};
 use regex::Regex;
 use std::sync::LazyLock;
 
@@ -197,11 +197,6 @@ impl KeyValueDetector {
         value.starts_with("<KEY_VALUE>")
     }
 
-    fn owned_by_duration_detector(value: &str) -> bool {
-        Self::classify_value_type(value) == ValueType::Duration
-            || super::duration::DurationDetector::is_size(value)
-    }
-
     fn apply_general_pattern(text: &mut String, tokens: &mut Vec<Token>, regex: &Regex) {
         if !ACCEPTABLE_PAIR_PREFILTER.is_match(text) || !Self::is_not_sql_statement(text) {
             return;
@@ -220,7 +215,7 @@ impl KeyValueDetector {
             let value = &text[value_start..value_end];
             if Self::already_folded(value)
                 || !Self::is_valid_key_value_pair(key, value)
-                || Self::owned_by_duration_detector(value)
+                || claims::owned_by_a_measurement(value)
             {
                 continue;
             }
@@ -276,21 +271,7 @@ impl KeyValueDetector {
             return ValueType::Percentage;
         }
 
-        if ["ms", "us", "ns"].iter().any(|unit| {
-            value
-                .strip_suffix(unit)
-                .and_then(|rest| rest.chars().next_back())
-                .is_some_and(|c| c.is_ascii_digit())
-        }) {
-            return ValueType::Duration;
-        }
-        if value.ends_with('s')
-            && value
-                .chars()
-                .rev()
-                .nth(1)
-                .is_some_and(|c| c.is_ascii_digit())
-        {
+        if claims::is_one_duration(value) {
             return ValueType::Duration;
         }
 
