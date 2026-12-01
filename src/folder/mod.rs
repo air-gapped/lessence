@@ -2823,10 +2823,9 @@ fn line_word_diffs(a: &LogLine, b: &LogLine) -> Option<usize> {
 
 fn plain_word_diffs_valued(a: &str, b: &str, value: &dyn Fn(&str) -> bool) -> Option<usize> {
     let mark = |w: &str| !w.bytes().any(|b| b.is_ascii_alphanumeric());
-    let (a_numbers, b_numbers) = (named_numbers(a), named_numbers(b));
     let numbers_differ = |x: &str, y: &str| {
         matches!(
-            (named_number(a, &a_numbers, x), named_number(b, &b_numbers, y)),
+            (named_number(a, x), named_number(b, y)),
             (Some(p), Some(q)) if p != q
         )
     };
@@ -3224,7 +3223,7 @@ fn placeholder_len(bytes: &[u8]) -> Option<usize> {
 /// `"x.io/decision":"allow"`), when that value is a plain letter word
 /// (`plain_letter_word`). A placeholder, a number, a path, an id or a host
 /// is a value: None. A bare number that names an action is a word of its
-/// line, not of its atom (`named_numbers`).
+/// line, not of its atom (`named_number`).
 fn atom_word(atom: &str) -> Option<&str> {
     if atom.contains('<') {
         return None;
@@ -3294,51 +3293,77 @@ fn holds_a_number(atom: &str) -> bool {
         || value == "<DECIMAL>"
 }
 
-/// The offsets in `text` of each whitespace word that is a number naming an
-/// action (decision 6 of docs/decisions/lessence-c1p4.md): a bare number
-/// after `key=` (`keyed_number`) that stands between two words, neither a
-/// number (`arch=c000003e syscall=59 success=yes`). Such a number is a word of the
-/// line, so the count across the log decides it as it decides any word: a
-/// few that recur split, many fold. A number beside another number is a
-/// measurement in a run of them (`Sys=<NUMBER> NumGC=10 Goroutines=<NUMBER>`,
-/// lessence-ssz) and stays a value, and so does one that opens or closes
-/// the line (`request failed id=3`), the place of an id or a result.
-fn named_numbers(text: &str) -> Vec<usize> {
-    let bytes = text.as_bytes();
-    if !bytes
-        .windows(2)
-        .any(|w| w[0] == b'=' && (w[1].is_ascii_digit() || w[1] == b'-'))
-    {
-        return Vec::new();
-    }
-    let words: Vec<&str> = text.split_ascii_whitespace().collect();
-    let numeric_end = |w: &str| atoms(w).last().is_some_and(|a| holds_a_number(a));
-    let numeric_start = |w: &str| atoms(w).first().is_some_and(|a| holds_a_number(a));
-    words
-        .iter()
-        .enumerate()
-        .filter(|&(i, w)| {
-            one_atom(w)
-                && keyed_number(w).is_some()
-                && i > 0
-                && !numeric_end(words[i - 1])
-                && words.get(i + 1).is_some_and(|next| !numeric_start(next))
-        })
-        .map(|(_, w)| w.as_ptr() as usize - text.as_ptr() as usize)
-        .collect()
-}
-
-/// The word a whitespace word of `text` holds as a named number
-/// (`named_numbers`, whose offsets `named` is), if it is one.
-fn named_number<'a>(text: &str, named: &[usize], word: &'a str) -> Option<&'a str> {
-    if named.is_empty() {
+/// The word a whitespace word of `text` holds as a number naming an
+/// action (decision 6 of docs/decisions/lessence-c1p4.md), if it is one: a
+/// bare number after `key=` (`keyed_number`) that stands between two words,
+/// neither a number (`arch=c000003e syscall=59 success=yes`). Such a number
+/// is a word of the line, so the count across the log decides it as it
+/// decides any word: a few that recur split, many fold. A number beside
+/// another number is a measurement in a run of them (`Sys=<NUMBER> NumGC=10
+/// Goroutines=<NUMBER>`, lessence-ssz) and stays a value, and so does one
+/// that opens or closes the line (`request failed id=3`), the place of an id
+/// or a result. `word` is a slice of `text` that starts where one of its
+/// whitespace words starts; only that word and its two neighbours are read,
+/// so a line is never split into a list of words for this.
+fn named_number<'a>(text: &str, word: &'a str) -> Option<&'a str> {
+    if !ends_in_a_keyed_number(word) {
         return None;
     }
+    let space = |c: char| c.is_ascii_whitespace();
+    let bytes = text.as_bytes();
     let at = (word.as_ptr() as usize).checked_sub(text.as_ptr() as usize)?;
-    named
-        .binary_search(&at)
-        .ok()
-        .and_then(|_| keyed_number(word))
+    if at == 0 || at >= bytes.len() || !bytes[at - 1].is_ascii_whitespace() {
+        return None;
+    }
+    let end = bytes[at..]
+        .iter()
+        .position(u8::is_ascii_whitespace)
+        .map_or(bytes.len(), |n| at + n);
+    let whole = &text[at..end];
+    if !one_atom(whole) || keyed_number(whole).is_none() {
+        return None;
+    }
+    let before = text[..at].trim_end_matches(space);
+    let previous = &before[before.rfind(space).map_or(0, |i| i + 1)..];
+    let after = text[end..].trim_start_matches(space);
+    let next = &after[..after.find(space).unwrap_or(after.len())];
+    let numeric_end = atoms(previous).last().is_some_and(|a| holds_a_number(a));
+    let numeric_start = atoms(next).first().is_some_and(|a| holds_a_number(a));
+    (!previous.is_empty() && !next.is_empty() && !numeric_end && !numeric_start)
+        .then(|| keyed_number(word))
+        .flatten()
+}
+
+/// Whether a word ends the way every `keyed_number` ends: `=`, any `-`,
+/// digits, then only marks (`syscall=59`, `exit=-2"`). Read from the end
+/// without splitting the word, so most words are passed over at once.
+fn ends_in_a_keyed_number(word: &str) -> bool {
+    let bytes = word.as_bytes();
+    let mut i = bytes.len();
+    while i > 0 && !bytes[i - 1].is_ascii_alphanumeric() {
+        i -= 1;
+    }
+    let digits_end = i;
+    while i > 0 && bytes[i - 1].is_ascii_digit() {
+        i -= 1;
+    }
+    if i == digits_end {
+        return false;
+    }
+    while i > 0 && bytes[i - 1] == b'-' {
+        i -= 1;
+    }
+    i > 0 && bytes[i - 1] == b'='
+}
+
+/// The offsets in `text` of each whitespace word that is a number naming an
+/// action (`named_number`).
+#[cfg(test)]
+fn named_numbers(text: &str) -> Vec<usize> {
+    text.split_ascii_whitespace()
+        .filter(|w| named_number(text, w).is_some())
+        .map(|w| w.as_ptr() as usize - text.as_ptr() as usize)
+        .collect()
 }
 
 /// Two or more parts joined by `/` that name the event: compact letter
@@ -3609,15 +3634,15 @@ fn event_words_differ(a: &LogLine, b: &LogLine) -> bool {
         ours.split_ascii_whitespace(),
         theirs.split_ascii_whitespace(),
     );
-    let (our_numbers, their_numbers) = (named_numbers(ours), named_numbers(theirs));
-    xs.clone().count() == ys.clone().count() && xs.zip(ys).any(|(x, y)| {
-        x != y
-            && (atoms_differ(x, a, y, b)
-                || matches!(
-                    (named_number(ours, &our_numbers, x), named_number(theirs, &their_numbers, y)),
-                    (Some(p), Some(q)) if p != q
-                ))
-    })
+    xs.clone().count() == ys.clone().count()
+        && xs.zip(ys).any(|(x, y)| {
+            x != y
+                && (atoms_differ(x, a, y, b)
+                    || matches!(
+                        (named_number(ours, x), named_number(theirs, y)),
+                        (Some(p), Some(q)) if p != q
+                    ))
+        })
 }
 
 /// The line as the word test reads it: each `<QUOTED_STRING>` whose original
@@ -3746,11 +3771,10 @@ fn word_seats(line: &LogLine, group: u32, seats: &mut Vec<(u64, u64, u32)>) {
     let mut masks: ahash::AHashMap<&str, u64> = ahash::AHashMap::new();
     let mut values: Vec<u64> = Vec::new();
     let text = quoted_words_shown(line);
-    let named = named_numbers(text);
     for token in text.split_ascii_whitespace() {
         let parts = atoms(token);
         let lone_value = parts.len() == 1;
-        let named_word = named_number(text, &named, token);
+        let named_word = named_number(text, token);
         for part in parts {
             let word = line_word(line, part).or(named_word);
             let skeleton = atom_skeleton(part, word);

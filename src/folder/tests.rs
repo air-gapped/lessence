@@ -9966,11 +9966,10 @@ fn a_keyed_number_among_words_names_and_one_among_numbers_measures() {
     );
     assert_eq!(named("id=3 request failed"), Vec::<&str>::new());
     let text = "call syscall=59 done";
-    let offsets = named_numbers(text);
     let word = text.split_ascii_whitespace().nth(1).unwrap();
-    assert_eq!(named_number(text, &offsets, word), Some("syscall=59"));
+    assert_eq!(named_number(text, word), Some("syscall=59"));
     let other = text.split_ascii_whitespace().next().unwrap();
-    assert_eq!(named_number(text, &offsets, other), None);
+    assert_eq!(named_number(text, other), None);
 }
 
 fn audit_record(syscall: u32, pid: u32) -> String {
