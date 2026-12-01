@@ -1869,7 +1869,16 @@ fn a_word_is_what_an_atom_holds_after_its_punctuation_and_key() {
     assert_eq!(atom_word("**VERDICT:"), Some("VERDICT"));
     assert_eq!(atom_word("there..."), Some("there"));
     assert_eq!(atom_word("cart-sidecar"), Some("cart-sidecar"));
-    assert_eq!(atom_word(r#""arguments":"5""#), None, "a number is a value");
+    assert_eq!(
+        atom_word(r#""arguments":"5""#),
+        None,
+        "a quoted number is a value"
+    );
+    assert_eq!(
+        atom_word("syscall=59"),
+        None,
+        "a number is a word of its line, not of its atom"
+    );
     assert_eq!(atom_word("n1"), None, "a digit makes a value");
     assert_eq!(atom_word("ea879e28fb07e6b"), None);
     assert_eq!(atom_word(r#""/var/lib/x""#), None);
@@ -9891,6 +9900,139 @@ fn a_varying_value_keeps_the_comma_and_the_next_key_after_an_escaped_url() {
             .contains(r#""logger":<VARIES>,"msg":"Failed to watch""#),
         "{}",
         f.buffer[0].template()
+    );
+}
+
+#[test]
+fn a_bare_number_after_key_equals_is_read_with_its_key() {
+    assert_eq!(keyed_number("syscall=59"), Some("syscall=59"));
+    assert_eq!(keyed_number("exit=-2"), Some("exit=-2"));
+    assert_eq!(
+        keyed_number(r#""code":3"#),
+        None,
+        "a key: number is JSON or a count"
+    );
+    assert_eq!(
+        keyed_number(r#""arguments":"5""#),
+        None,
+        "a quoted number is text"
+    );
+    assert_eq!(keyed_number(r#"response="count:0"#), None);
+    assert_eq!(
+        keyed_number("59"),
+        None,
+        "a number without a key is a value"
+    );
+    assert_eq!(keyed_number("osd.4"), None, "a numbered copy is a value");
+    assert_eq!(
+        keyed_number("syscall=59a"),
+        None,
+        "a number glued to letters"
+    );
+}
+
+#[test]
+fn a_keyed_number_among_words_names_and_one_among_numbers_measures() {
+    fn named(text: &str) -> Vec<&str> {
+        named_numbers(text)
+            .into_iter()
+            .map(|at| text[at..].split_ascii_whitespace().next().unwrap())
+            .collect()
+    }
+    assert_eq!(
+        named("arch=c000003e syscall=59 success=yes exit=0 pid=<PID>"),
+        ["syscall=59", "exit=0"]
+    );
+    assert_eq!(
+        named("Alloc=<NUMBER> Sys=<NUMBER> NumGC=10 Goroutines=<NUMBER>"),
+        Vec::<&str>::new(),
+        "a run of numbers is a metrics dump (lessence-ssz)"
+    );
+    assert_eq!(
+        named("lag=12 NumGC=10 ok"),
+        Vec::<&str>::new(),
+        "a number before it"
+    );
+    assert_eq!(
+        named("ok NumGC=10 7"),
+        Vec::<&str>::new(),
+        "a number after it"
+    );
+    assert_eq!(named("osd.4 down"), Vec::<&str>::new());
+    assert_eq!(
+        named("request failed id=3"),
+        Vec::<&str>::new(),
+        "a number that closes the line is a value"
+    );
+    assert_eq!(named("id=3 request failed"), Vec::<&str>::new());
+    let text = "call syscall=59 done";
+    let offsets = named_numbers(text);
+    let word = text.split_ascii_whitespace().nth(1).unwrap();
+    assert_eq!(named_number(text, &offsets, word), Some("syscall=59"));
+    let other = text.split_ascii_whitespace().next().unwrap();
+    assert_eq!(named_number(text, &offsets, other), None);
+}
+
+fn audit_record(syscall: u32, pid: u32) -> String {
+    format!(
+        "type=SYSCALL msg=audit(1797522867.{pid}:{pid}): arch=c000003e syscall={syscall} success=yes exit=0 pid={pid} comm=\"bash\""
+    )
+}
+
+#[test]
+fn a_few_numbers_under_one_key_split_and_many_fold() {
+    let few: Vec<String> = [59, 54, 42, 59, 54, 42]
+        .iter()
+        .zip(3000..)
+        .map(|(n, pid)| audit_record(*n, pid))
+        .collect();
+    let mut f = fold_texts(&few.iter().map(String::as_str).collect::<Vec<_>>());
+    fold_word_families_now(&mut f);
+    let templates: Vec<String> = f.buffer.iter().map(|g| g.template().to_string()).collect();
+    assert_eq!(
+        templates.len(),
+        3,
+        "three system calls, three events: {templates:?}"
+    );
+    for n in [59, 54, 42] {
+        assert!(
+            templates
+                .iter()
+                .any(|t| t.contains(&format!(" syscall={n} "))),
+            "syscall={n} keeps its own line: {templates:?}"
+        );
+    }
+    let many: Vec<String> = (40..47)
+        .zip(4000..)
+        .map(|(n, pid)| audit_record(n, pid))
+        .collect();
+    let mut f = fold_texts(&many.iter().map(String::as_str).collect::<Vec<_>>());
+    fold_word_families_now(&mut f);
+    let templates: Vec<String> = f.buffer.iter().map(|g| g.template().to_string()).collect();
+    assert_eq!(
+        templates.len(),
+        1,
+        "seven numbers, past MAX_EVENT_WORDS, fold: {templates:?}"
+    );
+    assert!(templates[0].contains(" syscall=<VARIES> "), "{templates:?}");
+}
+
+#[test]
+fn numbered_copies_of_one_program_still_fold() {
+    let mut f = fold_texts(&[
+        "ceph-mon: osd.1 reported failed by osd.9",
+        "ceph-mon: osd.4 reported failed by osd.9",
+        "ceph-mon: osd.1 reported failed by osd.9",
+    ]);
+    fold_word_families_now(&mut f);
+    assert_eq!(
+        f.buffer.len(),
+        1,
+        "{:?}",
+        f.buffer
+            .iter()
+            .map(PatternGroup::template)
+            .collect::<Vec<_>>()
     );
 }
 

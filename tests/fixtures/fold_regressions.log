@@ -7047,7 +7047,7 @@ quota poquatave namespace=givik-gortorkoqua cpu=3713m memory=97KiB used=26%
 2026-12-25T03:13:29.593 [cache] [grpc] upstream limmel in 304ms
 2026-12-25T03:13:31.095 [db] [scheduler] upstream limmel in 46.9s
 
-##TODO lessence-c1p4 groups=2
+##CASE lessence-c1p4 groups=2
 ##WHY synthetic C c6-syscall: decision 6: syscall=59, 54 and 42 name different actions, three events
 ##WHY over-fold: "type=SYSCALL msg=audit(<TIMESTAMP>:<NUMBER>): arch=<HASH> syscall=<VARIES> success=yes exit=0 pid=<PID> comm=\"bash\"" holds 2 events
 ##FROM synthetic C c6-syscall seed 0x5eed0001, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 29 to 6 lines

@@ -2823,7 +2823,16 @@ fn line_word_diffs(a: &LogLine, b: &LogLine) -> Option<usize> {
 
 fn plain_word_diffs_valued(a: &str, b: &str, value: &dyn Fn(&str) -> bool) -> Option<usize> {
     let mark = |w: &str| !w.bytes().any(|b| b.is_ascii_alphanumeric());
-    let differs = |x: &str, y: &str| (mark(x) && mark(y)) || token_words_differ(x, y, value);
+    let (a_numbers, b_numbers) = (named_numbers(a), named_numbers(b));
+    let numbers_differ = |x: &str, y: &str| {
+        matches!(
+            (named_number(a, &a_numbers, x), named_number(b, &b_numbers, y)),
+            (Some(p), Some(q)) if p != q
+        )
+    };
+    let differs = |x: &str, y: &str| {
+        (mark(x) && mark(y)) || token_words_differ(x, y, value) || numbers_differ(x, y)
+    };
     let lone = |x: &str| {
         let is_word = |atom: &str| atom_word(atom).is_some_and(|word| !value(word));
         if one_atom(x) {
@@ -3181,7 +3190,8 @@ fn placeholder_len(bytes: &[u8]) -> Option<usize> {
 /// (`op=login`, `"kind":"Event"`, `mpm_prefork:notice`,
 /// `"x.io/decision":"allow"`), when that value is a plain letter word
 /// (`plain_letter_word`). A placeholder, a number, a path, an id or a host
-/// is a value: None.
+/// is a value: None. A bare number that names an action is a word of its
+/// line, not of its atom (`named_numbers`).
 fn atom_word(atom: &str) -> Option<&str> {
     if atom.contains('<') {
         return None;
@@ -3213,6 +3223,89 @@ fn atom_word(atom: &str) -> Option<&str> {
         plain_letter_word(readable)
     };
     word.then_some(value)
+}
+
+/// A bare number after `key=`, read with its key as one word (`syscall=59`,
+/// `exit=-2`). A number under a `key:` (JSON, `count:0`), a quoted one
+/// (`"arguments":"5"`), one glued to letters (`osd.4`, a copy of one
+/// program, decision 5) or one without a key stays a value.
+fn keyed_number(atom: &str) -> Option<&str> {
+    let (key, value) = key_and_value(atom);
+    if key.is_empty() || value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let start = key.as_ptr() as usize - atom.as_ptr() as usize;
+    let at = value.as_ptr() as usize - atom.as_ptr() as usize;
+    atom[..at]
+        .trim_end_matches('-')
+        .ends_with('=')
+        .then(|| &atom[start..at + value.len()])
+}
+
+/// Whether a whitespace word holds a number as its value at the side that
+/// faces its neighbour: `Sys=<NUMBER>`, `lag=12`, `5`.
+fn holds_a_number(atom: &str) -> bool {
+    let value = atom
+        .rsplit(['=', ':'])
+        .next()
+        .unwrap_or(atom)
+        .trim_matches(|c: char| {
+            matches!(
+                c,
+                '"' | '\'' | '\\' | ',' | ';' | '{' | '}' | '[' | ']' | '(' | ')'
+            )
+        });
+    let digits = value.strip_prefix('-').unwrap_or(value);
+    (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+        || value == "<NUMBER>"
+        || value == "<DECIMAL>"
+}
+
+/// The offsets in `text` of each whitespace word that is a number naming an
+/// action (decision 6 of docs/decisions/lessence-c1p4.md): a bare number
+/// after `key=` (`keyed_number`) that stands between two words, neither a
+/// number (`arch=c000003e syscall=59 success=yes`). Such a number is a word of the
+/// line, so the count across the log decides it as it decides any word: a
+/// few that recur split, many fold. A number beside another number is a
+/// measurement in a run of them (`Sys=<NUMBER> NumGC=10 Goroutines=<NUMBER>`,
+/// lessence-ssz) and stays a value, and so does one that opens or closes
+/// the line (`request failed id=3`), the place of an id or a result.
+fn named_numbers(text: &str) -> Vec<usize> {
+    let bytes = text.as_bytes();
+    if !bytes
+        .windows(2)
+        .any(|w| w[0] == b'=' && (w[1].is_ascii_digit() || w[1] == b'-'))
+    {
+        return Vec::new();
+    }
+    let words: Vec<&str> = text.split_ascii_whitespace().collect();
+    let numeric_end = |w: &str| atoms(w).last().is_some_and(|a| holds_a_number(a));
+    let numeric_start = |w: &str| atoms(w).first().is_some_and(|a| holds_a_number(a));
+    words
+        .iter()
+        .enumerate()
+        .filter(|&(i, w)| {
+            one_atom(w)
+                && keyed_number(w).is_some()
+                && i > 0
+                && !numeric_end(words[i - 1])
+                && words.get(i + 1).is_some_and(|next| !numeric_start(next))
+        })
+        .map(|(_, w)| w.as_ptr() as usize - text.as_ptr() as usize)
+        .collect()
+}
+
+/// The word a whitespace word of `text` holds as a named number
+/// (`named_numbers`, whose offsets `named` is), if it is one.
+fn named_number<'a>(text: &str, named: &[usize], word: &'a str) -> Option<&'a str> {
+    if named.is_empty() {
+        return None;
+    }
+    let at = (word.as_ptr() as usize).checked_sub(text.as_ptr() as usize)?;
+    named
+        .binary_search(&at)
+        .ok()
+        .and_then(|_| keyed_number(word))
 }
 
 /// Two or more parts joined by `/` that name the event: compact letter
@@ -3483,8 +3576,15 @@ fn event_words_differ(a: &LogLine, b: &LogLine) -> bool {
         ours.split_ascii_whitespace(),
         theirs.split_ascii_whitespace(),
     );
-    xs.clone().count() == ys.clone().count()
-        && xs.zip(ys).any(|(x, y)| x != y && atoms_differ(x, a, y, b))
+    let (our_numbers, their_numbers) = (named_numbers(ours), named_numbers(theirs));
+    xs.clone().count() == ys.clone().count() && xs.zip(ys).any(|(x, y)| {
+        x != y
+            && (atoms_differ(x, a, y, b)
+                || matches!(
+                    (named_number(ours, &our_numbers, x), named_number(theirs, &their_numbers, y)),
+                    (Some(p), Some(q)) if p != q
+                ))
+    })
 }
 
 /// The line as the word test reads it: each `<QUOTED_STRING>` whose original
@@ -3613,11 +3713,13 @@ fn word_seats(line: &LogLine, group: u32, seats: &mut Vec<(u64, u64, u32)>) {
     let mut masks: ahash::AHashMap<&str, u64> = ahash::AHashMap::new();
     let mut values: Vec<u64> = Vec::new();
     let text = quoted_words_shown(line);
+    let named = named_numbers(text);
     for token in text.split_ascii_whitespace() {
         let parts = atoms(token);
         let lone_value = parts.len() == 1;
+        let named_word = named_number(text, &named, token);
         for part in parts {
-            let word = line_word(line, part);
+            let word = line_word(line, part).or(named_word);
             let skeleton = atom_skeleton(part, word);
             whole = whole.wrapping_add(skeleton.wrapping_mul(weight));
             let delta = MASKED.wrapping_sub(skeleton).wrapping_mul(weight);
