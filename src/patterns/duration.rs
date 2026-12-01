@@ -1,4 +1,5 @@
 use super::Token;
+use super::claims::{SIZE_WITH_A_BARE_UNIT_LETTER, SIZE_WITH_A_UNIT_WORD};
 use regex::{Captures, Regex};
 use std::sync::LazyLock;
 
@@ -62,19 +63,9 @@ static K8S_DURATION_FIELD_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
-const SIZE_WITH_A_UNIT_WORD: &str = r"\b\d+(?:\.\d+)?\s*(?:bytes?|[KMGT]?i?B)\b";
-const SIZE_WITH_A_BARE_UNIT_LETTER: &str = r"\b\d+(?:\.\d+)?[KMGT]i?\b";
-
 static SIZE_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(
         "{SIZE_WITH_A_UNIT_WORD}|{SIZE_WITH_A_BARE_UNIT_LETTER}"
-    ))
-    .unwrap()
-});
-
-static WHOLE_SIZE_REGEX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(
-        "^(?:{SIZE_WITH_A_UNIT_WORD}|{SIZE_WITH_A_BARE_UNIT_LETTER})$"
     ))
     .unwrap()
 });
@@ -93,26 +84,9 @@ static HTTP_STATUS_REGEX: LazyLock<Regex> = LazyLock::new(|| {
 
 type MeasurementPass = fn(&mut String, &mut Vec<Token>);
 
-impl super::claims::Claimant for DurationDetector {
-    fn claims(value: &str) -> bool {
-        Self::is_one_duration(value) || WHOLE_SIZE_REGEX.is_match(value)
-    }
-}
-
 pub struct DurationDetector;
 
 impl DurationDetector {
-    /// Whether `value` ends in a digit and then `ms`, `us`, `ns` or `s`.
-    pub(crate) fn is_one_duration(value: &str) -> bool {
-        let digit_before = |unit: &str| {
-            value
-                .strip_suffix(unit)
-                .and_then(|rest| rest.chars().next_back())
-                .is_some_and(|c| c.is_ascii_digit())
-        };
-        ["ms", "us", "ns", "s"].into_iter().any(digit_before)
-    }
-
     const PASSES_MOST_SPECIFIC_FIRST: [MeasurementPass; 8] = [
         Self::fold_iso_durations,
         Self::fold_duration_fields_keeping_their_key,
