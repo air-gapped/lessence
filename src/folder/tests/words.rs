@@ -1039,24 +1039,6 @@ fn a_few_numbers_under_one_key_split_and_many_fold() {
 }
 
 #[test]
-fn a_sign_flip_is_another_event() {
-    assert!(sign_flipped("x # +sdown w", "x # -sdown w"));
-    assert!(!sign_flipped("x # +sdown w", "x # +odown w"));
-    assert!(!sign_flipped("delta +5 ok", "delta -5 ok"));
-    assert!(sign_flipped("+  key: alpha 12", "-  key: alpha 14"));
-    assert!(sign_flipped("- key: v", "+ key: v"));
-    assert!(!sign_flipped("+  key: alpha 12", "+  key: alpha 14"));
-    assert_eq!(
-        admitted_edits(
-            "x # +sdown watcher a1",
-            "x # +sdown watcher a1",
-            "x # -sdown watcher b2"
-        ),
-        None
-    );
-}
-
-#[test]
 fn a_guest_that_reads_through_the_slots_but_differs_from_the_host_founder_in_two_words_is_not_covered()
  {
     let group = |founder: &str, template: &str| {

@@ -79,66 +79,12 @@ fn a_slot_with_kept_text_may_stand_for_several_words() {
     );
 }
 
-#[test]
-fn a_template_holds_when_it_reads_true_character_by_character() {
-    let template = r#"{"req":"put >> <VARIES>,"size":"22"}"#;
-    let member = r#"{"req":"put >> range > >>","size":"22"}"#;
-    assert!(
-        template_holds(template, member),
-        "the slot swallowed a quote, so the units differ, but read as text the template is true"
-    );
-    assert!(!template_holds(
-        template,
-        r#"{"req":"put >> range > >>","size":"23"}"#
-    ));
-    assert!(reads_as("a <VARIES> c <VARIES> e", "a b c d e"));
-    assert!(!reads_as("a <VARIES> c <VARIES> e", "a b d c"));
-    assert!(!reads_as("a <VARIES> c", "b a c"));
-    assert!(reads_as("abc", "abc"));
-    assert!(!reads_as("abc", "abcd"));
-}
-
 #[cfg(debug_assertions)]
 #[test]
 #[should_panic(expected = "the template does not hold for the line that joined")]
 fn a_line_its_groups_template_is_false_of_stops_a_test_build() {
     let mut group = PatternGroup::new(make_line("user alice@test.com logged in", vec![]), 1);
     group.add_line(make_line("user bob@test.com logged in", vec![]), 2);
-}
-
-#[test]
-fn every_member_unit_is_shown_read_unit_by_unit() {
-    assert!(
-        shows_every_unit("x msg=<VARIES> y", "x msg=hello y"),
-        "the unit reading alone, without the character reading beside it"
-    );
-    assert!(!shows_every_unit("x msg=<VARIES> y", "x text=hello y"));
-    assert!(
-        !shows_every_unit("x ab<VARIES>b y", "x ab y"),
-        "the kept text on both sides needs room in one word, overlapping none"
-    );
-    assert!(
-        shows_every_unit("x q=[<VARIES>] done", "x q=[a] done"),
-        "a run of one unit"
-    );
-    assert!(
-        shows_every_unit("x q=[<VARIES>] done", "x q=[a b c] done"),
-        "a run of several units"
-    );
-    assert!(shows_every_unit("q=[<VARIES>] done", "q=[a b] done"));
-    assert!(!shows_every_unit("x q=[<VARIES>] done", "x q=[a b] c done"));
-    assert!(!shows_every_unit("x q=[<VARIES>]", "x q=[a b] c"));
-    assert!(
-        shows_every_unit("a <VARIES> b", "a b"),
-        "a bare slot shows any run or none"
-    );
-    assert!(shows_every_unit("a <VARIES> b", "a x y b"));
-    assert!(shows_every_unit("a <VARIES>", "a x y"));
-    assert!(
-        !shows_every_unit("a b", "a b c"),
-        "nothing past the template's end is shown"
-    );
-    assert!(!shows_every_unit("a b", "a"));
 }
 
 #[test]

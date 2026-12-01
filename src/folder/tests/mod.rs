@@ -130,12 +130,6 @@ fn sanitized(spec: &str) -> Option<crate::sanitize::Sanitizer> {
         .map(|z| z.with_test_key(7))
 }
 
-fn marked(template: &str, member: &str) -> String {
-    let mut t = template.to_string();
-    apply_edits(&mut t, &template_edits(template, member).unwrap());
-    t
-}
-
 /// One founder's lines whose two word slots each hold more than
 /// MAX_EVENT_WORDS words: the founder, each other name with the first state,
 /// the first name with each other state. At the finish the group reads
@@ -184,21 +178,6 @@ fn summary_json(f: &PatternFolder) -> serde_json::Value {
     f.print_summary_json(&mut buf, std::time::Duration::ZERO)
         .unwrap();
     serde_json::from_slice(&buf).unwrap()
-}
-
-fn shifted_lines(left_len: usize, right_len: usize, shift: isize) -> (Vec<String>, Vec<String>) {
-    let lead = |n: usize| (0..n).map(|i| format!("new{i}"));
-    let word = |i: usize| format!("w{i}");
-    let k = shift.unsigned_abs();
-    if shift >= 0 {
-        let left = (0..left_len).map(word).collect();
-        let right = lead(k).chain((0..right_len - k).map(word)).collect();
-        (left, right)
-    } else {
-        let left = lead(k).chain((0..left_len - k).map(word)).collect();
-        let right = (0..right_len).map(word).collect();
-        (left, right)
-    }
 }
 
 fn plain_line(s: &str) -> LogLine {
