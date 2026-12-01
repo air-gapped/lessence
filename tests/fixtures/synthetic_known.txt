@@ -19,5 +19,5 @@ B	lease-renew+glued	lessence-l5cb	a word glued to a value by a colon folds with 
 B	quota-check	lessence-ij4y	a value slot with more than 6 values prints one line per value
 B	upstream-answer	lessence-ij4y	a value slot with more than 6 values prints one line per value
 C	c6-syscall	lessence-c1p4	decision 6: syscall=59/54/42 fold into one syscall=<VARIES> line
-coverage	json	untracked	pattern_hits.json stays 0 by default: the path detector takes &Event{ObjectMeta:...} before the json detector
-D	order-quota	untracked	the fold depends on line order
+coverage	json	lessence-ihd9	pattern_hits.json stays 0 by default: the path detector takes &Event{ObjectMeta:...} before the json detector
+D	order-quota	lessence-m8g9	the fold depends on line order
