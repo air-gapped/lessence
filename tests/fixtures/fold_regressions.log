@@ -7218,3 +7218,59 @@ callback :: <https://vikdralim.miraxrax.net/zegi/lulu/viklim/raxpenlupen?page=53
 2026-03-06T10:00:00Z quota check tenant=orvale used=47% state=ok
 2026-03-07T10:00:00Z quota check tenant=orvale used=54% state=ok
 2026-03-08T10:00:00Z quota check tenant=orvale used=61% state=ok
+
+##CASE lessence-l8rm groups=1
+##WHY a name equal to the word before it ("invalid user user") is one more name in a slot of many names, not an event of its own
+##WHY under-fold: "Disconnected from invalid user user" printed apart from "Disconnected from invalid user <VARIES>"
+##FROM invented sshd lines for bead lessence-l8rm
+Mar 03 10:10:00 gate sshd[4100]: Disconnected from invalid user marlo 10.20.0.1 port 40100 [preauth]
+Mar 03 10:11:01 gate sshd[4107]: Disconnected from invalid user user 10.21.37.54 port 40137 [preauth]
+Mar 03 10:12:02 gate sshd[4114]: Disconnected from invalid user tessa 10.22.74.107 port 40174 [preauth]
+Mar 03 10:13:03 gate sshd[4121]: Disconnected from invalid user quillon 10.23.111.160 port 40211 [preauth]
+Mar 03 10:14:04 gate sshd[4128]: Disconnected from invalid user brannoc 10.24.148.213 port 40248 [preauth]
+Mar 03 10:15:05 gate sshd[4135]: Disconnected from invalid user user 10.25.185.16 port 40285 [preauth]
+Mar 03 10:16:06 gate sshd[4142]: Disconnected from invalid user ysolde 10.26.222.69 port 40322 [preauth]
+Mar 03 10:17:07 gate sshd[4149]: Disconnected from invalid user perrin 10.27.9.122 port 40359 [preauth]
+Mar 03 10:18:08 gate sshd[4156]: Disconnected from invalid user wendell 10.28.46.175 port 40396 [preauth]
+Mar 03 10:19:09 gate sshd[4163]: Disconnected from invalid user corvin 10.29.83.228 port 40433 [preauth]
+
+##CASE lessence-l8rm groups=1
+##WHY decision 4: six plain names and the numbered copies probe1 and probe2 are seven different names, past the cutoff, so the slot folds
+##WHY under-fold: each of the six plain names printed on its own line beside the numbered name
+##FROM invented sshd lines for bead lessence-l8rm
+Mar 03 11:10:00 gate sshd[5100]: error: maximum authentication attempts exceeded for invalid user ftpgate from 10.20.0.1 port 41100 ssh2 [preauth]
+Mar 03 11:11:01 gate sshd[5107]: error: maximum authentication attempts exceeded for invalid user alder from 10.21.37.54 port 41137 ssh2 [preauth]
+Mar 03 11:12:02 gate sshd[5114]: error: maximum authentication attempts exceeded for invalid user visitor from 10.22.74.107 port 41174 ssh2 [preauth]
+Mar 03 11:13:03 gate sshd[5121]: error: maximum authentication attempts exceeded for invalid user orcl from 10.23.111.160 port 41211 ssh2 [preauth]
+Mar 03 11:14:04 gate sshd[5128]: error: maximum authentication attempts exceeded for invalid user guest from 10.24.148.213 port 41248 ssh2 [preauth]
+Mar 03 11:15:05 gate sshd[5135]: error: maximum authentication attempts exceeded for invalid user dunmore from 10.25.185.16 port 41285 ssh2 [preauth]
+Mar 03 11:16:06 gate sshd[5142]: error: maximum authentication attempts exceeded for invalid user probe1 from 10.26.222.69 port 41322 ssh2 [preauth]
+Mar 03 11:17:07 gate sshd[5149]: error: maximum authentication attempts exceeded for invalid user probe2 from 10.27.9.122 port 41359 ssh2 [preauth]
+Mar 03 11:18:08 gate sshd[5156]: error: maximum authentication attempts exceeded for invalid user alder from 10.28.46.175 port 41396 ssh2 [preauth]
+
+##CASE lessence-l8rm groups=1
+##WHY both causes on one slot: the name "user" and the numbered copies count as names of the slot, past the cutoff
+##FROM invented sshd lines for bead lessence-l8rm
+Mar 03 11:10:00 gate sshd[5100]: error: maximum authentication attempts exceeded for invalid user ftpgate from 10.20.0.1 port 41100 ssh2 [preauth]
+Mar 03 11:11:01 gate sshd[5107]: error: maximum authentication attempts exceeded for invalid user user from 10.21.37.54 port 41137 ssh2 [preauth]
+Mar 03 11:12:02 gate sshd[5114]: error: maximum authentication attempts exceeded for invalid user visitor from 10.22.74.107 port 41174 ssh2 [preauth]
+Mar 03 11:13:03 gate sshd[5121]: error: maximum authentication attempts exceeded for invalid user orcl from 10.23.111.160 port 41211 ssh2 [preauth]
+Mar 03 11:14:04 gate sshd[5128]: error: maximum authentication attempts exceeded for invalid user guest from 10.24.148.213 port 41248 ssh2 [preauth]
+Mar 03 11:15:05 gate sshd[5135]: error: maximum authentication attempts exceeded for invalid user dunmore from 10.25.185.16 port 41285 ssh2 [preauth]
+Mar 03 11:16:06 gate sshd[5142]: error: maximum authentication attempts exceeded for invalid user probe1 from 10.26.222.69 port 41322 ssh2 [preauth]
+Mar 03 11:17:07 gate sshd[5149]: error: maximum authentication attempts exceeded for invalid user probe2 from 10.27.9.122 port 41359 ssh2 [preauth]
+Mar 03 11:18:08 gate sshd[5156]: error: maximum authentication attempts exceeded for invalid user user from 10.28.46.175 port 41396 ssh2 [preauth]
+Mar 03 11:19:09 gate sshd[5163]: error: maximum authentication attempts exceeded for invalid user guest from 10.29.83.228 port 41433 ssh2 [preauth]
+
+##CASE lessence-l8rm groups=3 holds-on-base
+##WHY decision 1 and 5: numbered copies of one name (node01 to node05) count once, so Busy and Reject stay two events beside them
+##FROM invented relay lines for bead lessence-l8rm
+2026-04-01T08:00:00Z relay[311]: uplink Server Busy reported
+2026-04-02T08:00:01Z relay[311]: uplink Server Busy reported
+2026-04-03T08:00:02Z relay[311]: uplink Server Reject reported
+2026-04-04T08:00:03Z relay[311]: uplink Server node01 reported
+2026-04-05T08:00:04Z relay[311]: uplink Server node02 reported
+2026-04-06T08:00:05Z relay[311]: uplink Server node03 reported
+2026-04-07T08:00:06Z relay[311]: uplink Server node04 reported
+2026-04-08T08:00:07Z relay[311]: uplink Server node05 reported
+2026-04-09T08:00:08Z relay[311]: uplink Server Busy reported

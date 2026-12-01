@@ -184,10 +184,11 @@ pub(super) const A_VALUE_SEAT: u64 = 0;
 /// holds the word masked, the word, the group). A slot is every place a
 /// line shows its word (`"name":"orbit"` and `\"orbit\" not found`), so
 /// founders that share the first differ in that slot only, and the seats
-/// of a family count its distinct words. A whitespace word that is one
-/// value (`caja01`, `PF_INET6`) takes a value seat at its place, so once
-/// the words of that slot fold, the founders holding a value there fold
-/// with them. The masked line is a sum over the atoms, so masking costs
+/// of a family count its distinct words; a word in several atoms also takes
+/// a seat at each (`invalid user user`). A whitespace word that is one
+/// value (`caja01`, `PF_INET6`) takes a value seat at its place, counted
+/// as a word when it is a name (`value_word`), so once the words of that
+/// slot fold, the founders holding a value there fold with them. The masked line is a sum over the atoms, so masking costs
 /// only the atoms masked: O(atoms).
 pub(super) fn word_seats(line: &LogLine, group: u32, seats: &mut Vec<(u64, u64, u32)>) {
     const ODD: u64 = 0x9e37_79b9_7f4a_7c15;
@@ -195,8 +196,9 @@ pub(super) fn word_seats(line: &LogLine, group: u32, seats: &mut Vec<(u64, u64, 
     let mut atom_count = 0usize;
     let mut whole: u64 = 0;
     let mut weight: u64 = 1;
-    let mut masks: ahash::AHashMap<&str, u64> = ahash::AHashMap::new();
-    let mut values: Vec<u64> = Vec::new();
+    let mut masks: ahash::AHashMap<&str, (u64, usize)> = ahash::AHashMap::new();
+    let mut singles: Vec<(&str, u64)> = Vec::new();
+    let mut values: Vec<(u64, u64)> = Vec::new();
     for spot in EventWords::of(line).spots() {
         let words = spot.words();
         let lone_value = words.len() == 1;
@@ -206,10 +208,13 @@ pub(super) fn word_seats(line: &LogLine, group: u32, seats: &mut Vec<(u64, u64, 
             let delta = MASKED.wrapping_sub(skeleton).wrapping_mul(weight);
             match word {
                 EventWord::Word(word) => {
-                    let at = masks.entry(word).or_insert(0);
-                    *at = at.wrapping_add(delta);
+                    let at = masks.entry(word).or_insert((0, 0));
+                    *at = (at.0.wrapping_add(delta), at.1 + 1);
+                    singles.push((word, delta));
                 }
-                EventWord::Value(_) if lone_value => values.push(delta),
+                EventWord::Value(atom) if lone_value => {
+                    values.push((delta, value_word(atom, skeleton)));
+                }
                 EventWord::Value(_) | EventWord::Mark(_) => {}
             }
             weight = weight.wrapping_mul(ODD);
@@ -223,14 +228,35 @@ pub(super) fn word_seats(line: &LogLine, group: u32, seats: &mut Vec<(u64, u64, 
         }
         key
     };
-    let mut words: Vec<(&str, u64)> = masks.into_iter().collect();
+    let mut words: Vec<(&str, (u64, usize))> = masks.iter().map(|(&w, &m)| (w, m)).collect();
     words.sort_unstable();
-    for (word, delta) in words {
+    for (word, (delta, _)) in words {
         seats.push((seat(delta), fnv1a(word.as_bytes()), group));
     }
-    for delta in values {
-        seats.push((seat(delta), A_VALUE_SEAT, group));
+    for &(word, delta) in &singles {
+        if masks[word].1 > 1 {
+            seats.push((seat(delta), fnv1a(word.as_bytes()), group));
+        }
     }
+    for (delta, word) in values {
+        seats.push((seat(delta), word, group));
+    }
+}
+
+/// The word a lone value counts as in its slot: a name (`probe1`) by its
+/// letters, so numbered copies of one name count once (decision 5); any
+/// other value, none.
+fn value_word(atom: &str, skeleton: u64) -> u64 {
+    if skeleton == A_VALUE_SEAT {
+        return A_VALUE_SEAT;
+    }
+    let (_, value) = key_and_value(atom);
+    let mut key = FNV_OFFSET;
+    fnv1a_fold(&mut key, b"\0name ");
+    for b in value.bytes().filter(|b| !b.is_ascii_digit()) {
+        fnv1a_fold(&mut key, &[b]);
+    }
+    key
 }
 
 #[cfg(test)]
@@ -362,8 +388,30 @@ mod tests {
             .expect("a seat for the word")
             .0;
         assert!(
-            value.iter().any(|s| s.1 == A_VALUE_SEAT && s.0 == admin),
+            value
+                .iter()
+                .any(|s| s.1 == value_word("db2", 1) && s.0 == admin),
             "the value sits in the word's slot: {value:?}"
+        );
+    }
+
+    #[test]
+    fn numbered_copies_of_a_name_count_once_and_a_repeated_word_shares_the_slot() {
+        let seats_of = |text: &str| {
+            let mut seats = Vec::new();
+            word_seats(&make_line(text, vec![]), 0, &mut seats);
+            seats
+        };
+        assert_eq!(value_word("probe1", 1), value_word("probe27", 1));
+        assert_ne!(value_word("probe1", 1), fnv1a(b"probe"));
+        assert_ne!(value_word("probe1", 1), value_word("relay1", 1));
+        assert_eq!(value_word("9f0600", 0), A_VALUE_SEAT);
+        let marlo = seats_of("from invalid user marlo port 22");
+        let user = seats_of("from invalid user user port 22");
+        let slot = marlo.iter().find(|s| s.1 == fnv1a(b"marlo")).unwrap().0;
+        assert!(
+            user.iter().any(|s| s.0 == slot && s.1 == fnv1a(b"user")),
+            "the name user sits in the name's slot: {user:?}"
         );
     }
 
@@ -372,7 +420,7 @@ mod tests {
         let value_seats = |text: &str| {
             let mut seats = Vec::new();
             word_seats(&make_line(text, vec![]), 0, &mut seats);
-            seats.iter().filter(|s| s.1 == A_VALUE_SEAT).count()
+            seats.iter().filter(|s| s.1 == value_word("db2", 1)).count()
         };
         assert_eq!(value_seats("Invalid user db2 from host"), 1);
         assert_eq!(value_seats("Invalid user db2,admin from host"), 0);
@@ -450,8 +498,8 @@ mod tests {
         let mixed = seats_of(r#"user tessa left name="marlo""#);
         assert_eq!(
             twice_marlo.len(),
-            3,
-            "a word in two atoms is one slot: {twice_marlo:?}"
+            5,
+            "a word in two atoms is one slot, and one more at each atom: {twice_marlo:?}"
         );
         assert_eq!(
             seat(&twice_marlo, "marlo"),
