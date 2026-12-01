@@ -7004,7 +7004,7 @@ quota check namespace=vikze-tatapo cpu=1576m memory=828MiB used=76%
 78.123.41.119:release by 45:9e:95:93:4a:11;dramitorno83 limko
 186.199.90.31:release by 5b:d1:b7:76:7c:11;migisepo53 limko
 
-##TODO lessence-l5cb groups=2
+##CASE lessence-l5cb groups=2
 ##WHY synthetic B lease-renew+glued: a near-miss is its own event: "renew" against "taluse"
 ##WHY over-fold: "<TIMESTAMP> <HOST> leasekeeper[<PID>]: lease <IP>:<VARIES> granted to <MAC>" holds 2 events
 ##FROM synthetic B lease-renew+glued seed 0x5eed0001, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 108 to 14 lines
@@ -7022,6 +7022,26 @@ Jun  7 19:00:36 penraxta61 leasekeeper[40945]: lease 131.148.203.222:renew grant
 Jun  7 19:00:37 komive86 leasekeeper[17191]: lease 128.70.170.117:renew granted to 0a:96:ea:bf:18:99
 Jun  7 19:00:39 quatormel86 leasekeeper[35960]: lease 193.28.158.45:renew granted to c4:af:b5:92:9d:6b
 Jun  7 19:00:41 tatako41 leasekeeper[27191]: lease 133.72.183.201:taluse granted to 41:86:8a:8a:3e:db
+
+##CASE lessence-l5cb groups=1 holds-on-base
+##WHY a slot of more than 6 different words glued to a value by ":" still folds into one line (docs/decisions/lessence-c1p4.md)
+##FROM invented, the shape of synthetic B lease-renew+glued with eight words
+Jun  7 19:01:10 vexa00 leasekeeper[3100]: lease 172.16.0.0:renew granted to 0e:4a:00:9c:00:21
+Jun  7 19:01:11 vexa11 leasekeeper[3137]: lease 172.17.11.29:taluse granted to 0e:4a:03:9c:11:21
+Jun  7 19:01:12 vexa22 leasekeeper[3174]: lease 172.18.22.58:bind granted to 0e:4a:06:9c:22:21
+Jun  7 19:01:13 vexa33 leasekeeper[3211]: lease 172.19.33.87:drop granted to 0e:4a:09:9c:33:21
+Jun  7 19:01:14 vexa04 leasekeeper[3248]: lease 172.20.44.116:offer granted to 0e:4a:0c:9c:44:21
+Jun  7 19:01:15 vexa15 leasekeeper[3285]: lease 172.21.55.145:probe granted to 0e:4a:0f:9c:55:21
+Jun  7 19:01:16 vexa26 leasekeeper[3322]: lease 172.22.66.174:expire granted to 0e:4a:12:9c:66:21
+Jun  7 19:01:17 vexa37 leasekeeper[3359]: lease 172.23.77.203:claim granted to 0e:4a:15:9c:77:21
+Jun  7 19:01:18 vexa08 leasekeeper[3396]: lease 172.24.88.232:renew granted to 0e:4a:18:9c:88:21
+Jun  7 19:01:19 vexa19 leasekeeper[3433]: lease 172.25.99.11:taluse granted to 0e:4a:1b:9c:99:21
+Jun  7 19:01:20 vexa210 leasekeeper[3470]: lease 172.26.110.40:bind granted to 0e:4a:1e:9c:aa:21
+Jun  7 19:01:21 vexa311 leasekeeper[3507]: lease 172.27.121.69:drop granted to 0e:4a:21:9c:bb:21
+Jun  7 19:01:22 vexa012 leasekeeper[3544]: lease 172.28.132.98:offer granted to 0e:4a:24:9c:cc:21
+Jun  7 19:01:23 vexa113 leasekeeper[3581]: lease 172.29.143.127:probe granted to 0e:4a:27:9c:dd:21
+Jun  7 19:01:24 vexa214 leasekeeper[3618]: lease 172.30.154.156:expire granted to 0e:4a:2a:9c:ee:21
+Jun  7 19:01:25 vexa315 leasekeeper[3655]: lease 172.31.165.185:claim granted to 0e:4a:2d:9c:ff:21
 
 ##TODO lessence-ij4y groups=1
 ##WHY synthetic B quota-check: a near-miss is its own event: "check" against "poquatave"

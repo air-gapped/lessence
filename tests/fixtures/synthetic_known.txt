@@ -15,7 +15,6 @@ B	flow-twenty+glued	lessence-ij4y	a value slot with more than 6 values prints on
 B	flow-twenty	lessence-ij4y	a value slot with more than 6 values prints one line per value
 B	lease-release+glued	lessence-ij4y	a value slot with more than 6 values prints one line per value
 B	lease-release	lessence-ij4y	a value slot with more than 6 values prints one line per value
-B	lease-renew+glued	lessence-l5cb	a word glued to a value by a colon folds with its near-miss into <VARIES>
 B	quota-check	lessence-ij4y	a value slot with more than 6 values prints one line per value
 B	upstream-answer	lessence-ij4y	a value slot with more than 6 values prints one line per value
 coverage	json	lessence-ihd9	pattern_hits.json stays 0 by default: the path detector takes &Event{ObjectMeta:...} before the json detector

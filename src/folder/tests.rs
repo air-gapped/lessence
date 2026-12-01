@@ -10666,3 +10666,84 @@ fn atoms_keep_a_joint_byte_that_joins_nothing() {
     );
     assert_eq!(atoms("a,#1"), ["a", "#1"]);
 }
+
+#[test]
+fn a_glue_byte_joins_a_placeholder_to_a_word_both_ways() {
+    for glue in ['`', '/', '*', '~', '%'] {
+        assert_eq!(
+            atoms(&format!("<IP>{glue}renew")),
+            ["<IP>", "renew"],
+            "a value then a word, joined by {glue}"
+        );
+        assert_eq!(
+            atoms(&format!("renew{glue}<IP>")),
+            ["renew", "<IP>"],
+            "a word then a value, joined by {glue}"
+        );
+        assert!(
+            atoms(&format!("<IP>{glue}<PORT>")).len() == 1,
+            "two values glued by {glue} are one value"
+        );
+        assert!(
+            atoms(&format!("<IP>{glue}24")).len() == 1,
+            "a value and digits glued by {glue} are one value"
+        );
+        assert!(
+            one_atom(&format!("abc{glue}def")),
+            "two letters glued by {glue} join nothing"
+        );
+    }
+    assert_eq!(atoms("<IP>:renew"), ["<IP>", "renew"]);
+    assert_eq!(
+        atoms("<IP>:<PORT>"),
+        ["<IP>:<PORT>"],
+        "an address and its port are one value"
+    );
+    assert_eq!(atoms("<IP>:8080"), ["<IP>:8080"]);
+    assert_eq!(
+        atoms("renew:<IP>"),
+        ["renew:<IP>"],
+        "a word before a colon is a key"
+    );
+    assert!(one_atom("12:34"));
+    assert!(one_atom("\"kind\":\"Event\""));
+    assert_eq!(
+        atoms("http://<HOST>/x"),
+        ["http://<HOST>/x"],
+        "a slash inside a URL joins nothing"
+    );
+    assert_eq!(
+        atoms("/var/lib/<UUID>/volumes"),
+        ["/var/lib/<UUID>/volumes"],
+        "a slash inside a path joins nothing"
+    );
+    assert_eq!(atoms("kube-system/<NAME>"), ["kube-system", "<NAME>"]);
+}
+
+#[test]
+fn a_word_glued_to_a_value_is_its_own_event() {
+    let founder = |text: &str| {
+        let mut folder = make_folder();
+        folder.process_line(text).unwrap();
+        folder.buffer[0].first().clone()
+    };
+    for glue in [':', '/', '*', '~', '%', '`'] {
+        let renew = founder(&format!("lease 10.1.2.3{glue}renew granted"));
+        let taluse = founder(&format!("lease 10.4.5.6{glue}taluse granted"));
+        let again = founder(&format!("lease 10.7.8.9{glue}renew granted"));
+        assert!(
+            !same_event_words(&renew, &taluse),
+            "renew against taluse after {glue}"
+        );
+        assert!(
+            same_event_words(&renew, &again),
+            "the same word after {glue} is one event"
+        );
+    }
+    let port = founder("lease 10.1.2.3:8080 granted");
+    let other = founder("lease 10.4.5.6:9090 granted");
+    assert!(same_event_words(&port, &other), "ports are values");
+    let one = founder("mount /var/lib/7f3c2a10-1111-4222-8333-944455556666/volumes ok");
+    let two = founder("mount /var/lib/9a8b7c6d-1111-4222-8333-944455556666/plugins ok");
+    assert!(same_event_words(&one, &two), "paths are values");
+}

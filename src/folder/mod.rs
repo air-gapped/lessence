@@ -3113,7 +3113,13 @@ fn base64_run(bytes: &[u8], i: usize) -> (usize, bool) {
 }
 
 fn is_joint_byte(b: u8) -> bool {
-    matches!(b, b'+' | b'#' | b'&' | b'?')
+    matches!(b, b'+' | b'#' | b'&' | b'?') || is_glue_byte(b)
+}
+
+/// A separator that joins a word to a value only where one side is a
+/// placeholder's edge (`Joints::joins`): a backtick, `/` `*` `:` `~` `%`.
+fn is_glue_byte(b: u8) -> bool {
+    matches!(b, b'`' | b'/' | b'*' | b':' | b'~' | b'%')
 }
 
 /// Whether a word holds a joint (`Joints::joins`) anywhere.
@@ -3149,9 +3155,36 @@ impl<'a> Joints<'a> {
     /// word. A sign that opens a number (`+0000`) or stands alone (`"+`)
     /// joins nothing, and neither does a `+` inside a base64 run
     /// (`in_base64_run`).
+    ///
+    /// A glue byte (`is_glue_byte`) joins only a placeholder to a letter:
+    /// `<IP>:renew`, `<IP>/renew`, `renew~<IP>`. A `:` joins only a
+    /// placeholder to the letter after it, since a word before `:<IP>` is
+    /// a key (`keys_differ`). Two values glued (`<IP>:<PORT>`,
+    /// `<IP>/24`), digits (`12:34`), text between two letters
+    /// (`"kind":"Event"`, `a/b`) and a `/` in a word of more than one
+    /// (a path or a URL: `/var/<UUID>/volumes`) join nothing.
     fn joins(&mut self, i: usize) -> bool {
         let bytes = self.bytes;
         let b = bytes[i];
+        if is_glue_byte(b) {
+            let (Some(&before), Some(&after)) = (
+                i.checked_sub(1).and_then(|at| bytes.get(at)),
+                bytes.get(i + 1),
+            ) else {
+                return false;
+            };
+            let only_slash = || {
+                let at = |found: Option<usize>| found == Some(i);
+                at(bytes.iter().position(|&c| c == b'/'))
+                    && at(bytes.iter().rposition(|&c| c == b'/'))
+            };
+            if b == b'/' && !only_slash() {
+                return false;
+            }
+            let value_then_word = before == b'>' && after.is_ascii_alphabetic();
+            let word_then_value = b != b':' && before.is_ascii_alphabetic() && after == b'<';
+            return value_then_word || word_then_value;
+        }
         let between_pieces = is_joint_byte(b)
             && i > 0
             && (bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'>')
