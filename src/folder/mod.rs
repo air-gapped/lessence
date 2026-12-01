@@ -1148,25 +1148,6 @@ fn reads_as(template: &str, member: &str) -> bool {
     rest.ends_with(last)
 }
 
-const MAX_PLAIN_WORD_DIFFS: usize = 1;
-
-/// The most different words one slot may hold across the log and still
-/// split into one line per word (docs/decisions/lessence-c1p4.md): a few
-/// recurring words name different events, many name values of one event.
-/// Dev knob: the hidden `LESSENCE_DEV_EVENT_WORDS` overrides it, read once,
-/// so a cutoff sweep needs no rebuild.
-const MAX_EVENT_WORDS: usize = 6;
-
-fn max_event_words() -> usize {
-    static CUTOFF: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *CUTOFF.get_or_init(|| {
-        std::env::var("LESSENCE_DEV_EVENT_WORDS")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(MAX_EVENT_WORDS)
-    })
-}
-
 const MAX_ALIGN_WORDS: usize = 256;
 
 const ALIGN_BAND: usize = 8;
@@ -3002,10 +2983,6 @@ fn edits_vary_only_numbers(template: &str, edits: &[Edit]) -> bool {
     })
 }
 
-fn within_plain_word_allowance(a: &LogLine, b: &LogLine) -> bool {
-    line_word_diffs(a, b).is_some_and(|diffs| diffs <= MAX_PLAIN_WORD_DIFFS)
-}
-
 /// Whether one line is the other with one more token of only marks at its
 /// end (`tidy.sh[1]:     ---` against an empty `tidy.sh[1]:`): a slot never
 /// takes a whole message, so the mark is another message.
@@ -3406,83 +3383,6 @@ fn quoted_words_differ(a: &LogLine, b: &LogLine) -> bool {
             let y = y.and_then(|y| line_word(b, y));
             matches!((x, y), (Some(x), Some(y)) if x != y)
         })
-}
-
-/// What an atom of a founder must equal for two founders to be one word
-/// apart: a word itself, a value any value, a mark itself.
-fn atom_skeleton(word: &EventWord) -> u64 {
-    const A_VALUE: u64 = 0;
-    const A_NAME_VALUE: u64 = 1;
-    match *word {
-        EventWord::Word(word) => fnv1a(word.as_bytes()),
-        EventWord::Value(atom) => {
-            let (_, value) = key_and_value(atom);
-            let a_name = !atom.contains('<')
-                && value
-                    .bytes()
-                    .next()
-                    .is_some_and(|b| b.is_ascii_alphabetic());
-            if a_name { A_NAME_VALUE } else { A_VALUE }
-        }
-        EventWord::Mark(atom) => fnv1a(atom.as_bytes()),
-    }
-}
-
-/// The word of a value seat: a family's members that hold a value where
-/// the others hold words. It is no word of the count.
-const A_VALUE_SEAT: u64 = 0;
-
-/// One seat per distinct word of `line`: (the line with every atom that
-/// holds the word masked, the word, the group). A slot is every place a
-/// line shows its word (`"name":"orbit"` and `\"orbit\" not found`), so
-/// founders that share the first differ in that slot only, and the seats
-/// of a family count its distinct words. A whitespace word that is one
-/// value (`caja01`, `PF_INET6`) takes a value seat at its place, so once
-/// the words of that slot fold, the founders holding a value there fold
-/// with them. The masked line is a sum over the atoms, so masking costs
-/// only the atoms masked: O(atoms).
-fn word_seats(line: &LogLine, group: u32, seats: &mut Vec<(u64, u64, u32)>) {
-    const ODD: u64 = 0x9e37_79b9_7f4a_7c15;
-    const MASKED: u64 = 0x5bd1_e995_c3a5_c85c;
-    let mut atom_count = 0usize;
-    let mut whole: u64 = 0;
-    let mut weight: u64 = 1;
-    let mut masks: ahash::AHashMap<&str, u64> = ahash::AHashMap::new();
-    let mut values: Vec<u64> = Vec::new();
-    for spot in EventWords::of(line).spots() {
-        let words = spot.words();
-        let lone_value = words.len() == 1;
-        for word in words {
-            let skeleton = atom_skeleton(&word);
-            whole = whole.wrapping_add(skeleton.wrapping_mul(weight));
-            let delta = MASKED.wrapping_sub(skeleton).wrapping_mul(weight);
-            match word {
-                EventWord::Word(word) => {
-                    let at = masks.entry(word).or_insert(0);
-                    *at = at.wrapping_add(delta);
-                }
-                EventWord::Value(_) if lone_value => values.push(delta),
-                EventWord::Value(_) | EventWord::Mark(_) => {}
-            }
-            weight = weight.wrapping_mul(ODD);
-            atom_count += 1;
-        }
-    }
-    let seat = |delta: u64| {
-        let mut key = FNV_OFFSET;
-        for piece in [line.anchor, atom_count as u64, whole.wrapping_add(delta)] {
-            fnv1a_fold(&mut key, &piece.to_le_bytes());
-        }
-        key
-    };
-    let mut words: Vec<(&str, u64)> = masks.into_iter().collect();
-    words.sort_unstable();
-    for (word, delta) in words {
-        seats.push((seat(delta), fnv1a(word.as_bytes()), group));
-    }
-    for delta in values {
-        seats.push((seat(delta), A_VALUE_SEAT, group));
-    }
 }
 
 /// The host's template widened, one edit at a time, to hold every distinct
@@ -4272,69 +4172,34 @@ impl PatternFolder {
     /// The groups one word apart folded into one wherever that word's slot
     /// holds more than `MAX_EVENT_WORDS` different words across the log
     /// (docs/decisions/lessence-c1p4.md); a slot with fewer keeps one group
-    /// per word, each with its own count, lines, times and variation.
-    /// `groups` come in founding order and the earliest founder of a family
-    /// hosts it, so the result does not depend on the order of the input
-    /// beyond who founded first. One seat per event word of each founder,
-    /// sorted: O(W log W) in the words of the founders.
+    /// per word, each with its own count, lines, times and variation. The
+    /// census (`census.rs`) decides which founders share a slot, whether the
+    /// slot holds enough words and which founder hosts each family; this
+    /// applies its answer. `groups` come in founding order.
     fn fold_word_families(&self, groups: Vec<PatternGroup>) -> Vec<PatternGroup> {
-        let cutoff = max_event_words();
-        let mut seats: Vec<(u64, u64, u32)> = Vec::new();
-        for (i, group) in groups.iter().enumerate() {
-            if !group.refugee {
-                word_seats(group.first(), i as u32, &mut seats);
-            }
-        }
-        seats.sort_unstable();
-        let mut families: Vec<Vec<(usize, u64)>> = seats
-            .chunk_by(|a, b| a.0 == b.0)
-            .filter(|family| {
-                family
-                    .chunk_by(|a, b| a.1 == b.1)
-                    .filter(|word| word[0].1 != A_VALUE_SEAT)
-                    .count()
-                    > cutoff
-            })
-            .map(|family| {
-                let mut members: Vec<(usize, u64)> =
-                    family.iter().map(|s| (s.2 as usize, s.1)).collect();
-                members.sort_unstable();
-                members.dedup_by_key(|member| member.0);
-                members
-            })
-            .collect();
+        let families =
+            Census::of(groups.iter().map(|g| (!g.refugee).then(|| g.first()))).families();
         if families.is_empty() {
             return groups;
         }
-        families.sort_unstable();
         let mut seated: Vec<Option<PatternGroup>> = groups.into_iter().map(Some).collect();
         let mut hosted = vec![false; seated.len()];
         for family in &families {
-            let Some(&(host, host_word)) = family.iter().find(|m| seated[m.0].is_some()) else {
+            let Some(host) = family.host(|at| seated[at].is_some()) else {
                 continue;
             };
-            let host_group = seated[host].as_ref().expect("a host is seated");
+            let host_group = seated[host.0].as_ref().expect("a host is seated");
             let mut template = host_group.template.clone();
-            let mut taken: Vec<usize> = Vec::new();
-            let mut words: HashSet<u64> = HashSet::new();
-            words.insert(host_word);
-            for &(at, word) in family {
-                if at == host || hosted[at] {
-                    continue;
-                }
-                let Some(guest) = seated[at].as_ref() else {
-                    continue;
-                };
-                if let Some(widened) = self.word_family_template(host_group, &template, guest) {
-                    template = widened;
-                    taken.push(at);
-                    words.insert(word);
-                }
-            }
-            words.remove(&A_VALUE_SEAT);
-            if words.len() <= cutoff {
+            let open = |at: usize| !hosted[at] && seated[at].is_some();
+            let joins = |at: usize| {
+                let guest = seated[at].as_ref().expect("an open guest is seated");
+                let widened = self.word_family_template(host_group, &template, guest);
+                widened.map(|widened| template = widened).is_some()
+            };
+            let Some(taken) = family.fold(host, open, joins) else {
                 continue;
-            }
+            };
+            let host = host.0;
             hosted[host] = true;
             let mut host_group = seated[host].take().expect("a host stays seated");
             host_group.slot_units = Some(unit_spans(&template));
@@ -4350,6 +4215,14 @@ impl PatternFolder {
             seated[host] = Some(host_group);
         }
         seated.into_iter().flatten().collect()
+    }
+
+    /// The end-of-run fold of word families applied to the buffer, in
+    /// founding order.
+    fn fold_word_families_in_buffer(&mut self) {
+        let mut founded = std::mem::take(&mut self.buffer);
+        founded.sort_by_key(|group| group.position);
+        self.buffer = self.fold_word_families(founded);
     }
 
     /// `template`, the host's template as the family has widened it so far,
@@ -4445,9 +4318,7 @@ impl PatternFolder {
 
         self.group_index.clear();
         self.refugee_twins.clear();
-        let mut founded = std::mem::take(&mut self.buffer);
-        founded.sort_by_key(|group| group.position);
-        self.buffer = self.fold_word_families(founded);
+        self.fold_word_families_in_buffer();
         let groups: Vec<&PatternGroup> = self.buffer.iter().collect();
         let mut sorted: Vec<(usize, String)> = Vec::with_capacity(groups.len());
         for (group, row) in groups.iter().zip(converged_rows(&groups)) {
@@ -4741,13 +4612,18 @@ impl PatternFolder {
     }
 }
 
+mod census;
 mod render;
 mod timeline;
 mod words;
 
+#[cfg(test)]
+use census::MAX_EVENT_WORDS;
+use census::{Census, within_plain_word_allowance};
+
 use render::{Dispatched, MaskedRollup, Rendered};
 pub use render::{MarkdownEntry, SummaryRequest};
-use words::{EventWord, EventWords, atoms, event_words_differ, line_word, named_number, one_atom};
+use words::{atoms, event_words_differ, line_word, named_number, one_atom};
 
 #[cfg(test)]
 mod tests;

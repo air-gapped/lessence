@@ -1689,8 +1689,7 @@ fn make_folder() -> PatternFolder {
 /// The end-of-run fold of word families applied to the buffer, so a test
 /// can read the groups the run would print.
 fn fold_word_families_now(f: &mut PatternFolder) {
-    let founded = std::mem::take(&mut f.buffer);
-    f.buffer = f.fold_word_families(founded);
+    f.fold_word_families_in_buffer();
 }
 
 /// The join's word count (`line_word_diffs`) for two lines with no tokens.
@@ -2003,26 +2002,6 @@ fn the_join_and_the_word_families_read_one_word_test() {
 }
 
 #[test]
-fn a_value_where_the_others_hold_words_takes_a_value_seat() {
-    let seats_of = |text: &str| {
-        let mut seats = Vec::new();
-        word_seats(&make_line(text, vec![]), 0, &mut seats);
-        seats
-    };
-    let word = seats_of("Invalid user admin from host");
-    let value = seats_of("Invalid user db2 from host");
-    let admin = word
-        .iter()
-        .find(|s| s.1 == fnv1a(b"admin"))
-        .expect("a seat for the word")
-        .0;
-    assert!(
-        value.iter().any(|s| s.1 == A_VALUE_SEAT && s.0 == admin),
-        "the value sits in the word's slot: {value:?}"
-    );
-}
-
-#[test]
 fn a_word_the_line_shows_as_a_recognised_value_is_a_value() {
     let line = |text: &str, ns: &str| {
         make_line(text, vec![Token::Name(format!("/namespaces/{ns}/limits"))])
@@ -2054,93 +2033,6 @@ fn a_word_the_line_shows_as_a_recognised_value_is_a_value() {
         &make_line(r#"{"namespace":"orchard"}"#, vec![]),
         &make_line(r#"{"namespace":"tundra"}"#, vec![])
     ));
-}
-
-#[test]
-fn founders_one_word_apart_share_a_seat_and_a_mark_or_another_word_breaks_it() {
-    let seats_of = |text: &str| {
-        let mut seats = Vec::new();
-        word_seats(&make_line(text, vec![]), 0, &mut seats);
-        seats
-    };
-    let seat = |seats: &[(u64, u64, u32)], word: &str| {
-        seats
-            .iter()
-            .find(|s| s.1 == fnv1a(word.as_bytes()))
-            .unwrap_or_else(|| panic!("no seat for {word}: {seats:?}"))
-            .0
-    };
-    let marlo = seats_of("user marlo left - now");
-    let tessa = seats_of("user tessa left - now");
-    let other_mark = seats_of("user tessa left + now");
-    let other_verb = seats_of("user tessa went - now");
-    let tessa_ip = seats_of("user tessa left - <IP>");
-    let marlo_ip = seats_of("user marlo left - <IP>");
-    assert_eq!(
-        marlo.len(),
-        4,
-        "user, the name, left and now are words; the mark is not: {marlo:?}"
-    );
-    assert_eq!(
-        seat(&marlo, "marlo"),
-        seat(&tessa, "tessa"),
-        "one word apart at the name"
-    );
-    assert_ne!(
-        seat(&marlo, "marlo"),
-        seat(&other_mark, "tessa"),
-        "a different mark is another line"
-    );
-    assert_ne!(
-        seat(&marlo, "marlo"),
-        seat(&other_verb, "tessa"),
-        "a second different word is another line"
-    );
-    assert_eq!(
-        seat(&tessa_ip, "tessa"),
-        seat(&marlo_ip, "marlo"),
-        "placeholders match any placeholder"
-    );
-    assert_ne!(
-        seat(&marlo, "marlo"),
-        seat(&marlo_ip, "marlo"),
-        "a value does not match a word"
-    );
-    assert_ne!(
-        seat(&marlo, "marlo"),
-        seat(&tessa, "user"),
-        "another word is another slot"
-    );
-    let longer = seats_of("user tessa left - now 10.0.0.9");
-    assert_ne!(
-        seat(&marlo, "marlo"),
-        seat(&longer, "tessa"),
-        "a line with one more value is another line"
-    );
-    assert_ne!(
-        seat(&seats_of("user tessa left - now"), "tessa"),
-        seat(&seats_of("user tessa left - now <IP>"), "tessa"),
-        "a line with one more placeholder is another line"
-    );
-
-    let twice_marlo = seats_of(r#"user marlo left name="marlo""#);
-    let twice_tessa = seats_of(r#"user tessa left name="tessa""#);
-    let mixed = seats_of(r#"user tessa left name="marlo""#);
-    assert_eq!(
-        twice_marlo.len(),
-        3,
-        "a word in two atoms is one slot: {twice_marlo:?}"
-    );
-    assert_eq!(
-        seat(&twice_marlo, "marlo"),
-        seat(&twice_tessa, "tessa"),
-        "the same name in two places is one slot"
-    );
-    assert_ne!(
-        seat(&twice_marlo, "marlo"),
-        seat(&mixed, "tessa"),
-        "two names in two places are two words apart"
-    );
 }
 
 #[test]
@@ -7157,32 +7049,6 @@ fn a_name_against_a_placeholder_is_two_names() {
         "punctuation: no plain name"
     );
     assert!(!name_against_placeholder("<IP>", "<FQDN>"));
-}
-
-#[test]
-fn a_value_seat_keeps_names_apart_from_numbers_and_placeholders() {
-    let seats_of = |text: &str| {
-        let mut seats = Vec::new();
-        word_seats(&make_line(text, vec![]), 0, &mut seats);
-        seats
-    };
-    let seat = |seats: &[(u64, u64, u32)], word: &str| {
-        seats
-            .iter()
-            .find(|s| s.1 == fnv1a(word.as_bytes()))
-            .unwrap()
-            .0
-    };
-    assert_eq!(
-        seat(&seats_of("user marlo left <HASH>"), "marlo"),
-        seat(&seats_of("user tessa left 9f0600"), "tessa"),
-        "a placeholder and a number are one kind of value"
-    );
-    assert_ne!(
-        seat(&seats_of("user marlo left x9a"), "marlo"),
-        seat(&seats_of("user tessa left 9f0"), "tessa"),
-        "a letter-led name and a number are two kinds"
-    );
 }
 
 #[test]

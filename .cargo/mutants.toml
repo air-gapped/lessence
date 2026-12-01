@@ -31,12 +31,6 @@ exclude_re = [
     # comparison, so the answer is the same; only the speed changes.
     'in segment_mark$',
     'replace segment_mark -> u64 with ',
-    # lessence-c1p4: fold_word_families prefilters families by their candidate
-    # words (> cutoff) and then folds only when the words of the members that
-    # pass admission, a subset of the candidates, are > cutoff. A family with
-    # exactly cutoff candidate words that >= lets through can never pass the
-    # second count, so > and >= fold the same groups.
-    'replace > with >= in PatternFolder::fold_word_families$',
     # ends_in_another_mark: `<` and `<=` pick the same short and long line
     # whenever the lengths differ; when they are equal the next test
     # (long.len() == short.len() + 1) is false whichever line is "long".
@@ -91,10 +85,10 @@ exclude_re = [
 
     # lessence-e8v: at a mismatch the current LCS cell is max(down, right).
     # down >= max(down, right) and down >= right choose the same branch.
-    '^src/folder/mod\.rs:1212:54: replace \+ with \* in align_exact$',
+    '^src/folder/mod\.rs:1193:54: replace \+ with \* in align_exact$',
     # An opening quote and an option's leading dash cannot occupy the same
     # byte, so option.start() == opening_quote is impossible.
-    '^src/folder/mod\.rs:2597:85: replace < with <= in cli_option_units$',
+    '^src/folder/mod\.rs:2578:85: replace < with <= in cli_option_units$',
 
     # --- lessence-e8v: non-folder equivalents, measured MISSED on 4029625
     # (evidence: /var/tmp/lessence-claude-nonfolder/mutants.out) and excluded
