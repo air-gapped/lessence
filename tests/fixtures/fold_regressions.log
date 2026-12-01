@@ -7075,7 +7075,7 @@ quota check namespace=solgorlim-zelimmigor cpu=944m memory=272MB used=5%
 quota check namespace=pendu-noseraxqua cpu=2819m memory=317KB used=44%
 quota check namespace=limvefany-luze cpu=1132m memory=555KB used=82%
 
-##TODO lessence-j1qu template_absent=<IP>
+##CASE lessence-j1qu template_absent=<IP>
 ##WHY synthetic A relay-colons: one shape with fresh values is one event
 ##WHY false text: "<TIMESTAMP> relay sync <IP> handed off parcel <UUID> <IP> took <DURATION>" says <IP> where a member line holds none
 ##FROM synthetic A relay-colons seed 0x5eed0001, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 58 to 7 lines
@@ -7087,7 +7087,7 @@ quota check namespace=limvefany-luze cpu=1132m memory=555KB used=82%
 2026-09-14T17:14:58.286 relay sync :: handed off parcel 2c9eb144-d989-40d4-a4b8-5012f853e691 :: took 33.5s
 2026-09-14T17:14:59.930 relay sync :: handed off parcel a47655c1-6dd8-44da-b4c6-a8e334d51a04 :: took 58.4s
 
-##TODO lessence-j1qu template_absent=<IP>
+##CASE lessence-j1qu template_absent=<IP>
 ##WHY synthetic B relay-colons: a near-miss is its own event: "parcel" against "penmipodu"
 ##WHY false text: "<TIMESTAMP> relay sync <IP> handed off penmipodu <UUID> <IP> took <DURATION>" says <IP> where a member line holds none
 ##FROM synthetic B relay-colons seed 0x5eed0001, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 114 to 7 lines
@@ -7099,7 +7099,7 @@ quota check namespace=limvefany-luze cpu=1132m memory=555KB used=82%
 2026-08-21T20:24:44.038 relay sync :: handed off penmipodu 402c86c5-7106-4d39-8791-e1f1060a9aea :: took 861ms
 2026-08-21T20:24:46.399 relay sync :: handed off penmipodu f2233a60-b84d-4708-aab4-811b94a1fa74 :: took 646ms
 
-##TODO lessence-j1qu template_absent=<IP>
+##CASE lessence-j1qu template_absent=<IP>
 ##WHY synthetic A job-retry: one shape with fresh values is one event
 ##WHY false text: "<TIMESTAMP>, <IP> retrying <IP> job <IP> <QUOTED_STRING> <IP> in <IP> <DURATION>" says <IP> where a member line holds none
 ##FROM synthetic A job-retry seed 0x5eed0002, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 9 to 7 lines
@@ -7111,7 +7111,7 @@ quota check namespace=limvefany-luze cpu=1132m memory=555KB used=82%
 2026-07-20T10:00:46.973, :: retrying :: job :: "gordrarax-tarax" :: in :: 85ms
 2026-07-20T10:00:48.235, :: retrying :: job :: "nolu-gorgidu" :: in :: 51m17s
 
-##TODO lessence-j1qu template_absent=<IP>
+##CASE lessence-j1qu template_absent=<IP>
 ##WHY synthetic B job-retry: a near-miss is its own event: "job" against "vedumi"
 ##WHY false text: "<TIMESTAMP>, <IP> retrying <IP> vedumi <IP> <QUOTED_STRING> <IP> in <IP> <DURATION>" says <IP> where a member line holds none
 ##FROM synthetic B job-retry seed 0x5eed0002, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 139 to 7 lines
@@ -7123,7 +7123,7 @@ quota check namespace=limvefany-luze cpu=1132m memory=555KB used=82%
 2026-06-27T08:08:53.448, :: retrying :: vedumi :: "fapo-midravikpen" :: in :: 37m5s
 2026-06-27T08:08:59.776, :: retrying :: vedumi :: "gorno-kota" :: in :: 8m33s
 
-##TODO lessence-j1qu template_absent=<IP>
+##CASE lessence-j1qu template_absent=<IP>
 ##WHY synthetic A gc-stats: one shape with fresh values is one event
 ##WHY false text: "gc <IP> stats: <IP> GorriPolu=<NUMBER> MellimBaqua=<NUMBER> RidraViksepoqua=<NUMBER>" says <IP> where a member line holds none
 ##FROM synthetic A gc-stats seed 0x5eed0002, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 86 to 7 lines
@@ -7135,7 +7135,7 @@ gc :: stats: :: GorriPolu=231717 MellimBaqua=703977 RidraViksepoqua=344722
 gc :: stats: :: GorriPolu=333011 MellimBaqua=893889 RidraViksepoqua=831755
 gc :: stats: :: GorriPolu=422764 MellimBaqua=206911 RidraViksepoqua=990289
 
-##TODO lessence-j1qu template_absent=<IP>
+##CASE lessence-j1qu template_absent=<IP>
 ##WHY synthetic A callback-url: one shape with fresh values is one event
 ##WHY false text: "callback <IP> <<PATH> <IP> answered <IP> <NUMBER>" says <IP> where a member line holds none
 ##FROM synthetic A callback-url seed 0x5eed0002, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 7 to 7 lines
@@ -7147,7 +7147,7 @@ callback :: <https://mimel.fafagidra.famellimko.net/drafa/nopenmi.db?page=361> :
 callback :: <https://miquany.vikpennoqua.com/rimelveta/dusol/gorsedugi?page=310> :: answered :: 203
 callback :: <https://dradrata.rigiluvik.org/melno/gize/solpen?page=838> :: answered :: 204
 
-##TODO lessence-j1qu template_absent=<IP>
+##CASE lessence-j1qu template_absent=<IP>
 ##WHY synthetic B callback-url: a near-miss is its own event: "answered" against "ridrator"
 ##WHY false text: "callback <IP> <<PATH> <IP> ridrator <IP> <NUMBER>" says <IP> where a member line holds none
 ##FROM synthetic B callback-url seed 0x5eed0002, invented lines from tests/integration/test_synthetic_truth.rs, shrunk from 14 to 7 lines

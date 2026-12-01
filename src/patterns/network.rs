@@ -183,15 +183,32 @@ impl NetworkDetector {
             return None;
         }
         let text = m.as_str();
-        if Self::parses_as_ipv6(text) {
-            Some(text.len())
+        let len = if Self::parses_as_ipv6(text) {
+            text.len()
         } else if let Some(without_sentence_colon) = text.strip_suffix(':')
             && Self::parses_as_ipv6(without_sentence_colon)
         {
-            Some(without_sentence_colon.len())
+            without_sentence_colon.len()
         } else {
-            None
+            return None;
+        };
+        let bare_double_colon = &text[..len] == "::";
+        if bare_double_colon && !Self::in_address_frame(haystack, m.start(), m.start() + len) {
+            return None;
         }
+        Some(len)
+    }
+
+    /// "::" holds no hex digit, so only its frame makes it the unspecified
+    /// address: brackets ("[::]"), a prefix length ("::/0"), or the value of
+    /// a key ("bind=::"). A "::" between words is a separator.
+    fn in_address_frame(haystack: &str, start: usize, end: usize) -> bool {
+        let b = haystack.as_bytes();
+        let whole_input = start == 0 && end == b.len();
+        let opens = start > 0 && matches!(b[start - 1], b'[' | b'=');
+        let closes = b.get(end) == Some(&b']')
+            || (b.get(end) == Some(&b'/') && b.get(end + 1).is_some_and(u8::is_ascii_digit));
+        whole_input || opens || closes
     }
 
     fn has_mac_shape(text: &str) -> bool {
@@ -926,6 +943,55 @@ mod tests {
             port_count, 1,
             "duplicate Port tokens should be suppressed, got: {tokens:?}"
         );
+    }
+
+    #[test]
+    fn a_double_colon_between_words_is_a_separator_not_an_address() {
+        for text in [
+            "job sync :: worker started",
+            "gc :: stats: :: heap=12",
+            "2026-07-20T10:00:42.929, :: retrying :: job",
+            "callback :: <https://a.example.org/x> :: answered :: 208",
+            "ends with ::",
+            ":: starts with it",
+        ] {
+            let (result, tokens) = NetworkDetector::detect_and_replace(text, true, true, false);
+            assert_eq!(result, text, "{text:?} holds no address");
+            assert!(tokens.is_empty(), "{text:?} gave {tokens:?}");
+        }
+    }
+
+    #[test]
+    fn a_double_colon_that_is_the_whole_input_is_an_address() {
+        let (result, tokens) = NetworkDetector::detect_and_replace("::", true, false, false);
+        assert_eq!(result, "<IP>");
+        assert!(
+            tokens
+                .iter()
+                .any(|t| matches!(t, Token::IPv6(s) if s == "::")),
+            "{tokens:?}"
+        );
+    }
+
+    #[test]
+    fn a_double_colon_in_an_address_frame_or_with_hex_is_an_address() {
+        for (text, want) in [
+            ("connect ::1 refused", "connect <IP> refused"),
+            ("link fe80::1 up", "link <IP> up"),
+            ("peer 2001:db8::7 gone", "peer <IP> gone"),
+            ("listen [::]:8080 ok", "listen [<IP>]:<PORT> ok"),
+            ("listen on [::] ok", "listen on [<IP>] ok"),
+            ("route ::/0 via gw", "route <IP>/0 via gw"),
+            ("bind=:: port", "bind=<IP> port"),
+            ("mapped ::ffff:10.0.0.1 seen", "mapped <IP> seen"),
+        ] {
+            let (result, tokens) = NetworkDetector::detect_and_replace(text, true, true, false);
+            assert_eq!(result, want, "{text:?}");
+            assert!(
+                tokens.iter().any(|t| matches!(t, Token::IPv6(_))),
+                "{text:?} gave {tokens:?}"
+            );
+        }
     }
 
     #[test]
