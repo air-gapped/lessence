@@ -6,32 +6,32 @@ use super::*;
 fn an_object_valued_member_absent_on_one_side_refuses_the_join_either_way() {
     let with = r#"{"verb":"list","user":{"username":"robot-a","groups":["staff"],"extra":{"credential-id":["CERT=1f2e"]}},"code":403}"#;
     let without = r#"{"verb":"list","user":{"username":"guest","groups":["visitors"]},"code":403}"#;
-    assert_eq!(admitted_edits(with, with, without), None);
-    assert_eq!(admitted_edits(without, without, with), None);
+    assert!(Template::new(with).admit(with, without).is_err());
+    assert!(Template::new(without).admit(without, with).is_err());
 }
 
 #[test]
 fn an_object_valued_member_absent_two_levels_down_refuses_the_join() {
     let with = r#"{"verb":"list","user":{"name":"a","auth":{"kind":"cert","extra":{"id":"c-1"}}},"code":403}"#;
     let without = r#"{"verb":"list","user":{"name":"a","auth":{"kind":"anonymous"}},"code":403}"#;
-    assert_eq!(admitted_edits(with, with, without), None);
-    assert_eq!(admitted_edits(without, without, with), None);
+    assert!(Template::new(with).admit(with, without).is_err());
+    assert!(Template::new(without).admit(without, with).is_err());
 }
 
 #[test]
 fn a_scalar_member_absent_on_one_side_refuses_the_join_either_way() {
     let with = r#"{"process":{"pid":4101,"pod":{"container":{"name":"main","start_time":"<TIMESTAMP>"}}}}"#;
     let without = r#"{"process":{"pid":4103,"pod":{"container":{"name":"main"}}}}"#;
-    assert_eq!(admitted_edits(with, with, without), None);
-    assert_eq!(admitted_edits(without, without, with), None);
+    assert!(Template::new(with).admit(with, without).is_err());
+    assert!(Template::new(without).admit(without, with).is_err());
 }
 
 #[test]
 fn an_empty_object_against_a_filled_one_refuses_the_join_either_way() {
     let empty = r#"GRPC response: {"body":{}}"#;
     let filled = r#"GRPC response: {"body":{"size":7}}"#;
-    assert_eq!(admitted_edits(empty, empty, filled), None);
-    assert_eq!(admitted_edits(filled, filled, empty), None);
+    assert!(Template::new(empty).admit(empty, filled).is_err());
+    assert!(Template::new(filled).admit(filled, empty).is_err());
     assert!(object_members_differ("{}", r#"{"a":1}"#));
     assert!(object_members_differ(r#"{"a":1}"#, "{}"));
     assert!(!object_members_differ("{}", "{ }"));
@@ -73,7 +73,7 @@ fn embedded_json_after_plain_text_compares_its_keys() {
 fn the_same_members_with_other_values_still_fold() {
     let a = r#"{"verb":"get","user":{"username":"robot-a","extra":{"id":"c-1"}},"code":200}"#;
     let b = r#"{"verb":"get","user":{"username":"robot-b","extra":{"id":"c-2"}},"code":200}"#;
-    assert!(admitted_edits(a, a, b).is_some_and(|e| !e.is_empty()));
+    assert_eq!(Template::new(a).admit(a, b), Ok(true));
 }
 
 #[test]
@@ -177,31 +177,31 @@ fn a_closer_that_does_not_match_makes_only_the_open_objects_unreadable() {
 fn a_member_replaced_by_another_key_refuses_the_join_either_way() {
     let phase = r#"{"status":{"steps":[{"type":"Packed"}],"phase":"Returned"}}"#;
     let revision = r#"{"status":{"steps":[{"type":"Packed"}],"seenRevision":2}}"#;
-    assert_eq!(admitted_edits(phase, phase, revision), None);
-    assert_eq!(admitted_edits(revision, revision, phase), None);
+    assert!(Template::new(phase).admit(phase, revision).is_err());
+    assert!(Template::new(revision).admit(revision, phase).is_err());
 }
 
 #[test]
 fn a_member_replaced_inside_an_array_element_refuses_the_join_either_way() {
     let status = r#"{"steps":[{"status":"False","type":"Packed"}],"phase":"Returned"}"#;
     let revision = r#"{"steps":[{"seenRevision":2,"type":"Packed"}],"phase":"Returned"}"#;
-    assert_eq!(admitted_edits(status, status, revision), None);
-    assert_eq!(admitted_edits(revision, revision, status), None);
+    assert!(Template::new(status).admit(status, revision).is_err());
+    assert!(Template::new(revision).admit(revision, status).is_err());
 }
 
 #[test]
 fn a_member_added_on_one_side_only_refuses_the_join_either_way() {
     let bare = r#"{"status":{"steps":[{"type":"Packed"}],"phase":"Returned"}}"#;
     let noted = r#"{"status":{"steps":[{"type":"Packed"}],"phase":"Returned","note":"late"}}"#;
-    assert_eq!(admitted_edits(bare, bare, noted), None);
-    assert_eq!(admitted_edits(noted, noted, bare), None);
+    assert!(Template::new(bare).admit(bare, noted).is_err());
+    assert!(Template::new(noted).admit(noted, bare).is_err());
 }
 
 #[test]
 fn the_same_key_with_another_value_still_folds() {
     let returned = r#"{"status":{"phase":"Returned"}}"#;
     let kept = r#"{"status":{"phase":"Kept"}}"#;
-    assert!(admitted_edits(returned, returned, kept).is_some_and(|e| !e.is_empty()));
+    assert_eq!(Template::new(returned).admit(returned, kept), Ok(true));
     assert!(!object_members_differ(returned, kept));
 }
 
@@ -222,7 +222,7 @@ fn lines_that_are_not_json_objects_never_differ_in_members() {
     let a = "disk sda1 is full at 90% on host alpha";
     let b = "disk sdb2 is full at 75% on host bravo";
     assert!(!object_members_differ(a, b));
-    assert!(admitted_edits(a, a, b).is_some_and(|e| !e.is_empty()));
+    assert_eq!(Template::new(a).admit(a, b), Ok(true));
     assert!(!object_members_differ(r#"{"a":1}"#, b));
 }
 
@@ -247,13 +247,11 @@ fn a_string_a_detector_cut_short_makes_its_open_objects_unreadable() {
     ));
     let broken = r#"{"error":"failed to list X: Get \"<PATH>": dial tcp timeout","level":"error","logger":"A","msg":"m"}"#;
     let relisted = broken.replace("list X:", "list Y:");
-    assert!(admitted_edits(broken, broken, &relisted).is_some_and(|e| !e.is_empty()));
+    assert_eq!(Template::new(broken).admit(broken, &relisted), Ok(true));
     let relogged = broken.replace(r#""A""#, r#""B""#);
-    let mut widened = broken.to_string();
-    apply_edits(
-        &mut widened,
-        &admitted_edits(broken, broken, &relogged).expect("one value varies"),
-    );
+    let mut widened = Template::new(broken);
+    widened.admit(broken, &relogged).expect("one value varies");
+    let widened = widened.text();
     assert!(
         widened.ends_with(r#""logger":<VARIES>,"msg":"m"}"#),
         "past the cut the slot still ends at the comma, so the next key stays on the line: {widened}"
@@ -341,8 +339,8 @@ fn an_object_dump_around_embedded_json_still_refuses_a_missing_member() {
 fn an_array_valued_member_absent_on_one_side_refuses_the_join_either_way() {
     let with = r#"{"status":{"steps":[{"type":"Packed"}],"phase":"Returned"}}"#;
     let without = r#"{"status":{"phase":"Returned"}}"#;
-    assert_eq!(admitted_edits(with, with, without), None);
-    assert_eq!(admitted_edits(without, without, with), None);
+    assert!(Template::new(with).admit(with, without).is_err());
+    assert!(Template::new(without).admit(without, with).is_err());
     assert!(object_members_differ(
         r#"{"s":{"tags":[1],"p":1}}"#,
         r#"{"s":{"p":1}}"#
@@ -411,7 +409,7 @@ fn groups_with_one_template_merge_only_when_their_founders_agree_on_members() {
     let template = r#"{"s":{<VARIES>}}"#;
     let group = |founder: &str, pos: usize| {
         let mut g = PatternGroup::new(make_line(founder, vec![]), pos);
-        g.template = template.to_string();
+        g.template = Template::new(template);
         g
     };
     let replaced = vec![

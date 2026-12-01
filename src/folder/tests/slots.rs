@@ -302,27 +302,6 @@ fn units_cut_requests_options_and_pci_addresses_out_whole() {
 }
 
 #[test]
-fn word_alignment_drops_a_left_word_to_reach_a_later_match() {
-    assert_eq!(
-        align_words(&["a", "a"], &["b", "a", "a"]),
-        vec![Some(1), Some(2)]
-    );
-    assert_eq!(
-        align_words(&["a", "a"], &["b", "a", "b"]),
-        vec![None, Some(1)]
-    );
-    assert_eq!(align_words(&["a"], &["b", "b", "a"]), vec![Some(2)]);
-    assert_eq!(
-        align_words(&["a", "z", "b"], &["b", "a"]),
-        vec![None, None, Some(0)]
-    );
-    assert_eq!(
-        align_words(&["a", "b"], &["x", "a", "b", "a", "b"]),
-        vec![Some(1), Some(2)]
-    );
-}
-
-#[test]
 fn unit_boundaries_hold_for_glued_stale_and_doubled_quotes() {
     fn texts(s: &str) -> Vec<&str> {
         let spans = unit_spans(s);
@@ -491,7 +470,7 @@ fn a_slot_that_loses_only_its_suffix_still_widens() {
 #[test]
 fn a_line_joins_a_group_through_its_slots_only_under_the_same_anchor() {
     let mut group = PatternGroup::new(make_line("mount <VARIES> done", vec![]), 0);
-    group.slot_units = Some(unit_spans(&group.template));
+    group.template = Template::widened(group.template().to_string());
     let line = make_line(r#"mount "vol-a" done"#, vec![]);
     assert!(group.joins_through_slots(&line, &mut None, 83));
     let mut elsewhere = line.clone();
@@ -592,7 +571,7 @@ fn a_full_scan_counts_an_opened_slot_as_absent_for_the_members_without_it() {
         for (i, text) in texts.iter().enumerate().skip(1) {
             full.add_line(plain_line(text), i);
         }
-        assert_eq!(full.template, "worker alpha ready <VARIES> on <VARIES>");
+        assert_eq!(full.template(), "worker alpha ready <VARIES> on <VARIES>");
         let rollup = computer.compute(&full);
         assert_eq!(
             rollup[VARIES].slots.as_ref().unwrap()[0].samples,
@@ -613,7 +592,7 @@ fn a_line_whose_extra_word_cannot_open_a_slot_founds_its_own_group() {
 #[test]
 fn a_line_equal_to_the_founder_calls_for_no_edit() {
     let mut group = PatternGroup::new(plain_line("a <VARIES> c"), 0);
-    group.template = "a <VARIES>".into();
+    group.template = Template::new("a <VARIES>");
     assert_eq!(
         group
             .edits_for(&plain_line("a <VARIES> c"), &mut None, &mut None)

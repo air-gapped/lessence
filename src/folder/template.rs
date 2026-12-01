@@ -1,7 +1,109 @@
 use super::{Members, VARIES_MARK, number_len, object_members_differ_from};
 use crate::patterns::word_spans;
 
-pub(super) fn template_holds(template: &str, member: &str) -> bool {
+/// A group's template: its text and, once an edit has widened it, the units
+/// it reads as, kept in step by every change.
+#[derive(Debug, Clone)]
+pub(super) struct Template {
+    text: String,
+    units: Option<Vec<(usize, usize)>>,
+}
+
+impl Template {
+    /// A template that is still its founder's line.
+    pub(super) fn new(founder: &str) -> Self {
+        Self {
+            text: founder.to_string(),
+            units: None,
+        }
+    }
+
+    /// A widened template, its units read now.
+    pub(super) fn widened(text: String) -> Self {
+        let units = Some(unit_spans(&text));
+        Self { text, units }
+    }
+
+    pub(super) fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub(super) fn into_text(self) -> String {
+        self.text
+    }
+
+    /// The units of a widened template; None while it is its founder's line.
+    pub(super) fn widened_units(&self) -> Option<&[(usize, usize)]> {
+        self.units.as_deref()
+    }
+
+    pub(super) fn holds(&self, member: &str) -> bool {
+        template_holds(&self.text, member)
+    }
+
+    /// The edits that let `member` join a group with this template and this
+    /// `founder` (`admitted_edits_over`); the member's units and objects are
+    /// read once, into the caller's slots, and kept for the next group.
+    pub(super) fn edits_for<'m>(
+        &self,
+        founder: &str,
+        member: &'m str,
+        member_units: &mut Option<Vec<(usize, usize)>>,
+        member_objects: &mut Option<Members<'m>>,
+    ) -> Result<Vec<Edit>, Refused> {
+        let computed;
+        let units = if let Some(units) = &self.units {
+            units.as_slice()
+        } else {
+            computed = unit_spans(&self.text);
+            computed.as_slice()
+        };
+        let member_units = member_units.get_or_insert_with(|| unit_spans(member));
+        admitted_edits_over(
+            &self.text,
+            units,
+            founder,
+            member,
+            member_units,
+            member_objects,
+        )
+    }
+
+    /// Applies `edits` and reads the units again; no edit leaves it as it is.
+    pub(super) fn apply(&mut self, edits: &[Edit]) {
+        if edits.is_empty() {
+            return;
+        }
+        apply_edits(&mut self.text, edits);
+        self.units = Some(unit_spans(&self.text));
+    }
+
+    /// Widens the template to hold `member` against `founder` in one step;
+    /// true when it changed.
+    pub(super) fn admit(&mut self, founder: &str, member: &str) -> Result<bool, Refused> {
+        let edits = self.edits_for(founder, member, &mut None, &mut None)?;
+        self.apply(&edits);
+        Ok(!edits.is_empty())
+    }
+}
+
+#[cfg(test)]
+impl Template {
+    /// The edits that show `member`, before any founder is consulted.
+    pub(super) fn edits_to_show(&self, member: &str) -> Option<Vec<Edit>> {
+        template_edits(&self.text, member)
+    }
+
+    pub(super) fn marked(&self, member: &str) -> String {
+        marked(&self.text, member)
+    }
+
+    pub(super) fn reads_one_value_per_slot(&self, member: &str) -> bool {
+        slots_read_one_value(&self.text, member)
+    }
+}
+
+fn template_holds(template: &str, member: &str) -> bool {
     reads_as(template, member)
         || (shows_every_unit(template, member) && separators_beside_slots_hold(template, member))
 }
@@ -140,13 +242,34 @@ const MAX_ALIGN_WORDS: usize = 256;
 
 pub(super) const ALIGN_BAND: usize = 8;
 
-pub(super) fn alignable(left: usize, right: usize) -> bool {
+fn alignable(left: usize, right: usize) -> bool {
     left == right
         || (left <= MAX_ALIGN_WORDS && right <= MAX_ALIGN_WORDS)
         || left.abs_diff(right) <= ALIGN_BAND
 }
 
-pub(super) fn align_words(left: &[&str], right: &[&str]) -> Vec<Option<usize>> {
+/// Two lines read as word units, with the alignment of the first's units
+/// onto the second's; None when their lengths are too far apart to align.
+pub(super) fn aligned_word_units<'a, 'b>(
+    a: &'a str,
+    b: &'b str,
+) -> Option<(Vec<&'a str>, Vec<&'b str>, Vec<Option<usize>>)> {
+    let ua: Vec<&str> = word_unit_spans(a)
+        .into_iter()
+        .map(|(at, len)| &a[at..at + len])
+        .collect();
+    let ub: Vec<&str> = word_unit_spans(b)
+        .into_iter()
+        .map(|(at, len)| &b[at..at + len])
+        .collect();
+    if !alignable(ua.len(), ub.len()) {
+        return None;
+    }
+    let aligned = align_words(&ua, &ub);
+    Some((ua, ub, aligned))
+}
+
+fn align_words(left: &[&str], right: &[&str]) -> Vec<Option<usize>> {
     if left.len() == right.len() || !alignable(left.len(), right.len()) {
         return (0..left.len())
             .map(|i| (i < right.len()).then_some(i))
@@ -490,12 +613,12 @@ struct UnshownRun {
 }
 
 #[derive(Debug, Default, PartialEq)]
-pub(super) struct UnitRanges {
-    pub(super) stands_for: Vec<Option<MemberUnits>>,
+struct UnitRanges {
+    stands_for: Vec<Option<MemberUnits>>,
     unshown: Vec<UnshownRun>,
 }
 
-pub(super) fn unit_ranges(tmpl: &[&str], mem: &[&str], aligned: &[Option<usize>]) -> UnitRanges {
+fn unit_ranges(tmpl: &[&str], mem: &[&str], aligned: &[Option<usize>]) -> UnitRanges {
     fn resolve(
         tmpl: &[&str],
         mem: &[&str],
@@ -591,11 +714,41 @@ fn read_in_order_into_bare_slots(
     }
 }
 
-pub(super) fn range_text<'m>(
+/// What `member`, read as `units`, puts in each slot `(unit, prefix length,
+/// suffix length)` of a template read as `words`, handed to `each` with the
+/// slot's index; None where the member has nothing there.
+pub(super) fn read_slot_values<'m>(
+    words: &[&str],
+    slots: &[(usize, usize, usize)],
     member: &'m str,
-    spans: &[(usize, usize)],
-    (c, d): (usize, usize),
-) -> &'m str {
+    units: &[(usize, usize)],
+    mut each: impl FnMut(usize, Option<&'m str>),
+) {
+    let member_words: Vec<&str> = units
+        .iter()
+        .map(|&(at, len)| &member[at..at + len])
+        .collect();
+    let aligned = align_words(words, &member_words);
+    let mut ranges = None;
+    for (s, &(i, k, q)) in slots.iter().enumerate() {
+        let range = match aligned[i] {
+            Some(j) => Some((j, j + 1)),
+            None => ranges
+                .get_or_insert_with(|| unit_ranges(words, &member_words, &aligned).stands_for)[i],
+        };
+        let value = range.filter(|&(from, to)| from < to).map(|range| {
+            let w = range_text(member, units, range);
+            let prefix = &words[i][..k];
+            let suffix = &words[i][words[i].len() - q..];
+            w.strip_prefix(prefix)
+                .and_then(|v| v.strip_suffix(suffix))
+                .unwrap_or(w)
+        });
+        each(s, value);
+    }
+}
+
+fn range_text<'m>(member: &'m str, spans: &[(usize, usize)], (c, d): (usize, usize)) -> &'m str {
     if c == d {
         return "";
     }
@@ -661,12 +814,12 @@ fn respaced_gap(template: &str, spans: &[(usize, usize)], gap: usize) -> Option<
 }
 
 #[cfg(test)]
-pub(super) fn template_edits(template: &str, member: &str) -> Option<Vec<Edit>> {
+fn template_edits(template: &str, member: &str) -> Option<Vec<Edit>> {
     template_edits_over(template, &unit_spans(template), member, &unit_spans(member))
 }
 
 #[cfg(test)]
-pub(super) fn marked(template: &str, member: &str) -> String {
+fn marked(template: &str, member: &str) -> String {
     let mut t = template.to_string();
     apply_edits(&mut t, &template_edits(template, member).unwrap());
     t
@@ -799,7 +952,8 @@ fn template_edits_over(
 /// The widened template must still read one value per slot on both the
 /// member and the founder, so no edit can hide a key, a separator or a
 /// neighbouring word, and no literal can stand that the member lacks.
-pub(super) fn admitted_edits(template: &str, founder: &str, member: &str) -> Option<Vec<Edit>> {
+#[cfg(test)]
+fn admitted_edits(template: &str, founder: &str, member: &str) -> Option<Vec<Edit>> {
     admitted_edits_over(
         template,
         &unit_spans(template),
@@ -813,7 +967,7 @@ pub(super) fn admitted_edits(template: &str, founder: &str, member: &str) -> Opt
 
 /// `admitted_edits` with the units of the template and the member already
 /// read; the widened template is built in one reused buffer.
-pub(super) fn admitted_edits_over<'m>(
+fn admitted_edits_over<'m>(
     template: &str,
     spans: &[(usize, usize)],
     founder: &str,
@@ -1085,7 +1239,7 @@ fn same_but_for_space_runs(t: &[u8], m: &[u8]) -> bool {
 /// value: each literal is on the member in order (a run of whitespace
 /// stands for any run), and each slot reads one quoted string, one bare
 /// word without a separator, or nothing where whitespace stands beside it.
-pub(super) fn slots_read_one_value(template: &str, member: &str) -> bool {
+fn slots_read_one_value(template: &str, member: &str) -> bool {
     if template == member {
         return true;
     }
@@ -1271,7 +1425,7 @@ fn space_beside_slot<'m>(template_gap: &str, member_gap: &'m str) -> &'m str {
     }
 }
 
-pub(super) fn apply_edits(template: &mut String, edits: &[Edit]) {
+fn apply_edits(template: &mut String, edits: &[Edit]) {
     for edit in edits.iter().rev() {
         match edit {
             Edit::Vary { at, len } => template.replace_range(*at..at + len, VARIES_MARK),
@@ -1284,7 +1438,7 @@ pub(super) fn apply_edits(template: &mut String, edits: &[Edit]) {
     }
 }
 
-pub(super) fn word_unit_spans(s: &str) -> Vec<(usize, usize)> {
+fn word_unit_spans(s: &str) -> Vec<(usize, usize)> {
     const VALUE_WORDS: usize = 3;
     let mut units: Vec<(usize, usize)> = Vec::with_capacity(16);
     let mut open: Vec<(usize, usize)> = Vec::new();
@@ -1607,6 +1761,27 @@ mod tests {
         );
         assert!(!unpaired_quote(r#"a\"b\""#, 0, 6));
         assert!(unpaired_quote(r#"a\"b""#, 0, 5));
+    }
+
+    #[test]
+    fn word_alignment_drops_a_left_word_to_reach_a_later_match() {
+        assert_eq!(
+            align_words(&["a", "a"], &["b", "a", "a"]),
+            vec![Some(1), Some(2)]
+        );
+        assert_eq!(
+            align_words(&["a", "a"], &["b", "a", "b"]),
+            vec![None, Some(1)]
+        );
+        assert_eq!(align_words(&["a"], &["b", "b", "a"]), vec![Some(2)]);
+        assert_eq!(
+            align_words(&["a", "z", "b"], &["b", "a"]),
+            vec![None, None, Some(0)]
+        );
+        assert_eq!(
+            align_words(&["a", "b"], &["x", "a", "b", "a", "b"]),
+            vec![Some(1), Some(2)]
+        );
     }
 
     #[test]

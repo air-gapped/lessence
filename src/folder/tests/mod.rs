@@ -184,6 +184,24 @@ fn plain_line(s: &str) -> LogLine {
     LogLine::new(s.into(), s.into(), Vec::new(), seed_for_group(s))
 }
 
+/// The claim, the slot reading and the edit engine of a template, asked
+/// through `Template`.
+fn template_holds(template: &str, member: &str) -> bool {
+    Template::new(template).holds(member)
+}
+
+fn slots_read_one_value(template: &str, member: &str) -> bool {
+    Template::new(template).reads_one_value_per_slot(member)
+}
+
+fn template_edits(template: &str, member: &str) -> Option<Vec<Edit>> {
+    Template::new(template).edits_to_show(member)
+}
+
+fn marked(template: &str, member: &str) -> String {
+    Template::new(template).marked(member)
+}
+
 fn spans_of(template: &str, member: &str) -> Vec<(usize, usize)> {
     template_edits(template, member)
         .expect("the member can be shown")

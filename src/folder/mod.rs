@@ -56,7 +56,7 @@ fn mask_credentials(text: &str) -> String {
 #[derive(Debug)]
 struct PatternGroup {
     lines: Vec<LogLine>,
-    template: String,
+    template: Template,
     position: usize,
     first_line_no: usize,
     last_line_no: usize,
@@ -66,7 +66,6 @@ struct PatternGroup {
     last_source_id: SourceId,
     nearest: Option<Nearest>,
     members: Membership,
-    slot_units: Option<Vec<(usize, usize)>>,
     timeline: timeline::Timeline,
     /// Founded by a line an earlier group fit but could not show truly.
     /// Such a group takes exact copies of its founder and lines that differ
@@ -211,7 +210,7 @@ impl PatternGroup {
         recording: Recording,
     ) -> Self {
         Self {
-            template: line.normalized().to_string(),
+            template: Template::new(line.normalized()),
             level: line.level,
             lines: vec![line],
             position,
@@ -222,7 +221,6 @@ impl PatternGroup {
             last_source_id: location.source_id,
             nearest: None,
             members: Membership::founded(recording, location.line_no),
-            slot_units: None,
             timeline: timeline::Timeline::default(),
             refugee: false,
         }
@@ -250,20 +248,10 @@ impl PatternGroup {
         if line.hash == self.first().hash {
             return Ok(Vec::new());
         }
-        let computed;
-        let units = if let Some(units) = &self.slot_units {
-            units.as_slice()
-        } else {
-            computed = unit_spans(&self.template);
-            computed.as_slice()
-        };
-        let member_units = line_units.get_or_insert_with(|| unit_spans(line.normalized()));
-        admitted_edits_over(
-            &self.template,
-            units,
+        self.template.edits_for(
             self.first().normalized(),
             line.normalized(),
-            member_units,
+            line_units,
             line_objects,
         )
     }
@@ -275,7 +263,7 @@ impl PatternGroup {
         position: usize,
         edits: &[Edit],
     ) {
-        self.apply_template_edits(edits);
+        self.template.apply(edits);
         self.assert_claim_holds(line.normalized());
         self.level = crate::briefing::Level::most_severe(self.level, line.level);
         self.lines.push(line);
@@ -296,7 +284,7 @@ impl PatternGroup {
     }
 
     fn absorb(&mut self, mut other: PatternGroup) {
-        debug_assert_eq!(self.template, other.template);
+        debug_assert_eq!(self.template.text(), other.template.text());
         self.level = crate::briefing::Level::most_severe(self.level, other.level);
         self.timeline.absorb(std::mem::take(&mut other.timeline));
         let other_is_later = other.last_position > self.last_position;
@@ -312,25 +300,17 @@ impl PatternGroup {
         self.assert_members_held();
     }
 
-    fn apply_template_edits(&mut self, edits: &[Edit]) {
-        if edits.is_empty() {
-            return;
-        }
-        apply_edits(&mut self.template, edits);
-        self.slot_units = Some(unit_spans(&self.template));
-    }
-
     fn joins_through_slots(
         &self,
         line: &LogLine,
         line_units: &mut Option<Vec<(usize, usize)>>,
         threshold: u8,
     ) -> bool {
-        self.slot_units.as_ref().is_some_and(|units| {
+        self.template.widened_units().is_some_and(|units| {
             line.anchor == self.first().anchor
-                && first_difference_may_vary(&self.template, line.normalized())
+                && first_difference_may_vary(self.template.text(), line.normalized())
                 && joins_through_slots(
-                    &self.template,
+                    self.template.text(),
                     units,
                     line.normalized(),
                     line_units.get_or_insert_with(|| unit_spans(line.normalized())),
@@ -341,20 +321,20 @@ impl PatternGroup {
 
     fn assert_claim_holds(&self, joined: &str) {
         debug_assert!(
-            template_holds(&self.template, joined),
+            self.template.holds(joined),
             "the template does not hold for the line that joined:\n  template: {}\n  joined:   {joined}",
-            self.template
+            self.template.text()
         );
         debug_assert!(
-            template_holds(&self.template, self.lines[0].normalized()),
+            self.template.holds(self.lines[0].normalized()),
             "the template no longer holds for the group's first line:\n  template: {}\n  first:    {}",
-            self.template,
+            self.template.text(),
             self.lines[0].normalized()
         );
     }
 
     pub(super) fn template(&self) -> &str {
-        &self.template
+        self.template.text()
     }
 
     fn should_collapse(&self, min_collapse: usize) -> bool {
@@ -1384,18 +1364,7 @@ fn plain_word_diffs_valued(a: &str, b: &str, value: &dyn Fn(&str) -> bool) -> Op
             atoms(x).iter().any(|atom| is_word(atom))
         }
     };
-    let ua: Vec<&str> = word_unit_spans(a)
-        .into_iter()
-        .map(|(at, len)| &a[at..at + len])
-        .collect();
-    let ub: Vec<&str> = word_unit_spans(b)
-        .into_iter()
-        .map(|(at, len)| &b[at..at + len])
-        .collect();
-    if !alignable(ua.len(), ub.len()) {
-        return None;
-    }
-    let aligned = align_words(&ua, &ub);
+    let (ua, ub, aligned) = aligned_word_units(a, b)?;
     let unit_diffs = |x: &str, y: &str| -> usize {
         let xs: Vec<&str> = x.split_whitespace().collect();
         let ys: Vec<&str> = y.split_whitespace().collect();
@@ -1951,21 +1920,20 @@ fn quoted_words_differ(a: &LogLine, b: &LogLine) -> bool {
 /// The host's template widened, one edit at a time, to hold every distinct
 /// member of `guest`; None when one of them cannot be held truly.
 fn widened_to_take(host: &PatternGroup, guest: &PatternGroup) -> Option<String> {
-    widened_over(&host.template, host.first().normalized(), guest)
+    widened_over(host.template.text(), host.first().normalized(), guest)
 }
 
 /// `template` widened, one edit at a time, to hold every distinct member of
 /// `guest` against the host's founder; None when one cannot be held truly.
 fn widened_over(template: &str, founder: &str, guest: &PatternGroup) -> Option<String> {
-    let mut template = template.to_string();
+    let mut template = Template::new(template);
     let mut seen: HashSet<u64> = HashSet::with_capacity(guest.lines.len());
     for line in &guest.lines {
         if seen.insert(line.hash) {
-            let edits = admitted_edits(&template, founder, line.normalized())?;
-            apply_edits(&mut template, &edits);
+            template.admit(founder, line.normalized()).ok()?;
         }
     }
-    Some(template)
+    Some(template.into_text())
 }
 
 fn seed_for_group(normalized: &str) -> u64 {
@@ -2173,33 +2141,13 @@ impl RollupComputer {
         count: usize,
         varies: &mut SlotCounts,
     ) {
-        let tmpl_words = &template.words;
-        let member: Vec<&str> = units
-            .iter()
-            .map(|&(at, len)| &normalized[at..at + len])
-            .collect();
-        let aligned = align_words(tmpl_words, &member);
-        let mut ranges = None;
-        for (s, &(i, k, q)) in template.slots.iter().enumerate() {
-            let range = match aligned[i] {
-                Some(j) => Some((j, j + 1)),
-                None => ranges
-                    .get_or_insert_with(|| unit_ranges(tmpl_words, &member, &aligned).stands_for)
-                    [i],
-            };
-            let value = match range.filter(|&(from, to)| from < to) {
-                Some(range) => {
-                    let w = range_text(normalized, units, range);
-                    let prefix = &tmpl_words[i][..k];
-                    let suffix = &tmpl_words[i][tmpl_words[i].len() - q..];
-                    w.strip_prefix(prefix)
-                        .and_then(|v| v.strip_suffix(suffix))
-                        .unwrap_or(w)
-                }
-                None => ABSENT,
-            };
-            slot_mut(varies, s).add(value, count, self.distinct_cap);
-        }
+        read_slot_values(
+            &template.words,
+            &template.slots,
+            normalized,
+            units,
+            |s, value| slot_mut(varies, s).add(value.unwrap_or(ABSENT), count, self.distinct_cap),
+        );
     }
 
     fn compute(&self, group: &PatternGroup) -> GroupRollup {
@@ -2307,18 +2255,15 @@ type MemberIndexes = std::collections::BTreeSet<usize>;
 
 fn members_that_moved_the_template(group: &PatternGroup) -> MemberIndexes {
     let mut chosen = MemberIndexes::new();
-    let mut template = group.lines[0].normalized().to_string();
+    let mut template = Template::new(group.lines[0].normalized());
     chosen.insert(0);
     for (idx, line) in group.lines.iter().enumerate().skip(1) {
         if line.hash == group.lines[0].hash {
             continue;
         }
-        let edits = admitted_edits(&template, group.lines[0].normalized(), line.normalized())
-            .unwrap_or_default();
-        if edits.is_empty() {
+        if template.admit(group.lines[0].normalized(), line.normalized()) != Ok(true) {
             continue;
         }
-        apply_edits(&mut template, &edits);
         chosen.insert(idx);
     }
     chosen
@@ -2605,7 +2550,7 @@ impl PatternFolder {
                 }
                 let first = group.first();
                 let similar = self.normalizer.are_similar(&normalized_line, first)
-                    || (group.slot_units.is_some()
+                    || (group.template.widened_units().is_some()
                         && group.joins_through_slots(&normalized_line, &mut line_units, threshold));
                 similar
                     && same_event_words(&normalized_line, first)
@@ -2696,9 +2641,9 @@ impl PatternFolder {
             };
             let (keep, gone) = (at.min(widened), at.max(widened));
             let mut merged = self.buffer.remove(gone);
+            let template = Template::widened(template);
             merged.template.clone_from(&template);
             let survivor = &mut self.buffer[keep];
-            survivor.slot_units = Some(unit_spans(&template));
             survivor.template = template;
             survivor.absorb(merged);
             for index in self.group_index.values_mut() {
@@ -2749,7 +2694,7 @@ impl PatternFolder {
                 continue;
             };
             let host_group = seated[host.0].as_ref().expect("a host is seated");
-            let mut template = host_group.template.clone();
+            let mut template = host_group.template().to_string();
             let open = |at: usize| !hosted[at] && seated[at].is_some();
             let joins = |at: usize| {
                 let guest = seated[at].as_ref().expect("an open guest is seated");
@@ -2762,7 +2707,7 @@ impl PatternFolder {
             let host = host.0;
             hosted[host] = true;
             let mut host_group = seated[host].take().expect("a host stays seated");
-            host_group.slot_units = Some(unit_spans(&template));
+            let template = Template::widened(template);
             host_group.template.clone_from(&template);
             for at in taken {
                 let mut guest = seated[at].take().expect("a taken guest is seated");
@@ -3187,10 +3132,9 @@ use members::{Membership, Recording};
 use render::{Dispatched, MaskedRollup, Rendered};
 pub use render::{MarkdownEntry, SummaryRequest};
 #[cfg(test)]
-use template::{ALIGN_BAND, marked, slots_read_one_value, template_edits};
+use template::ALIGN_BAND;
 use template::{
-    Edit, Refused, admitted_edits, admitted_edits_over, align_words, alignable, apply_edits,
-    range_text, slot_affix, template_holds, unit_ranges, unit_spans, word_unit_spans,
+    Edit, Refused, Template, aligned_word_units, read_slot_values, slot_affix, unit_spans,
 };
 use words::{atoms, event_words_differ, line_word, named_number, one_atom};
 

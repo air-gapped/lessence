@@ -282,7 +282,7 @@ fn absorb_uses_position_to_break_equal_source_line_numbers() {
     };
     let mut first = make("svc alpha", 1, 0);
     let second = make("svc beta", 2, 1);
-    first.template = "svc <VARIES>".into();
+    first.template = Template::new("svc <VARIES>");
     let mut second = second;
     second.template = first.template.clone();
     first.absorb(second);
@@ -303,7 +303,7 @@ fn absorb_keeps_the_founder_when_a_guest_has_lower_line_numbers_from_another_sou
         LineLocation::new(SourceId(2), 1),
         Recording::Counting,
     );
-    guest.template = "svc <VARIES>".into();
+    guest.template = Template::new("svc <VARIES>");
     guest.add_line_at(
         make_line("svc gamma", vec![]),
         LineLocation::new(SourceId(2), 2),
@@ -462,12 +462,15 @@ fn a_glued_founder_keeps_the_plain_lines_apart_in_reversed_order() {
 fn a_member_line_is_judged_against_the_founder_not_the_template() {
     let widened = r#"{"s":{"seenRevision":<VARIES>}}"#;
     let member = r#"{"s":{"seenRevision":2}}"#;
-    assert_eq!(
-        admitted_edits(widened, r#"{"s":{"phase":"Returned"}}"#, member),
-        None
+    assert!(
+        Template::new(widened)
+            .admit(r#"{"s":{"phase":"Returned"}}"#, member)
+            .is_err()
     );
     assert_eq!(
-        admitted_edits(widened, r#"{"s":{"seenRevision":1}}"#, member),
+        Template::new(widened)
+            .edits_for(r#"{"s":{"seenRevision":1}}"#, member, &mut None, &mut None)
+            .ok(),
         template_edits(widened, member)
     );
 }
@@ -531,8 +534,7 @@ fn a_group_founded_by_a_refused_line_takes_only_copies_of_its_founder() {
 fn a_group_founded_by_a_refused_line_is_never_absorbed_or_absorbing() {
     let group = |founder: &str, template: &str, refugee: bool| {
         let mut g = PatternGroup::new(make_line(founder, vec![]), 0);
-        g.template = template.to_string();
-        g.slot_units = Some(unit_spans(template));
+        g.template = Template::widened(template.to_string());
         g.refugee = refugee;
         g
     };

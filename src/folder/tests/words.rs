@@ -303,8 +303,7 @@ fn repeated_option_names_survive_arguments_of_different_lengths() {
         r#"{"msg":"depot --mode alpha --mode gamma","note":"steady"}"#,
         r#"{"msg":"depot --mode alpha extra --mode delta","note":"steady"}"#,
     ] {
-        let edits = template_edits(&template, member).unwrap();
-        apply_edits(&mut template, &edits);
+        template = marked(&template, member);
         assert_eq!(template.matches("--mode").count(), 2, "{template}");
         assert!(template.ends_with(r#"","note":"steady"}"#), "{template}");
     }
@@ -520,8 +519,7 @@ fn request_route_survives_repeated_method_and_version_variation() {
         r#"request="PUT /health HTTP/3" done"#,
         r#"request="GET /health HTTP/1" done"#,
     ] {
-        let edits = template_edits(&template, member).unwrap();
-        apply_edits(&mut template, &edits);
+        template = marked(&template, member);
         assert_eq!(template, r#"request="<VARIES> /health HTTP/<VARIES>" done"#);
     }
     assert_eq!(unit_spans(r#"controller="crt configmap" done"#).len(), 2);
@@ -1043,8 +1041,7 @@ fn a_guest_that_reads_through_the_slots_but_differs_from_the_host_founder_in_two
  {
     let group = |founder: &str, template: &str| {
         let mut g = PatternGroup::new(make_line(founder, vec![]), 0);
-        g.template = template.to_string();
-        g.slot_units = Some(unit_spans(template));
+        g.template = Template::widened(template.to_string());
         g
     };
     let mut f = make_folder();
