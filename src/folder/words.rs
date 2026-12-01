@@ -4,10 +4,8 @@
 //! (`event_words_differ`) and the word families (`word_seats`) both read a
 //! line through `EventWords`, so the two cannot disagree on what a word is.
 
-use super::{
-    atom_word, key_and_value, keys_differ, placeholder_len, quoted_words_shown, shown_as_a_value,
-};
-use crate::patterns::LogLine;
+use super::template::aligned_word_units;
+use crate::patterns::{LogLine, Token};
 
 /// A line read into its event words: the text the word test reads
 /// (`quoted_words_shown`) and the line that says which of its words are
@@ -103,14 +101,518 @@ impl<'a> Spot<'a> {
 /// words (`Spot::says_other_words`). Lines of other lengths are left to
 /// `line_word_diffs`, which aligns them: read by position, an inserted
 /// value would set every later word against its neighbour.
-pub(super) fn event_words_differ(a: &LogLine, b: &LogLine) -> bool {
+fn event_words_differ(a: &LogLine, b: &LogLine) -> bool {
     let (xs, ys) = (EventWords::of(a).spots(), EventWords::of(b).spots());
     xs.clone().count() == ys.clone().count() && xs.zip(ys).any(|(x, y)| x.says_other_words(y))
 }
 
+/// Whether one line is the other with one more token of only marks at its
+/// end (`tidy.sh[1]:     ---` against an empty `tidy.sh[1]:`): a slot never
+/// takes a whole message, so the mark is another message.
+fn ends_in_another_mark(a: &str, b: &str) -> bool {
+    let (xs, ys): (Vec<&str>, Vec<&str>) = (
+        a.split_ascii_whitespace().collect(),
+        b.split_ascii_whitespace().collect(),
+    );
+    let (short, long) = if xs.len() < ys.len() {
+        (xs, ys)
+    } else {
+        (ys, xs)
+    };
+    long.len() == short.len() + 1
+        && long[..short.len()] == short[..]
+        && long
+            .last()
+            .is_some_and(|w| !w.bytes().any(|b| b.is_ascii_alphanumeric()))
+}
+
+/// Whether two lines say the same words, so a line may join a group as it
+/// arrives: no plain word differs (`line_word_diffs`) and no atom holds
+/// another word (`atom_word`). Lines one word apart found a group each; `fold_word_families`
+/// folds them back once the log shows that slot holds more than
+/// `MAX_EVENT_WORDS` different words.
+pub(super) fn same_event_words(a: &LogLine, b: &LogLine) -> bool {
+    line_word_diffs(a, b) == Some(0)
+        && !event_words_differ(a, b)
+        && !ends_in_another_mark(a.normalized(), b.normalized())
+}
+
+/// The plain words two lines differ in (`plain_word_diffs_valued`), for two lines that name some of their words as
+/// values (`shown_as_a_value`): such a word is a value here too, so the
+/// join and the word families read one word test.
+pub(super) fn line_word_diffs(a: &LogLine, b: &LogLine) -> Option<usize> {
+    let (ours, theirs) = (EventWords::of(a).text, EventWords::of(b).text);
+    plain_word_diffs_valued(ours, theirs, &|word| {
+        shown_as_a_value(a, word) || shown_as_a_value(b, word)
+    })
+}
+
+fn plain_word_diffs_valued(a: &str, b: &str, value: &dyn Fn(&str) -> bool) -> Option<usize> {
+    let mark = |w: &str| !w.bytes().any(|b| b.is_ascii_alphanumeric());
+    let numbers_differ = |x: &str, y: &str| {
+        matches!(
+            (named_number(a, x), named_number(b, y)),
+            (Some(p), Some(q)) if p != q
+        )
+    };
+    let differs = |x: &str, y: &str| {
+        (mark(x) && mark(y)) || token_words_differ(x, y, value) || numbers_differ(x, y)
+    };
+    let lone = |x: &str| {
+        let is_word = |atom: &str| atom_word(atom).is_some_and(|word| !value(word));
+        if one_atom(x) {
+            is_word(x)
+        } else {
+            atoms(x).iter().any(|atom| is_word(atom))
+        }
+    };
+    let (ua, ub, aligned) = aligned_word_units(a, b)?;
+    let unit_diffs = |x: &str, y: &str| -> usize {
+        let xs: Vec<&str> = x.split_whitespace().collect();
+        let ys: Vec<&str> = y.split_whitespace().collect();
+        let n = xs.len().min(ys.len());
+        let mut d = xs
+            .iter()
+            .zip(&ys)
+            .filter(|(p, q)| p != q && differs(p, q))
+            .count();
+        if xs.len() != ys.len() {
+            d += usize::from(xs[n..].iter().chain(&ys[n..]).any(|w| lone(w)));
+        }
+        d
+    };
+    let lone_unit = |u: &str, other: &[&str]| {
+        u.split_whitespace()
+            .any(|w| lone(w) && !other.iter().any(|o| o.split_whitespace().any(|x| x == w)))
+    };
+    let mut matched_b = vec![false; ub.len()];
+    let mut diffs = 0;
+    for (i, &x) in ua.iter().enumerate() {
+        match aligned[i] {
+            Some(j) => {
+                matched_b[j] = true;
+                if x != ub[j] {
+                    if component_names_differ(x, ub[j]) {
+                        return None;
+                    }
+                    diffs += unit_diffs(x, ub[j]);
+                }
+            }
+            None if lone_unit(x, &ub) => diffs += 1,
+            None => {}
+        }
+    }
+    Some(
+        diffs
+            + ub.iter()
+                .zip(&matched_b)
+                .filter(|(u, m)| !**m && lone_unit(u, &ua))
+                .count(),
+    )
+}
+
+fn named_component(w: &str) -> Option<(&str, &str)> {
+    let at = w.rfind("-<")?;
+    let (component, tail) = (&w[..at], &w[at + 1..]);
+    let close = tail.find('>')?;
+    let placeholder = &tail[1..close];
+    let is_placeholder = !placeholder.is_empty()
+        && placeholder
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b == b'_');
+    let bare = component
+        .bytes()
+        .next()
+        .is_some_and(|b| b.is_ascii_alphabetic())
+        && component
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-');
+    (is_placeholder && bare).then_some((component, tail))
+}
+
+fn component_names_differ(a: &str, b: &str) -> bool {
+    match (named_component(a), named_component(b)) {
+        (Some((ours, our_tail)), Some((theirs, their_tail))) => {
+            our_tail == their_tail && ours != theirs
+        }
+        _ => false,
+    }
+}
+
+/// The length of the placeholder `<UPPER_1>` that `bytes` opens with.
+fn placeholder_len(bytes: &[u8]) -> Option<usize> {
+    let name = bytes[1..]
+        .iter()
+        .take_while(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || **b == b'_')
+        .count();
+    (name > 0 && bytes.get(name + 1) == Some(&b'>')).then_some(name + 2)
+}
+
+/// The word an atom holds for the count of a slot (lessence-c1p4), the one
+/// definition the join and the word families share: punctuation, quotes and
+/// marks stripped from both ends, then the value after its keys
+/// (`op=login`, `"kind":"Event"`, `mpm_prefork:notice`,
+/// `"x.io/decision":"allow"`), when that value is a plain letter word
+/// (`plain_letter_word`). A placeholder, a number, a path, an id or a host
+/// is a value: None. A bare number that names an action is a word of its
+/// line, not of its atom (`named_number`).
+fn atom_word(atom: &str) -> Option<&str> {
+    if atom.contains('<') {
+        return None;
+    }
+    if let Some(mark) = sign_mark(atom) {
+        return Some(mark);
+    }
+    let (key, value) = key_and_value(atom);
+    let lead = atom.len()
+        - atom
+            .trim_start_matches(|c: char| !c.is_ascii_alphanumeric())
+            .len();
+    let after_key = if key.is_empty() {
+        atom
+    } else {
+        &atom[lead + key.len()..]
+    };
+    let unescaped;
+    let readable = if value.contains('\\') {
+        unescaped = value.replace('\\', "");
+        unescaped.as_str()
+    } else {
+        value
+    };
+    let word = if after_key.contains('/') {
+        let raw = after_key.trim_start_matches([':', '=', '"', '\'']);
+        key.is_empty() && !raw.starts_with('/') && slashed_letter_word(readable)
+    } else {
+        plain_letter_word(readable)
+    };
+    word.then_some(value)
+}
+
+/// Two or more parts joined by `/` that name the event: compact letter
+/// parts, digits inside allowed (`text/rodata`, `k8s/app`), or a label key
+/// or plugin path that holds a dotted name (`apps.kubernetes.io/pod-index`,
+/// `kubernetes.io/configmap`). A path that opens with `/`, a part that
+/// opens or closes with a digit, and a plain `namespace/name` with dashes
+/// (`system/serving-cert`, a resource) are values, and so is any value
+/// under a key (`PVC="grafana/grafana"`).
+fn slashed_letter_word(v: &str) -> bool {
+    let compact = |part: &str| {
+        part.bytes().next().is_some_and(|b| b.is_ascii_alphabetic())
+            && part.bytes().last().is_some_and(|b| b.is_ascii_alphabetic())
+            && part.bytes().all(|b| b.is_ascii_alphanumeric())
+    };
+    let qualified = |part: &str| part.contains('.') && plain_letter_word(part);
+    v.contains('/')
+        && (v.split('/').all(compact)
+            || (v.split('/').any(qualified) && v.split('/').all(plain_letter_word)))
+}
+
+/// The sign a keyed value holds when it is only sign marks
+/// (`"msg":"- f:x"` against `"msg":"+ f:x"`): a removed and an added line
+/// are two events, so the mark is a word of the line, never a value.
+fn sign_mark(atom: &str) -> Option<&str> {
+    let at = atom.rfind([':', '='])?;
+    let mark = atom[at + 1..].trim_matches(['"', '\'']);
+    let key = atom[..at].trim_matches(|c: char| !c.is_ascii_alphanumeric());
+    (!mark.is_empty()
+        && mark
+            .bytes()
+            .all(|b| matches!(b, b'+' | b'-' | b'*' | b'>' | b'!' | b'~'))
+        && key_like(key))
+    .then_some(mark)
+}
+
+/// The key an atom's value sits under, when it is a plain letter word:
+/// `"worker count"=1` and `"worker topaz"=1` hold one value under two keys,
+/// so they say other words.
+fn atom_key(atom: &str) -> Option<&str> {
+    if atom.contains('<') {
+        return None;
+    }
+    let (key, _) = key_and_value(atom);
+    let last = key.rsplit([':', '=']).next().unwrap_or(key);
+    let last = last.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+    (!last.contains('/') && plain_letter_word(last)).then_some(last)
+}
+
+/// The last key before an atom's first placeholder, when the text before
+/// it holds a key's `:` or `=` and that key is a plain letter word
+/// (`"JTI=<UUID>"`, `"unix:<PATH>"`, `"url":"grpc:<IP>` holds `grpc`,
+/// `a3="TERM=xterm-<SUFFIX>"` holds `TERM`): the value holds the
+/// placeholder, the key is a word.
+fn key_before_a_placeholder(atom: &str) -> Option<&str> {
+    let before = &atom[..atom.find('<')?];
+    let keys = &before[..before.rfind([':', '='])?];
+    let last = keys.rsplit([':', '=']).next().unwrap_or(keys);
+    let last = last.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+    plain_letter_word(last).then_some(last)
+}
+
+/// Whether two atoms hold their values under two different plain keys:
+/// both values literal (`atom_key`), or both placeholders
+/// (`key_before_a_placeholder`).
+fn keys_differ(ours: &str, theirs: &str) -> bool {
+    matches!((atom_key(ours), atom_key(theirs)), (Some(a), Some(b)) if a != b)
+        || matches!(
+            (key_before_a_placeholder(ours), key_before_a_placeholder(theirs)),
+            (Some(a), Some(b)) if a != b
+        )
+}
+
+/// An atom split into the keys in front and the value after them, both
+/// stripped of quotes and marks: `msg='op=login` is (`msg='op`, `login`),
+/// `a::b::c` (a qualified name, not keys) is (``, `a::b::c`).
+pub(super) fn key_and_value(atom: &str) -> (&str, &str) {
+    let outside = |c: char| !c.is_ascii_alphanumeric();
+    let trimmed = atom.trim_matches(outside);
+    let bytes = trimmed.as_bytes();
+    let mut value_at = 0;
+    for (at, &b) in bytes.iter().enumerate() {
+        let separates = match b {
+            b'=' => true,
+            b':' => !bytes[at..].starts_with(b"::") && !bytes[..at].ends_with(b":"),
+            _ => false,
+        };
+        if separates {
+            if !key_like(trimmed[value_at..at].trim_matches(outside)) {
+                break;
+            }
+            value_at = at;
+        }
+    }
+    (
+        trimmed[..value_at].trim_matches(outside),
+        trimmed[value_at..].trim_matches(outside),
+    )
+}
+
+/// A key in front of a value: no space, opening with a letter or `_`,
+/// made of letters, digits and `_ - . /` (`x.io/decision`).
+fn key_like(k: &str) -> bool {
+    k.bytes()
+        .next()
+        .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+        && k.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'/'))
+}
+
+/// A plain letter word: letters with `-`, `_` or `'` inside and no digit
+/// (`can't`, `judge's`), or a qualified name joined by `.` or `::` whose
+/// parts each open and close with a letter and hold two characters or more,
+/// digits inside allowed (`org.infinispan.cluster`, `io.k8s.pod`,
+/// `Gitlab::Memory::Watchdog`; `x.y`, `v1.2.3`, `img.v2` and
+/// `br0.IPv6` are values); a host the detectors recognised is a placeholder
+/// by now.
+fn plain_letter_word(v: &str) -> bool {
+    let part = |p: &str| {
+        let b = p.as_bytes();
+        b.first().is_some_and(u8::is_ascii_alphabetic)
+            && b.last().is_some_and(u8::is_ascii_alphabetic)
+            && b.iter()
+                .all(|c| c.is_ascii_alphabetic() || matches!(c, b'-' | b'_' | b'\''))
+    };
+    let qualified_part = |p: &str| {
+        let b = p.as_bytes();
+        b.len() >= 2
+            && b[0].is_ascii_alphabetic()
+            && b[b.len() - 1].is_ascii_alphabetic()
+            && b.iter()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'\''))
+    };
+    if v.contains(':') {
+        v.split("::").flat_map(|p| p.split('.')).all(qualified_part)
+    } else if v.contains('.') {
+        v.split('.').all(qualified_part)
+    } else {
+        part(v)
+    }
+}
+
+/// Whether two whitespace words say other words (`atom_word`, the one word
+/// test of the join and the word families): at one atom a word against
+/// another word or against a value. Two values never differ here, so a
+/// token with a digit (`caja01`, `v1beta1`, `lxc0a1b:`) folds as a value.
+fn token_words_differ(x: &str, y: &str, value: &dyn Fn(&str) -> bool) -> bool {
+    if one_atom(x) && one_atom(y) {
+        return valued_word(x, value) != valued_word(y, value)
+            || keys_differ(x, y)
+            || name_against_placeholder(x, y);
+    }
+    let (xs, ys) = (atoms(x), atoms(y));
+    if xs.len() == ys.len() {
+        xs.iter().zip(&ys).any(|(ours, theirs)| {
+            ours != theirs
+                && (valued_word(ours, value) != valued_word(theirs, value)
+                    || keys_differ(ours, theirs)
+                    || name_against_placeholder(ours, theirs))
+        })
+    } else {
+        !xs.iter()
+            .filter_map(|atom| valued_word(atom, value))
+            .eq(ys.iter().filter_map(|atom| valued_word(atom, value)))
+    }
+}
+
+/// `atom_word`, unless `value` names that word a value.
+/// Whether two values read as two names: a literal value that opens with a
+/// letter (`serial8250`) against a placeholder a detector made of the other
+/// (`<FQDN>`). Literal values against literal values, and numbers against
+/// placeholders, stay one value (`caja01`/`cf1c22`, `9f0600`/`<HASH>`).
+fn name_against_placeholder(ours: &str, theirs: &str) -> bool {
+    let class = |atom: &str| {
+        let bare = atom.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '<' && c != '>');
+        if bare.starts_with('<') && placeholder_len(bare.as_bytes()) == Some(bare.len()) {
+            return Some(false);
+        }
+        let named = !atom.contains('<')
+            && bare.bytes().next().is_some_and(|b| b.is_ascii_alphabetic())
+            && bare.bytes().all(|b| b.is_ascii_alphanumeric());
+        named.then_some(true)
+    };
+    matches!((class(ours), class(theirs)), (Some(a), Some(b)) if a != b)
+}
+
+fn valued_word<'a>(atom: &'a str, value: &dyn Fn(&str) -> bool) -> Option<&'a str> {
+    atom_word(atom).filter(|word| !value(word))
+}
+
+/// Whether `word` is a value `line` itself shows as a recognised
+/// name-class value elsewhere: a name, namespace, pod name, host, email or
+/// UUID token holds it, whole or as the segment the detector replaced
+/// (`/namespaces/<NAME>/` beside `"namespace":"orchard"`). A path that
+/// merely ends in the word says nothing about it: when in doubt, split.
+fn shown_as_a_value(line: &LogLine, word: &str) -> bool {
+    let marks = line.value_marks(value_segment_marks);
+    if marks.binary_search(&segment_mark(word)).is_err() {
+        return false;
+    }
+    value_segments(line).any(|segment| segment == word)
+}
+
+/// The segments `shown_as_a_value` compares a word with: each name-class
+/// token's text, split at `/ : = " '`.
+fn value_segments(line: &LogLine) -> impl Iterator<Item = &str> {
+    line.tokens
+        .iter()
+        .filter_map(|token| match token {
+            Token::Name(held)
+            | Token::KubernetesNamespace(held)
+            | Token::KubernetesName(held)
+            | Token::PodName(held)
+            | Token::Fqdn(held)
+            | Token::SyslogHost(held)
+            | Token::Email(held)
+            | Token::Uuid(held) => Some(held.as_str()),
+            _ => None,
+        })
+        .flat_map(|held| held.split(['/', ':', '=', '"', '\'']))
+}
+
+/// `segment_mark` of every value segment of the line, sorted: a word whose
+/// mark is missing is no segment, so most words are ruled out without
+/// reading the tokens again. A mark that is found is checked against the
+/// segments themselves.
+fn value_segment_marks(line: &LogLine) -> Box<[u64]> {
+    let mut marks: Vec<u64> = value_segments(line).map(segment_mark).collect();
+    marks.sort_unstable();
+    marks.dedup();
+    marks.into_boxed_slice()
+}
+
+fn segment_mark(segment: &str) -> u64 {
+    segment.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// The line as the word test reads it: each `<QUOTED_STRING>` whose original
+/// quoted text is one word (`"kubernetes.io/host-path"`, `"cache"`) shown
+/// as that text, since a quoted value is a slot like any other
+/// (docs/decisions/lessence-c1p4.md, #3). Quoted text with a space, or one
+/// that reads as a value, stays the placeholder. The quoted tokens a line
+/// kept literal are passed over in order; when the rest do not pair one to
+/// one with the placeholders, the line is read as it is.
+fn quoted_words_shown(line: &LogLine) -> &str {
+    line.word_view(restored_words)
+}
+
+/// `quoted_words_shown` built: `None` when no placeholder is restored.
+fn restored_words(line: &LogLine) -> Option<String> {
+    const PLACEHOLDER: &str = "<QUOTED_STRING>";
+    let words = placeholder_words(line)?;
+    if words.iter().all(Option::is_none) {
+        return None;
+    }
+    let text = line.normalized();
+    let mut shown = String::with_capacity(text.len());
+    let mut pieces = text.split(PLACEHOLDER);
+    shown.push_str(pieces.next().unwrap_or_default());
+    for (piece, word) in pieces.zip(words) {
+        shown.push_str(word.unwrap_or(PLACEHOLDER));
+        shown.push_str(piece);
+    }
+    Some(shown)
+}
+
+/// The original text behind each `<QUOTED_STRING>` of the line, in order,
+/// where that text is one word (`quoted_words_shown`); `None` for one that
+/// stays a value. `None` overall when the line has no such placeholder, or
+/// when its quoted tokens, the ones it kept literal passed over, do not
+/// pair one to one with its placeholders.
+fn placeholder_words(line: &LogLine) -> Option<Vec<Option<&str>>> {
+    const PLACEHOLDER: &str = "<QUOTED_STRING>";
+    let text = line.normalized();
+    if !text.contains(PLACEHOLDER) {
+        return None;
+    }
+    let word_without_a_space = |raw: &str| atom_word(raw).is_some();
+    let quoted = || {
+        line.tokens.iter().filter_map(|token| match token {
+            Token::QuotedString(raw) => Some(raw.as_str()),
+            _ => None,
+        })
+    };
+    if !quoted().any(word_without_a_space) {
+        return None;
+    }
+    let mut words = Vec::new();
+    let mut rest = text;
+    for raw in quoted() {
+        let Some(at) = rest.find(PLACEHOLDER) else {
+            break;
+        };
+        if let Some(kept) = rest[..at].find(raw) {
+            rest = &rest[kept + raw.len()..];
+            continue;
+        }
+        let one_word = word_without_a_space(raw) && line_word(line, raw).is_some();
+        words.push(one_word.then_some(raw));
+        rest = &rest[at + PLACEHOLDER.len()..];
+    }
+    (words.len() == text.matches(PLACEHOLDER).count()).then_some(words)
+}
+
+/// Whether two lines name different words behind the same
+/// `<QUOTED_STRING>` (`placeholder_words`): two groups that converged on
+/// one template are still two events when one says
+/// `"kubernetes.io/host-path"` where the other says `"kubernetes.io/empty-dir"`,
+/// unless the line shows that word as a value elsewhere (`line_word`).
+pub(super) fn quoted_words_differ(a: &LogLine, b: &LogLine) -> bool {
+    let (Some(ours), Some(theirs)) = (placeholder_words(a), placeholder_words(b)) else {
+        return false;
+    };
+    ours.len() == theirs.len()
+        && ours.iter().zip(&theirs).any(|(x, y)| {
+            let x = x.and_then(|x| line_word(a, x));
+            let y = y.and_then(|y| line_word(b, y));
+            matches!((x, y), (Some(x), Some(y)) if x != y)
+        })
+}
+
 /// `atom_word` for an atom of `line`, unless the line shows that word as a
 /// recognised value elsewhere.
-pub(super) fn line_word<'a>(line: &LogLine, atom: &'a str) -> Option<&'a str> {
+fn line_word<'a>(line: &LogLine, atom: &'a str) -> Option<&'a str> {
     atom_word(atom).filter(|word| !shown_as_a_value(line, word))
 }
 
@@ -122,7 +624,7 @@ pub(super) fn line_word<'a>(line: &LogLine, atom: &'a str) -> Option<&'a str> {
 /// `{"kind":"Event","verb":"get"}` is the atoms `"kind":"Event"` and
 /// `"verb":"get"`; `[mpm_prefork:notice]` is `mpm_prefork:notice`;
 /// `active+clean+laggy` is three atoms and `<PATH>+json` two.
-pub(super) fn atoms(w: &str) -> Vec<&str> {
+fn atoms(w: &str) -> Vec<&str> {
     let bytes = w.as_bytes();
     if !bytes.iter().any(|&b| splits_atoms(b)) && !holds_a_joint(bytes) {
         return if w.is_empty() { Vec::new() } else { vec![w] };
@@ -154,7 +656,7 @@ pub(super) fn atoms(w: &str) -> Vec<&str> {
 }
 
 /// Whether a whitespace word is one atom, read without splitting it.
-pub(super) fn one_atom(w: &str) -> bool {
+fn one_atom(w: &str) -> bool {
     let bytes = w.as_bytes();
     !w.is_empty() && !bytes.iter().any(|&b| splits_atoms(b)) && !holds_a_joint(bytes)
 }
@@ -332,7 +834,7 @@ fn holds_a_number(atom: &str) -> bool {
 /// or a result. `word` is a slice of `text` that starts where one of its
 /// whitespace words starts; only that word and its two neighbours are read,
 /// so a line is never split into a list of words for this.
-pub(super) fn named_number<'a>(text: &str, word: &'a str) -> Option<&'a str> {
+fn named_number<'a>(text: &str, word: &'a str) -> Option<&'a str> {
     if !ends_in_a_keyed_number(word) {
         return None;
     }
@@ -395,7 +897,28 @@ fn named_numbers(text: &str) -> Vec<usize> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::template::ALIGN_BAND;
     use super::*;
+
+    fn make_line(normalized: &str, tokens: Vec<Token>) -> LogLine {
+        LogLine::new(normalized.to_string(), normalized.to_string(), tokens, 0)
+    }
+
+    /// The join's word count (`line_word_diffs`) for two lines with no tokens.
+    fn plain_word_diffs(a: &str, b: &str) -> Option<usize> {
+        line_word_diffs(&make_line(a, vec![]), &make_line(b, vec![]))
+    }
+
+    /// The line as the folder reads it in, tokens and all.
+    fn ingested(text: &str) -> LogLine {
+        super::super::PatternFolder::new(crate::config::Config {
+            thread_count: Some(1),
+            min_collapse: 3,
+            ..crate::config::Config::default()
+        })
+        .ingest(text.to_string())
+        .unwrap()
+    }
 
     #[test]
     fn a_joint_between_two_pieces_splits_a_word_into_atoms() {
@@ -598,5 +1121,599 @@ mod tests {
         assert_eq!(named_number(text, word), Some("syscall=59"));
         let other = text.split_ascii_whitespace().next().unwrap();
         assert_eq!(named_number(text, other), None);
+    }
+
+    #[test]
+    fn a_word_is_what_an_atom_holds_after_its_punctuation_and_key() {
+        assert_eq!(atom_word(r#""cache""#), Some("cache"));
+        assert_eq!(
+            atom_word(r#"name="cache""#),
+            Some("cache"),
+            "a keyed word is a word"
+        );
+        assert_eq!(atom_word(r#"\"alpha\""#), Some("alpha"));
+        assert_eq!(atom_word("mpm_prefork:notice"), Some("notice"));
+        assert_eq!(atom_word(r#""kind":"Event""#), Some("Event"));
+        assert_eq!(atom_word("msg='op=login"), Some("login"));
+        assert_eq!(atom_word("**VERDICT:"), Some("VERDICT"));
+        assert_eq!(atom_word("there..."), Some("there"));
+        assert_eq!(atom_word("cart-sidecar"), Some("cart-sidecar"));
+        assert_eq!(
+            atom_word(r#""arguments":"5""#),
+            None,
+            "a quoted number is a value"
+        );
+        assert_eq!(
+            atom_word("syscall=59"),
+            None,
+            "a number is a word of its line, not of its atom"
+        );
+        assert_eq!(atom_word("n1"), None, "a digit makes a value");
+        assert_eq!(atom_word("ea879e28fb07e6b"), None);
+        assert_eq!(atom_word(r#""/var/lib/x""#), None);
+        assert_eq!(
+            atom_word("<FQDN>"),
+            None,
+            "a host the detectors recognised is a placeholder"
+        );
+        assert_eq!(atom_word("/a"), None, "a path segment is a value");
+        assert_eq!(atom_word("http://h:8080/x"), None);
+        assert_eq!(atom_word("<PATH>"), None, "a placeholder is a value");
+        assert_eq!(atom_word("-"), None);
+        assert_eq!(atom_word(""), None);
+        assert_eq!(atoms("[mpm_prefork:notice]"), ["mpm_prefork:notice"]);
+        assert_eq!(
+            atoms("<msg>"),
+            ["msg"],
+            "an angle-bracketed word is no placeholder"
+        );
+        assert_eq!(atoms("x<IP>:<PORT>,y"), ["x<IP>:<PORT>", "y"]);
+        assert_eq!(
+            atoms("pod=nginx-<SUFFIX>"),
+            ["pod=nginx-<SUFFIX>"],
+            "text glued to a placeholder is one value"
+        );
+        assert_eq!(atom_word("pod=nginx-<SUFFIX>"), None);
+        assert_eq!(
+            atoms(r#"{"kind":"Event","verb":"get"}"#),
+            [r#""kind":"Event""#, r#""verb":"get""#]
+        );
+    }
+
+    #[test]
+    fn lines_that_differ_in_a_word_at_one_atom_say_other_words() {
+        let same =
+            |a: &str, b: &str| same_event_words(&make_line(a, vec![]), &make_line(b, vec![]));
+        let differ =
+            |a: &str, b: &str| event_words_differ(&make_line(a, vec![]), &make_line(b, vec![]));
+        assert!(!same(
+            r#"failed to start "db" on node "n1""#,
+            r#"failed to start "cache" on node "n1""#
+        ));
+        assert!(
+            same(
+                r#"failed to start "db" on node "n1""#,
+                r#"failed to start "db" on node "n2""#
+            ),
+            "n1 and n2 are values: they hold a digit"
+        );
+        assert!(differ("[core:notice] up", "[core:error] up"));
+        assert!(differ(
+            r#"{"kind":"Event","n":1}"#,
+            r#"{"kind":"Audit","n":1}"#
+        ));
+        assert!(differ("audit op=login ok", "audit op=logout ok"));
+        assert!(
+            !differ(r#"start "db" now"#, r#"start soon "cache" now"#),
+            "lines of other lengths are left to plain_word_diffs, which aligns them"
+        );
+        assert!(
+            !differ("served 8 | done", "served | done"),
+            "an inserted value does not set later words against their neighbours"
+        );
+        assert!(!differ(r#"start "db" now"#, r#"start "db" now"#));
+        assert!(!differ(r#"start "db" now"#, "start db now"));
+        assert!(!differ(
+            r#"{"kind":"Event","n":1}"#,
+            r#"{"kind":"Event","n":2}"#
+        ));
+    }
+
+    #[test]
+    fn the_join_and_the_word_families_read_one_word_test() {
+        assert_eq!(
+            plain_word_diffs(
+                "Invalid user caja01 from <IP>",
+                "Invalid user db2 from <IP>"
+            ),
+            Some(0),
+            "a token with a digit is a value: it joins as it did before lessence-c1p4"
+        );
+        assert_eq!(
+            plain_word_diffs("Adding group apps v1 now", "Adding group apps v1beta1 now"),
+            Some(0)
+        );
+        assert_eq!(
+            plain_word_diffs("Invalid user admin from <IP>", "Invalid user db2 from <IP>"),
+            Some(1),
+            "a word against a value is a difference"
+        );
+        let no_values = |_: &str| false;
+        assert!(!token_words_differ("lxc0a1b2c:", "bond0:", &no_values));
+        assert!(token_words_differ(
+            "[core:notice]",
+            "[core:error]",
+            &no_values
+        ));
+        assert!(token_words_differ("Unknown[13]", "Unreachable", &no_values));
+        assert!(
+            !token_words_differ("ns=orchard", "ns=tundra", &|w| w == "orchard"
+                || w == "tundra"),
+            "a word the line names a value is a value"
+        );
+        assert_eq!(
+            atom_word("org.infinispan.cluster"),
+            Some("org.infinispan.cluster")
+        );
+        assert_eq!(
+            atom_word("ace_reporter.reporter_fail():"),
+            Some("ace_reporter.reporter_fail"),
+            "a qualified name of letter parts is a word"
+        );
+        assert_eq!(
+            atom_word("v1.Node"),
+            None,
+            "a part with a digit makes a value"
+        );
+        assert_eq!(atom_word("a..b"), None);
+        assert!(
+            component_names_differ("nginx-<SUFFIX>", "redis-<SUFFIX>"),
+            "component names still split whatever the word test says"
+        );
+    }
+
+    #[test]
+    fn a_word_the_line_shows_as_a_recognised_value_is_a_value() {
+        let line = |text: &str, ns: &str| {
+            make_line(text, vec![Token::Name(format!("/namespaces/{ns}/limits"))])
+        };
+        let orchard = line(
+            r#"{"uri":"/namespaces/<NAME>/limits","namespace":"orchard"}"#,
+            "orchard",
+        );
+        let tundra = line(
+            r#"{"uri":"/namespaces/<NAME>/limits","namespace":"tundra"}"#,
+            "tundra",
+        );
+        assert!(shown_as_a_value(&orchard, "orchard"));
+        assert!(!shown_as_a_value(&orchard, "tundra"));
+        assert!(!shown_as_a_value(&orchard, "limits/x"));
+        let mount = make_line(
+            r#"Mount done for volume "cfg-dir" (Source: "host/opt/cfg-dir")"#,
+            vec![Token::Path("host/opt/cfg-dir".into())],
+        );
+        assert!(
+            !shown_as_a_value(&mount, "cfg-dir"),
+            "a path that ends in the word says nothing about it: the volume stays a word"
+        );
+        assert!(
+            !event_words_differ(&orchard, &tundra),
+            "the namespace field holds what the route holds: a value"
+        );
+        assert!(event_words_differ(
+            &make_line(r#"{"namespace":"orchard"}"#, vec![]),
+            &make_line(r#"{"namespace":"tundra"}"#, vec![])
+        ));
+    }
+
+    #[test]
+    fn long_lines_count_plain_word_diffs_through_the_band() {
+        let words: Vec<String> = (0..300).map(|i| format!("w{i}")).collect();
+        let line = words.join(" ");
+        let with = |extra: &[&str]| {
+            let mut w: Vec<&str> = words.iter().map(String::as_str).collect();
+            for (n, e) in extra.iter().enumerate() {
+                w.insert(150 + n, e);
+            }
+            w.join(" ")
+        };
+        assert_eq!(plain_word_diffs(&line, &with(&["zone=k2/west"])), Some(0));
+        assert_eq!(plain_word_diffs(&with(&["zone=k2/west"]), &line), Some(0));
+        assert_eq!(plain_word_diffs(&line, &with(&["stalled"])), Some(1));
+        let values: Vec<String> = (0..=ALIGN_BAND).map(|i| format!("t{i}=v/{i}")).collect();
+        let values: Vec<&str> = values.iter().map(String::as_str).collect();
+        assert_eq!(
+            plain_word_diffs(&line, &with(&values[..ALIGN_BAND])),
+            Some(0)
+        );
+        assert_eq!(plain_word_diffs(&line, &with(&values)), None);
+        assert_eq!(plain_word_diffs(&with(&values), &line), None);
+    }
+
+    #[test]
+    fn a_placeholder_is_an_upper_case_name_in_angle_brackets() {
+        assert_eq!(placeholder_len(b"<IP>"), Some(4));
+        assert_eq!(
+            placeholder_len(b"<K8S_NAME>-x"),
+            Some(10),
+            "digits and _ inside"
+        );
+        assert_eq!(
+            placeholder_len(b"<>"),
+            None,
+            "an empty name is no placeholder"
+        );
+        assert_eq!(
+            placeholder_len(b"<msg>"),
+            None,
+            "lower case is a bracketed word"
+        );
+        assert_eq!(placeholder_len(b"<IP"), None);
+        assert_eq!(
+            atoms("a<IP>:<PORT>,b"),
+            ["a<IP>:<PORT>", "b"],
+            "a placeholder's closing bracket splits nothing"
+        );
+        assert_eq!(atoms("a<msg>b"), ["a", "msg", "b"]);
+    }
+
+    #[test]
+    fn keys_and_values_are_read_left_to_right_and_a_double_colon_is_no_key() {
+        assert_eq!(key_and_value("a::b::c"), ("", "a::b::c"));
+        assert_eq!(key_and_value("msg='op=login"), ("msg='op", "login"));
+        assert_eq!(key_and_value("k=v"), ("k", "v"));
+        assert_eq!(
+            key_and_value("9k=v"),
+            ("", "9k=v"),
+            "a key opens with a letter"
+        );
+        assert!(key_like("_k"));
+        assert!(key_like("x.io/decision"));
+        assert!(!key_like("9k"));
+        assert!(!key_like(""));
+        assert!(!key_like("a b"));
+        assert_eq!(
+            atom_word("x=y/z:allow"),
+            Some("allow"),
+            "a slash in the keys is no path in the value"
+        );
+        assert_eq!(atom_key("count=1"), Some("count"));
+        assert_eq!(atom_key(r#""count"=1"#), Some("count"));
+        assert_eq!(atom_key("k1=v"), None, "a key with a digit is no word");
+        assert_eq!(
+            atom_key("x.io/decision:allow"),
+            None,
+            "a key with a slash is no word"
+        );
+        assert_eq!(atom_key("plain"), None, "no key at all");
+        assert!(keys_differ("count=1", "topaz=1"));
+        assert!(!keys_differ("count=1", "count=2"));
+        assert!(
+            token_words_differ("count=1", "topaz=1", &|_| false),
+            "one value under two keys says other words"
+        );
+        assert!(
+            token_words_differ("[count=1]", "[topaz=1]", &|_| false),
+            "the same inside brackets"
+        );
+        assert!(
+            !token_words_differ("ready", "ready,1", &|_| false),
+            "a word beside a value is the same word: atoms are read apart"
+        );
+        assert!(
+            token_words_differ("a,b", "a,c", &|_| false),
+            "two atoms each: the second atom holds another word"
+        );
+    }
+
+    #[test]
+    fn a_word_either_line_shows_as_a_value_is_a_value_for_both() {
+        let orchard = make_line("ns=orchard ok", vec![Token::Name("orchard".into())]);
+        let tundra = make_line("ns=tundra ok", vec![Token::Name("tundra".into())]);
+        assert_eq!(line_word_diffs(&orchard, &tundra), Some(0));
+    }
+
+    #[test]
+    fn a_value_of_only_sign_marks_is_a_word() {
+        assert_eq!(atom_word(r#""msg":"-"#), Some("-"));
+        assert_eq!(atom_word(r#""msg":"+"#), Some("+"));
+        assert_eq!(sign_mark("msg:-"), Some("-"));
+        assert_eq!(sign_mark("k=+"), Some("+"));
+        assert_eq!(sign_mark("k=-2"), None, "a sign before a digit is a number");
+        assert_eq!(sign_mark("-"), None, "a bare mark has no key");
+        assert_eq!(sign_mark("9=-"), None, "a key opens with a letter");
+        assert!(event_words_differ(
+            &make_line(r#"{"msg":"-      f:quota: {}"}"#, vec![]),
+            &make_line(r#"{"msg":"+      f:quota: {}"}"#, vec![])
+        ));
+    }
+
+    #[test]
+    fn a_line_with_one_more_trailing_mark_is_another_message() {
+        assert!(ends_in_another_mark("a b", "a b ---"));
+        assert!(ends_in_another_mark("a b ---", "a b"), "either order");
+        assert!(!ends_in_another_mark("a b", "a b c"), "a word is no mark");
+        assert!(
+            !ends_in_another_mark("a b", "a b -- --"),
+            "one more token only"
+        );
+        assert!(
+            !ends_in_another_mark("a x", "a y ---"),
+            "the rest must match"
+        );
+        assert!(!ends_in_another_mark("a b", "a b"));
+    }
+
+    #[test]
+    fn a_name_against_a_placeholder_is_two_names() {
+        assert!(name_against_placeholder("serial8250:", "<FQDN>:"));
+        assert!(name_against_placeholder("<FQDN>:", "serial8250:"));
+        assert!(
+            !name_against_placeholder("caja01", "cf1c22"),
+            "two literal names"
+        );
+        assert!(
+            !name_against_placeholder("9f0600", "<HASH>"),
+            "a number against a placeholder"
+        );
+        assert!(
+            !name_against_placeholder("serial-8250", "<FQDN>"),
+            "punctuation: no plain name"
+        );
+        assert!(!name_against_placeholder("<IP>", "<FQDN>"));
+    }
+
+    #[test]
+    fn a_qualified_name_may_hold_digits_inside_its_parts() {
+        assert!(plain_letter_word("io.k8s.pod.namespace"));
+        assert!(plain_letter_word("k8s.app"));
+        assert!(plain_letter_word("Gitlab::Mem2ory::Watchdog"));
+        assert!(
+            !plain_letter_word("img.v2"),
+            "a part closing with a digit is a version"
+        );
+        assert!(!plain_letter_word("br0.IPv6"));
+        assert!(!plain_letter_word("v1.2.3"), "a part opening with a digit");
+        assert!(!plain_letter_word("10.0.0.1"));
+        assert!(!plain_letter_word("x.y"), "one-character parts");
+        assert!(!plain_letter_word("io.k8s!.pod"));
+        assert!(!plain_letter_word("k8s"), "a plain word holds no digit");
+        assert!(slashed_letter_word("k8s/app"));
+        assert!(
+            !slashed_letter_word("app/9k"),
+            "a part opening with a digit"
+        );
+        assert!(
+            !slashed_letter_word("app/serving-cert"),
+            "a part with a dash"
+        );
+        assert!(
+            !slashed_letter_word("app/v2"),
+            "a part closing with a digit"
+        );
+        assert!(slashed_letter_word("kubernetes.io/secret"), "a plugin path");
+        assert!(
+            slashed_letter_word("apps.kubernetes.io/pod-index"),
+            "a label key"
+        );
+        assert!(
+            !slashed_letter_word("apps.kubernetes.io/pod9"),
+            "a label key closing with a digit"
+        );
+        assert!(
+            !slashed_letter_word("io/pod-index"),
+            "dashes need a dotted part"
+        );
+        assert!(!slashed_letter_word("text"), "no slash");
+    }
+
+    #[test]
+    fn slashed_and_escaped_names_are_words() {
+        assert_eq!(atom_word("text/rodata"), Some("text/rodata"));
+        assert_eq!(atom_word("(rodata/data"), Some("rodata/data"));
+        assert_eq!(atom_word("/var/run"), None, "a path is a value");
+        assert_eq!(atom_word("a/1b"), None, "a part with a digit");
+        assert_eq!(
+            atom_word("system/serving-cert"),
+            None,
+            "a resource name is a value"
+        );
+        assert!(slashed_letter_word("text/rodata"));
+        assert!(!slashed_letter_word("text"), "no slash");
+        assert!(!slashed_letter_word("text/"));
+        assert_eq!(
+            atom_word(r":io\\.kubernetes\\.pod"),
+            Some(r"io\\.kubernetes\\.pod"),
+            "escaped dots read as dots"
+        );
+        assert_eq!(
+            atom_word(r"io\\.k8s"),
+            Some(r"io\\.k8s"),
+            "a digit inside a part"
+        );
+        assert_eq!(atom_word(r"io\\.v2"), None, "a part closing with a digit");
+    }
+
+    #[test]
+    fn a_keyed_value_is_read_after_its_key() {
+        assert_eq!(atom_word("k=ready"), Some("ready"));
+        assert_eq!(atom_word("k:ready"), Some("ready"));
+        assert_eq!(atom_word("_k=ready"), Some("ready"));
+        assert_eq!(atom_word(r#""k":ready"#), Some("ready"));
+        assert_eq!(atom_word("ready"), Some("ready"));
+        assert_eq!(atom_word("k=v1"), None, "a digit makes a value");
+        assert_eq!(atom_word("k=/var/run"), None, "a path is a value");
+        assert_eq!(
+            atom_word("p.q"),
+            None,
+            "one-letter parts make no qualified name"
+        );
+    }
+
+    #[test]
+    fn a_word_that_opens_with_a_digit_or_has_no_letter_is_a_value() {
+        assert_eq!(plain_word_diffs("took 4min now", "took 3s now"), Some(0));
+        assert_eq!(
+            plain_word_diffs("rate 96 now", "rate <NUMBER> now"),
+            Some(0)
+        );
+        assert_eq!(
+            plain_word_diffs("load % now", "load <NUMBER> now"),
+            Some(0),
+            "a mark against a value is a value"
+        );
+        assert_eq!(
+            plain_word_diffs("Server Busy now", "Server Reject now"),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn the_method_of_a_quoted_request_is_a_word() {
+        assert_eq!(
+            plain_word_diffs(r#"x "GET /a HTTP/1.1" 200"#, r#"x "POST /a HTTP/1.1" 200"#),
+            Some(1),
+            "GET and POST are two requests: the count across the log decides (lessence-c1p4)"
+        );
+        assert_eq!(
+            plain_word_diffs(r#"x "GET /a HTTP/1.1" 200"#, r#"x "GET /b HTTP/1.1" 200"#),
+            Some(0),
+            "the target is a value"
+        );
+    }
+
+    #[test]
+    fn plain_word_diffs_count_sentence_words_not_values() {
+        assert_eq!(plain_word_diffs("user alice", "user bob"), Some(1));
+        assert_eq!(plain_word_diffs("user alice", "user 10.0.0.1"), Some(1));
+        assert_eq!(plain_word_diffs("peer 10.0.0.1", "peer 10.0.0.2"), Some(0));
+        assert_eq!(plain_word_diffs("p q", "p q x.y"), Some(0));
+        assert_eq!(plain_word_diffs("p q", "p q q"), Some(0));
+        assert_eq!(plain_word_diffs("p q", "p q r"), Some(1));
+        assert_eq!(plain_word_diffs(r#"m="a b""#, r#"m="a b c""#), Some(1));
+        assert_eq!(plain_word_diffs(r#"m="a b""#, r#"m="a c""#), Some(1));
+        assert_eq!(
+            plain_word_diffs("Fork CoW for RDB", "Fork CoW for AOF rewrite"),
+            Some(3)
+        );
+    }
+
+    #[test]
+    fn a_repeated_left_unit_is_not_a_plain_word_diff() {
+        assert_eq!(plain_word_diffs("p q q", "p q"), Some(0));
+        assert_eq!(plain_word_diffs("p q x.y", "p q"), Some(0));
+    }
+
+    #[test]
+    fn quoted_words_are_compared_only_between_lines_with_as_many_placeholders() {
+        let one = ingested(r#"mount done plugin "kubernetes.io/host-path" ok"#);
+        let two =
+            ingested(r#"mount done plugin "kubernetes.io/host-path" ok "kubernetes.io/host-path""#);
+        let other = ingested(r#"mount done plugin "kubernetes.io/empty-dir" ok"#);
+        assert_eq!(placeholder_words(&one).map(|w| w.len()), Some(1));
+        assert_eq!(placeholder_words(&two).map(|w| w.len()), Some(2));
+        assert!(!quoted_words_differ(&one, &two));
+        let shifted =
+            ingested(r#"mount done plugin "kubernetes.io/empty-dir" ok "kubernetes.io/host-path""#);
+        assert!(
+            !quoted_words_differ(&one, &shifted),
+            "placeholders that do not pair one to one are not compared"
+        );
+        assert!(quoted_words_differ(&one, &other));
+    }
+
+    #[test]
+    fn placeholder_words_pair_each_placeholder_with_its_own_quoted_text() {
+        let host = Some(r#""kubernetes.io/host-path""#);
+        let kept_before = ingested(
+            r#"mount "1b2c3d4e-0000-4a5b-8c9d-111111111111" by "kubernetes.io/host-path" size "9f3a77c1x" from "2c3d4e5f-0000-4a5b-8c9d-222222222222""#,
+        );
+        assert_eq!(placeholder_words(&kept_before), Some(vec![host]));
+        let kept_after =
+            ingested(r#"by "kubernetes.io/host-path" from "2c3d4e5f-0000-4a5b-8c9d-222222222222""#);
+        assert_eq!(placeholder_words(&kept_after), Some(vec![host]));
+        let shown_elsewhere = ingested(
+            r#"teardown (OuterVolumeSpecName: "scratch-vol") InnerVolumeSpecName "scratch-vol". PluginName "kubernetes.io/host-path""#,
+        );
+        assert_eq!(placeholder_words(&shown_elsewhere), Some(vec![None, host]));
+    }
+
+    #[test]
+    fn two_quoted_plugin_names_are_two_event_words() {
+        let host = ingested(r#"teardown done PluginName "kubernetes.io/host-path", gid """#);
+        let empty = ingested(r#"teardown done PluginName "kubernetes.io/empty-dir", gid """#);
+        assert_eq!(
+            quoted_words_shown(&host),
+            r#"teardown done PluginName "kubernetes.io/host-path", gid """#
+        );
+        assert!(!same_event_words(&host, &empty));
+    }
+
+    #[test]
+    fn a_key_in_front_of_a_placeholder_is_a_word() {
+        assert_eq!(key_before_a_placeholder("\"JTI=<UUID>\""), Some("JTI"));
+        assert_eq!(key_before_a_placeholder("\"unix:<PATH>\""), Some("unix"));
+        assert_eq!(
+            key_before_a_placeholder("\"url\":\"grpc:<IP>//x"),
+            Some("grpc")
+        );
+        assert_eq!(
+            key_before_a_placeholder("time=\"<TIMESTAMP>\""),
+            Some("time")
+        );
+        assert_eq!(
+            key_before_a_placeholder("embed-<HASH>"),
+            None,
+            "glued, no key"
+        );
+        assert_eq!(key_before_a_placeholder("<IP>:<PORT>"), None);
+        assert_eq!(
+            key_before_a_placeholder("v1:<NUMBER>"),
+            None,
+            "a key with a digit is no word"
+        );
+        assert_eq!(key_before_a_placeholder("plain"), None);
+        assert!(keys_differ("\"JTI=<UUID>\"", "\"SIMAP=<UUID>\""));
+        assert_eq!(
+            key_before_a_placeholder("a3=\"TERM=xterm-<SUFFIX>\""),
+            Some("TERM"),
+            "the key of a value that only holds a placeholder further on"
+        );
+        assert!(keys_differ(
+            "a3=\"TERM=xterm-<SUFFIX>\"",
+            "a3=\"MUTOK=xterm-<SUFFIX>\""
+        ));
+        assert!(!keys_differ("\"JTI=<UUID>\"", "\"JTI=<UUID>\""));
+        assert!(
+            !keys_differ(
+                "\"name\":<QUOTED_STRING>",
+                "\"name\":\"system:aggregate-to-orbit\""
+            ),
+            "a placeholder against a literal value is left to the word test"
+        );
+        assert!(keys_differ("\"worker\"=1", "\"topaz\"=1"));
+    }
+
+    #[test]
+    fn a_word_glued_to_a_value_is_its_own_event() {
+        for glue in [':', '/', '*', '~', '%', '`'] {
+            let renew = ingested(&format!("lease 10.1.2.3{glue}renew granted"));
+            let taluse = ingested(&format!("lease 10.4.5.6{glue}taluse granted"));
+            let again = ingested(&format!("lease 10.7.8.9{glue}renew granted"));
+            assert!(
+                !same_event_words(&renew, &taluse),
+                "renew against taluse after {glue}"
+            );
+            assert!(
+                same_event_words(&renew, &again),
+                "the same word after {glue} is one event"
+            );
+        }
+        let port = ingested("lease 10.1.2.3:8080 granted");
+        let other = ingested("lease 10.4.5.6:9090 granted");
+        assert!(same_event_words(&port, &other), "ports are values");
+        let one = ingested("mount /var/lib/7f3c2a10-1111-4222-8333-944455556666/volumes ok");
+        let two = ingested("mount /var/lib/9a8b7c6d-1111-4222-8333-944455556666/plugins ok");
+        assert!(same_event_words(&one, &two), "paths are values");
     }
 }

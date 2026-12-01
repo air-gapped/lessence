@@ -62,7 +62,7 @@ fn make_folder() -> PatternFolder {
 
 /// The join's word count (`line_word_diffs`) for two lines with no tokens.
 fn plain_word_diffs(a: &str, b: &str) -> Option<usize> {
-    line_word_diffs(&make_line(a, vec![]), &make_line(b, vec![]))
+    super::words::line_word_diffs(&make_line(a, vec![]), &make_line(b, vec![]))
 }
 
 fn rollup_of(lines: &[&str]) -> GroupRollup {

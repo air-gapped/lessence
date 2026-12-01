@@ -7,8 +7,8 @@
 
 use std::collections::HashSet;
 
-use super::words::{EventWord, EventWords};
-use super::{FNV_OFFSET, fnv1a, fnv1a_fold, key_and_value, line_word_diffs};
+use super::words::{EventWord, EventWords, key_and_value, line_word_diffs};
+use super::{FNV_OFFSET, fnv1a, fnv1a_fold};
 use crate::patterns::LogLine;
 
 /// The most different words one slot may hold across the log and still
