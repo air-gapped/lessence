@@ -8,7 +8,7 @@ what to search for. Every feature is judged by one test: does it help the
 agent choose its next search? A line never hides a second kind of message,
 and lessence never interprets.
 
-## Stage 1 (current): the map tells the truth
+## Stage 1 (passed 2026-12-01): the map tells the truth
 
 Every line of the map is one event, every word of it holds for every
 member, and its count is that event's count. A map that lies is worth less
@@ -25,25 +25,20 @@ State 2026-12-01, night. Done so far: a word position with 6 or fewer different 
 Where the check stands:
 
 1. Planted test (rerun at 2b22ab2): 66 of 58,060 planted words stay hidden, none of them a hidden event. Each sits in a slot that holds more than 6 different words, so the rule folds it: 61 are listed in the slot's words, and 5 sit in slots of more than 64 words (user names, Kubernetes kinds), past what the JSON lists. --format json now lists every word of a folded slot up to 64.
-2. Agent test (run at 0edbadb): 7 wrong counts, all on the SSH log, where one event printed over two lines; no number lessence printed was wrong. Those lines now fold (lessence-l8rm), so the totals match grep -c, except a three-word user name that still prints apart (16 lines). Not re-run since.
+2. Agent test (rerun at cd745cc): no false number printed by lessence and no event split over lines behind any wrong count. The SSH log's wrong counts are gone (0 false claims). Six wrong counts on other logs came from agents reading only part of the map or taking one of several lines they should have added.
 
-Also fixed: the variation line counted key=value pairs by type, not by value (lessence-3hut).
-
-Working on, in order:
-
-1. Re-run the agent test on the current build (it runs many model sessions, so the owner starts it).
-2. lessence-l8rm: the three-word name.
+Left as it is on purpose: a three-word user name on the SSH log prints on its own line (16 lines), because folding a run of words could hide an event written as words (lessence-l8rm).
 
 Stage 1 passes when the planted test finds no real hidden event and the agent test gives no wrong count of this kind.
 
-## Stage 2: the map helps
+## Stage 2 (current): the map helps
 
 An agent that runs lessence first and then searches the raw log answers
 better than one that only searches, or as well at clearly lower cost.
 Check: make value-eval on the ten-log bank, S beats R and C on score with no
 more false claims (2026-11-28, 65e8664: a tie inside the noise, S 5.25 to
 R 5.42 of 6, with about 40% fewer tool calls; R already scores full marks on
-86% of the questions, so the bank needs harder questions).
+86% of the questions, so the bank needs harder questions). 2026-12-01 at cd745cc: S 5.22, R 5.28, C 5.33 of 6, inside the noise; S used about half the tool calls of R (15.5 to 29.0) and about a third fewer tokens. The leading cause of S's wrong counts is a map read only in part (saved-output previews, head).
 
 ## Stage 3: right by default
 
