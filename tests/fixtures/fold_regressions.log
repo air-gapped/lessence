@@ -7322,3 +7322,23 @@ Mar 03 11:19:09 gate sshd[5163]: error: maximum authentication attempts exceeded
 [    0.000038] ACPI: Reserving SRAT table memory at [mem 0x7f027000-0x7f0277ff]
 [    0.000039] ACPI: Reserving XSDT table memory at [mem 0x7f028000-0x7f0287ff]
 [    0.000040] ACPI: Reserving APIC table memory at [mem 0x7f029000-0x7f0297ff]
+
+##CASE lessence-ysp9 out_present="K8S_POD":{"distinct_count":3,"distinct_count_kind":"exact","samples":["ledger-cache-node-0","ledger-cache-node-1","ledger-cache-node-2"]
+##WHY a pod name the [pod/...] prefix shows as node-<SUFFIX> is a value of the group:
+##WHY  --format json lists the pods, so an agent can tell which pod a line came from
+##FROM kubectl logs --prefix shape of a three-node sentinel set; the pod names were in no output but samples
+##FLAGS --format json
+[pod/ledger-cache-node-0/sentinel] 1:X 14 Feb 2026 09:30:00.210 # +odown master ledgerpool quorum lost
+[pod/ledger-cache-node-0/sentinel] 1:X 14 Feb 2026 09:31:01.211 # +odown master ledgerpool quorum lost
+[pod/ledger-cache-node-1/sentinel] 1:X 14 Feb 2026 09:32:02.212 # +odown master ledgerpool quorum lost
+[pod/ledger-cache-node-0/sentinel] 1:X 14 Feb 2026 09:33:03.213 # +odown master ledgerpool quorum lost
+[pod/ledger-cache-node-2/sentinel] 1:X 14 Feb 2026 09:34:04.214 # +odown master ledgerpool quorum lost
+[pod/ledger-cache-node-1/sentinel] 1:X 14 Feb 2026 09:35:05.215 # +odown master ledgerpool quorum lost
+
+##CASE lessence-ysp9 out_present=path×3 {/shelf/items/741, /shelf/items/841, /shelf/items/941}
+##WHY a request-line route shown as /shelf/items/<N> keeps its values: the variation lists each route
+##FROM access-log shape; the route of a request line was in no variation, unlike a path= field's
+192.0.2.1 - - [10/Oct/2026:13:55:31 +0000] "GET /shelf/items/741 HTTP/1.1" 200 512 "-" "curl/8.0"
+192.0.2.2 - - [10/Oct/2026:13:55:32 +0000] "GET /shelf/items/841 HTTP/1.1" 200 512 "-" "curl/8.0"
+192.0.2.3 - - [10/Oct/2026:13:55:33 +0000] "GET /shelf/items/941 HTTP/1.1" 200 512 "-" "curl/8.0"
+192.0.2.4 - - [10/Oct/2026:13:55:34 +0000] "GET /shelf/items/841 HTTP/1.1" 200 512 "-" "curl/8.0"

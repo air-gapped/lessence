@@ -1170,6 +1170,7 @@ struct ProtectedAnchors<'a> {
     statuses: Vec<ProtectedStatus>,
     name_facts: Vec<String>,
     path_facts: Vec<String>,
+    pod_facts: Vec<String>,
     identities: Vec<(AnchorClass, AnchorIdentity<'a>)>,
 }
 
@@ -1239,6 +1240,7 @@ fn protect_anchored_spans<'a>(
     let mut name_facts = Vec::new();
     let mut identities = Vec::new();
     let mut path_facts = Vec::new();
+    let mut pod_facts = Vec::new();
 
     for request in requests {
         spans.push((
@@ -1271,6 +1273,7 @@ fn protect_anchored_spans<'a>(
             if let Some(m) = caps.get(1) {
                 spans.push((m.start(), m.end(), AnchorRender::Route));
                 identities.push((AnchorClass::RequestRoute, AnchorIdentity::Route(m.as_str())));
+                push_hidden_route(&mut path_facts, m.as_str());
             }
         }
         for (span, class) in http_status_anchors(original, &REQUEST_STATUS_CLASS) {
@@ -1310,6 +1313,7 @@ fn protect_anchored_spans<'a>(
                 if let Some(m) = caps.get(1) {
                     spans.push((m.start(), m.end(), AnchorRender::Route));
                     identities.push((AnchorClass::MethodPath, AnchorIdentity::Route(m.as_str())));
+                    push_hidden_route(&mut path_facts, m.as_str());
                 }
             }
         }
@@ -1470,6 +1474,9 @@ fn protect_anchored_spans<'a>(
                 ));
             }
             identities.push((AnchorClass::PodPrefix, AnchorIdentity::Pod(pod, container)));
+            if pod_skeleton(pod).len() != pod.len() {
+                pod_facts.push(pod.to_string());
+            }
         }
     }
 
@@ -1480,6 +1487,7 @@ fn protect_anchored_spans<'a>(
             statuses,
             name_facts,
             path_facts,
+            pod_facts,
             identities,
         };
     }
@@ -1517,7 +1525,17 @@ fn protect_anchored_spans<'a>(
         statuses,
         name_facts,
         path_facts,
+        pod_facts,
         identities,
+    }
+}
+
+/// A route the anchor renders with placeholders (`/orders/<N>`) keeps
+/// its value as a path fact, so the group's variation lists it; a route
+/// shown as written needs none.
+fn push_hidden_route(path_facts: &mut Vec<String>, route: &str) {
+    if render_route(route) != route {
+        path_facts.push(route.to_string());
     }
 }
 
@@ -1597,6 +1615,11 @@ impl Normalizer {
             std::mem::take(&mut protected.path_facts)
                 .into_iter()
                 .map(Token::Path),
+        );
+        tokens.extend(
+            std::mem::take(&mut protected.pod_facts)
+                .into_iter()
+                .map(Token::PodName),
         );
 
         tokens.extend(
@@ -4328,6 +4351,50 @@ mod anchor_tests_2026_08_29 {
     }
 
     #[test]
+    fn a_value_an_anchor_hides_is_kept_as_a_token() {
+        let pod_names = |line: &str| -> Vec<String> {
+            normalize(line)
+                .tokens
+                .into_iter()
+                .filter_map(|t| match t {
+                    Token::PodName(s) => Some(s),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(
+            pod_names("[pod/cache-node-2/sentinel] up"),
+            ["cache-node-2"]
+        );
+        assert!(
+            pod_names("[pod/gateway/proxy] up").is_empty(),
+            "a pod shown whole"
+        );
+        let paths = |line: &str| -> Vec<String> {
+            normalize(line)
+                .tokens
+                .into_iter()
+                .filter_map(|t| match t {
+                    Token::Path(s) => Some(s),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(
+            paths(r#"192.0.2.7 - - "GET /shelf/items/741 HTTP/1.1" 200 12"#),
+            ["/shelf/items/741"]
+        );
+        assert!(
+            paths(r#"192.0.2.7 - - "GET /shelf HTTP/1.1" 200 12"#).is_empty(),
+            "a route shown as written"
+        );
+        assert_eq!(
+            paths("method=GET path=/shelf/items/741 status=200"),
+            ["/shelf/items/741"]
+        );
+    }
+
+    #[test]
     fn the_kubectl_prefix_is_container_and_workload() {
         let first = normalize("[pod/llm-d-sim-67cb674c47-d6ms5/vllm-render] GET /health");
         let second = normalize("[pod/llm-d-sim-67cb674c47-f86lm/vllm-render] GET /health");
@@ -5340,10 +5407,22 @@ mod e8v_normalize_2026_09_17 {
     #[test]
     fn a_path_the_method_rule_anchored_is_not_also_a_field_route() {
         let line = normalize(r#"method=GET path="/api/v1/items" status=200"#);
-        assert!(
-            !line.tokens.iter().any(|t| matches!(t, Token::Path(_))),
-            "{:?}",
+        let paths: Vec<&Token> = line
+            .tokens
+            .iter()
+            .filter(|t| matches!(t, Token::Path(_)))
+            .collect();
+        assert_eq!(
+            paths,
+            [&Token::Path("/api/v1/items".into())],
+            "one fact, from the method rule's route: {:?}",
             line.tokens
+        );
+        let shown = normalize(r#"method=GET path="/api/items" status=200"#);
+        assert!(
+            !shown.tokens.iter().any(|t| matches!(t, Token::Path(_))),
+            "{:?}",
+            shown.tokens
         );
     }
 

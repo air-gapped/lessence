@@ -12,6 +12,8 @@ const SAMPLE_PREVIEW: usize = 80;
 const SAMPLES_SHOWN: usize = 3;
 const RECIPE_ROWS: usize = 40;
 const COMPACT_TEMPLATE: usize = 64;
+const COMPACT_HEAD: usize = 24;
+const COMPACT_CONTEXT: usize = 12;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Entries {
@@ -566,20 +568,59 @@ fn read_compact_at(
         .map_err(|e| anyhow::anyhow!("parse failed at byte offset {offset}: {e}"))
 }
 
-fn render_compact(record: &CompactRecord) -> String {
-    let flat = record
+fn flat_template(record: &CompactRecord) -> String {
+    record
         .normalized
         .split_whitespace()
         .collect::<Vec<_>>()
-        .join(" ");
-    let (head, was_cut) = cut_at_char_boundary(&flat, COMPACT_TEMPLATE);
+        .join(" ")
+}
+
+fn render_compact(record: &CompactRecord, flat: &str, shared: usize) -> String {
     format!(
-        "[{}x] id={} {} {head}{}\n",
+        "[{}x] id={} {} {}\n",
         record.count,
         record.id,
         record.level.as_deref().unwrap_or("-"),
-        if was_cut { "…" } else { "" },
+        compact_template(flat, shared),
     )
+}
+
+/// A template clipped to about `COMPACT_TEMPLATE` bytes. Its first
+/// `shared` bytes are the same as another clipped group's: when the cut
+/// would fall inside them, the two lines would read alike, so the line keeps
+/// a short head and then the text from just before the point where it
+/// differs.
+fn compact_template(flat: &str, shared: usize) -> String {
+    if flat.len() <= COMPACT_TEMPLATE {
+        return flat.to_string();
+    }
+    if shared + COMPACT_CONTEXT <= COMPACT_TEMPLATE {
+        return format!("{}…", cut_at_char_boundary(flat, COMPACT_TEMPLATE).0);
+    }
+    let (head, _) = cut_at_char_boundary(flat, COMPACT_HEAD);
+    let (_, rest) = flat.split_at(cut_at_char_boundary(flat, shared - COMPACT_CONTEXT).0.len());
+    let (window, was_cut) = cut_at_char_boundary(rest, COMPACT_TEMPLATE - COMPACT_HEAD);
+    format!("{head}…{window}{}", if was_cut { "…" } else { "" })
+}
+
+/// For each template, how many leading bytes it shares with the template
+/// most like it: the nearest neighbour in sorted order.
+fn shared_prefixes(flats: &[String]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..flats.len()).collect();
+    order.sort_unstable_by(|&a, &b| flats[a].cmp(&flats[b]));
+    let mut shared = vec![0; flats.len()];
+    for pair in order.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        let common = flats[a]
+            .bytes()
+            .zip(flats[b].bytes())
+            .take_while(|(x, y)| x == y)
+            .count();
+        shared[a] = shared[a].max(common);
+        shared[b] = shared[b].max(common);
+    }
+    shared
 }
 
 struct Fitted {
@@ -595,14 +636,17 @@ fn fit_entries(
 ) -> Result<Fitted> {
     let mut buf = Vec::new();
     let severe = chosen.iter().take_while(|e| e.tier < OTHER_TIER).count();
-    let mut compact = Vec::with_capacity(severe);
+    let mut records = Vec::with_capacity(severe);
     for entry in &chosen[..severe] {
-        compact.push(render_compact(&read_compact_at(
-            reader,
-            &mut buf,
-            entry.offset,
-        )?));
+        records.push(read_compact_at(reader, &mut buf, entry.offset)?);
     }
+    let flats: Vec<String> = records.iter().map(flat_template).collect();
+    let mut compact: Vec<String> = records
+        .iter()
+        .zip(&flats)
+        .zip(shared_prefixes(&flats))
+        .map(|((record, flat), shared)| render_compact(record, flat, shared))
+        .collect();
     let mut after: Vec<usize> = vec![0; severe + 1];
     for i in (0..severe).rev() {
         after[i] = after[i + 1] + compact[i].len();
@@ -1342,6 +1386,40 @@ mod tests {
             v.count_text("host"),
             "host~5 (kind unstated)",
             "without a kind and without a cap the count is unstated"
+        );
+    }
+
+    #[test]
+    fn a_clipped_template_shows_where_it_differs_from_its_nearest_sibling() {
+        let stem = r#"[pod/vault-<SUFFIX>/vault] {"level":"warn","ts":"<TIMESTAMP>","caller":"store/apply.go:41","msg":"apply slow","took":"<DURATION>""#;
+        let flats: Vec<String> = [
+            format!(r#"{stem},"result":"ok"}}"#),
+            format!(r#"{stem},"error":"quorum lost"}}"#),
+            "short line".to_string(),
+        ]
+        .into();
+        let shared = shared_prefixes(&flats);
+        assert_eq!(shared[0], stem.len() + 2, "the two share the stem and ,\"");
+        assert_eq!(shared[0], shared[1]);
+        assert_eq!(shared[2], 0);
+        let ok = compact_template(&flats[0], shared[0]);
+        let lost = compact_template(&flats[1], shared[1]);
+        assert_eq!(ok, r#"[pod/vault-<SUFFIX>/vaul…DURATION>","result":"ok"}"#);
+        assert_eq!(
+            lost,
+            r#"[pod/vault-<SUFFIX>/vaul…DURATION>","error":"quorum lost"}"#
+        );
+        assert_eq!(compact_template("short line", 0), "short line");
+        let early = format!("{stem}x");
+        assert_eq!(
+            compact_template(&early, 30),
+            format!("{}…", &early[..COMPACT_TEMPLATE]),
+            "a difference inside the first bytes keeps the plain head cut"
+        );
+        assert_eq!(
+            compact_template(&early, COMPACT_TEMPLATE - COMPACT_CONTEXT),
+            format!("{}…", &early[..COMPACT_TEMPLATE]),
+            "the boundary: a difference that still shows with its context"
         );
     }
 
