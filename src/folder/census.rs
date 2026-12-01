@@ -291,14 +291,34 @@ mod tests {
         ]
         .map(String::from)
         .to_vec();
-        // (case, lines, founders on arrival, words of the widest slot, events after the census)
+        struct Row {
+            case: &'static str,
+            lines: Vec<String>,
+            founders_on_arrival: usize,
+            widest_slot_words: usize,
+            events_after_census: usize,
+        }
+        let row = |case, lines, founders_on_arrival, widest_slot_words, events_after_census| Row {
+            case,
+            lines,
+            founders_on_arrival,
+            widest_slot_words,
+            events_after_census,
+        };
         let table = [
-            ("five words split", login(&NAMES[..5]), 5, 5, 5),
-            ("six words split", login(&NAMES[..6]), 6, 6, 6),
-            ("seven words fold", login(&NAMES), 7, 7, 1),
-            ("osd.1 and osd.4 are one event", osd, 1, 1, 1),
+            row("five words split", login(&NAMES[..5]), 5, 5, 5),
+            row("six words split", login(&NAMES[..6]), 6, 6, 6),
+            row("seven words fold", login(&NAMES), 7, 7, 1),
+            row("osd.1 and osd.4 are one event", osd, 1, 1, 1),
         ];
-        for (case, lines, want_founders, want_words, want_events) in table {
+        for Row {
+            case,
+            lines,
+            founders_on_arrival: want_founders,
+            widest_slot_words: want_words,
+            events_after_census: want_events,
+        } in table
+        {
             let founders = founders(&lines);
             assert_eq!(founders.len(), want_founders, "{case}");
             let census = Census::of(founders.iter().map(Some));
