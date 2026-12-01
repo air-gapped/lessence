@@ -6375,6 +6375,7 @@ fn absorb_uses_position_to_break_equal_source_line_numbers() {
             make_line(text, vec![]),
             position,
             LineLocation::new(SourceId(source), 4),
+            Recording::Counting,
         )
     };
     let mut first = make("svc alpha", 1, 0);
@@ -6392,11 +6393,13 @@ fn absorb_keeps_the_founder_when_a_guest_has_lower_line_numbers_from_another_sou
         make_line("svc alpha", vec![]),
         0,
         LineLocation::new(SourceId(1), 50),
+        Recording::Counting,
     );
     let mut guest = PatternGroup::new_at(
         make_line("svc beta", vec![]),
         1,
         LineLocation::new(SourceId(2), 1),
+        Recording::Counting,
     );
     guest.template = "svc <VARIES>".into();
     guest.add_line_at(
@@ -8244,9 +8247,9 @@ fn a_group_holds_every_member_below_and_past_min_collapse() {
     let mut group = PatternGroup::new(plain_line(text), 0);
     for line_no in 1..6 {
         group.add_line(plain_line(text), line_no);
-        assert_eq!(group.lines.len(), group.count);
+        assert_eq!(group.lines.len(), group.count());
     }
-    assert_eq!(group.count, 6);
+    assert_eq!(group.count(), 6);
 }
 
 #[test]
@@ -8254,11 +8257,15 @@ fn absorbing_two_full_groups_past_min_collapse_keeps_every_member() {
     let text = "cache warm pass done";
     let mut group = PatternGroup::new(plain_line(text), 0);
     group.add_line(plain_line(text), 1);
-    let mut other =
-        PatternGroup::new_at(plain_line(text), 1, LineLocation::new(SourceId::STDIN, 5));
+    let mut other = PatternGroup::new_at(
+        plain_line(text),
+        1,
+        LineLocation::new(SourceId::STDIN, 5),
+        Recording::Counting,
+    );
     other.add_line(plain_line(text), 6);
     group.absorb(other);
-    assert_eq!(group.count, 4);
+    assert_eq!(group.count(), 4);
     assert_eq!(group.lines.len(), 4);
 }
 

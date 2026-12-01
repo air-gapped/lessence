@@ -65,8 +65,7 @@ struct PatternGroup {
     first_source_id: SourceId,
     last_source_id: SourceId,
     nearest: Option<Nearest>,
-    member_line_nos: Vec<usize>,
-    count: usize,
+    members: Membership,
     slot_units: Option<Vec<(usize, usize)>>,
     timeline: timeline::Timeline,
     /// Founded by a line an earlier group fit but could not show truly.
@@ -195,11 +194,22 @@ pub(super) struct FirstDiff {
 }
 
 impl PatternGroup {
+    #[cfg(test)]
     fn new(line: LogLine, position: usize) -> Self {
-        Self::new_at(line, position, LineLocation::new(SourceId::STDIN, position))
+        Self::new_at(
+            line,
+            position,
+            LineLocation::new(SourceId::STDIN, position),
+            Recording::Counting,
+        )
     }
 
-    fn new_at(line: LogLine, position: usize, location: LineLocation) -> Self {
+    fn new_at(
+        line: LogLine,
+        position: usize,
+        location: LineLocation,
+        recording: Recording,
+    ) -> Self {
         Self {
             template: line.normalized().to_string(),
             level: line.level,
@@ -211,8 +221,7 @@ impl PatternGroup {
             first_source_id: location.source_id,
             last_source_id: location.source_id,
             nearest: None,
-            member_line_nos: Vec::new(),
-            count: 1,
+            members: Membership::founded(recording, location.line_no),
             slot_units: None,
             timeline: timeline::Timeline::default(),
             refugee: false,
@@ -273,7 +282,7 @@ impl PatternGroup {
         self.last_line_no = location.line_no;
         self.last_position = position;
         self.last_source_id = location.source_id;
-        self.count += 1;
+        self.members.add(location.line_no);
         self.assert_members_held();
     }
 
@@ -283,29 +292,22 @@ impl PatternGroup {
     }
 
     fn assert_members_held(&self) {
-        debug_assert_eq!(self.lines.len(), self.count, "a group holds every member");
+        debug_assert_eq!(self.lines.len(), self.count(), "a group holds every member");
     }
 
     fn absorb(&mut self, mut other: PatternGroup) {
         debug_assert_eq!(self.template, other.template);
-        self.count += other.count;
         self.level = crate::briefing::Level::most_severe(self.level, other.level);
         self.timeline.absorb(std::mem::take(&mut other.timeline));
         let other_is_later = other.last_position > self.last_position;
+        let at = self.members.absorb(other.members, other_is_later);
         if other_is_later {
             self.last_line_no = other.last_line_no;
             self.last_position = other.last_position;
             self.last_source_id = other.last_source_id;
             self.lines.append(&mut other.lines);
-            self.member_line_nos.append(&mut other.member_line_nos);
         } else {
-            let after_founder_before_newest = (self.lines.len() - 1).max(1);
-            self.lines.splice(
-                after_founder_before_newest..after_founder_before_newest,
-                other.lines,
-            );
-            let at = after_founder_before_newest.min(self.member_line_nos.len());
-            self.member_line_nos.splice(at..at, other.member_line_nos);
+            self.lines.splice(at..at, other.lines);
         }
         self.assert_members_held();
     }
@@ -368,7 +370,7 @@ impl PatternGroup {
     }
 
     fn count(&self) -> usize {
-        self.count
+        self.members.count()
     }
 
     fn hidden_members(&self) -> usize {
@@ -3886,12 +3888,16 @@ impl PatternFolder {
         }
     }
 
-    fn keeps_member_line_nos(&self) -> bool {
+    fn member_recording(&self) -> Recording {
         #[cfg(feature = "test-hooks")]
         if self.reports_members {
-            return true;
+            return Recording::Listing;
         }
-        self.config.group_sink.is_distilling()
+        if self.config.group_sink.is_distilling() {
+            Recording::Listing
+        } else {
+            Recording::Counting
+        }
     }
 
     pub(crate) fn take_distilled(&mut self) -> Vec<DistillGroup> {
@@ -4067,10 +4073,6 @@ impl PatternFolder {
             }
         };
 
-        let member_line_no = self
-            .keeps_member_line_nos()
-            .then(|| location.map_or(self.position_counter, |l| l.line_no));
-
         if let Some(index) = match_index {
             if let Some(epoch) = epoch {
                 self.buffer[index]
@@ -4085,9 +4087,6 @@ impl PatternFolder {
                 self.position_counter,
                 &edits,
             );
-            if let Some(line_no) = member_line_no {
-                self.buffer[index].member_line_nos.push(line_no);
-            }
             if !edits.is_empty() && !self.config.group_sink.is_distilling() {
                 self.absorb_groups_the_slots_cover(index);
             }
@@ -4105,18 +4104,18 @@ impl PatternFolder {
                     .or_default()
                     .push(rep_hash);
             }
-            let mut group = if let Some(location) = location {
-                PatternGroup::new_at(normalized_line, self.position_counter, location)
-            } else {
-                PatternGroup::new(normalized_line, self.position_counter)
-            };
+            let location = location
+                .unwrap_or_else(|| LineLocation::new(SourceId::STDIN, self.position_counter));
+            let mut group = PatternGroup::new_at(
+                normalized_line,
+                self.position_counter,
+                location,
+                self.member_recording(),
+            );
             group.nearest = nearest;
             group.refugee = false_claim;
             if let Some(epoch) = epoch {
                 group.timeline.record(epoch.seconds, epoch.clock);
-            }
-            if let Some(line_no) = member_line_no {
-                group.member_line_nos.push(line_no);
             }
             self.buffer.push(group);
             let prev = self.group_index.insert(rep_hash, self.buffer.len() - 1);
@@ -4277,7 +4276,7 @@ impl PatternFolder {
                 .map(|l| l.hash)
                 .collect::<HashSet<u64>>()
                 .len();
-            record.kept.clone_from(&group.member_line_nos);
+            record.kept = group.members.line_nos().to_vec();
             record.kept.sort_unstable();
             self.distill_groups.push(record);
             return;
@@ -4291,7 +4290,7 @@ impl PatternFolder {
         record.distinct_forms = forms.count;
         record.kept = chosen
             .iter()
-            .filter_map(|i| group.member_line_nos.get(*i).copied())
+            .filter_map(|i| group.members.line_nos().get(*i).copied())
             .collect();
         record.kept.sort_unstable();
 
@@ -4299,7 +4298,7 @@ impl PatternFolder {
             record.capping_extra = forms
                 .past_the_kept_forms
                 .iter()
-                .filter_map(|i| group.member_line_nos.get(*i).copied())
+                .filter_map(|i| group.members.line_nos().get(*i).copied())
                 .collect();
             record.capping_extra.sort_unstable();
         }
@@ -4613,6 +4612,7 @@ impl PatternFolder {
 }
 
 mod census;
+mod members;
 mod render;
 mod timeline;
 mod words;
@@ -4620,6 +4620,7 @@ mod words;
 #[cfg(test)]
 use census::MAX_EVENT_WORDS;
 use census::{Census, within_plain_word_allowance};
+use members::{Membership, Recording};
 
 use render::{Dispatched, MaskedRollup, Rendered};
 pub use render::{MarkdownEntry, SummaryRequest};

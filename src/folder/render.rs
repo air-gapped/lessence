@@ -172,7 +172,7 @@ impl PatternFolder {
             nearest: group.nearest.clone(),
             #[cfg(feature = "test-hooks")]
             members: self.reports_members.then(|| {
-                let mut members = group.member_line_nos.clone();
+                let mut members = group.members.line_nos().to_vec();
                 members.sort_unstable();
                 members
             }),
