@@ -7369,3 +7369,21 @@ ts=2026-03-01T08:10:00Z level=info msg="GET /pantry/jars/51 HTTP/1.1" took=2ms
 ts=2026-03-02T08:11:00Z level=info msg="GET /pantry/jars/52 HTTP/1.1" took=3ms
 ts=2026-03-03T08:12:00Z level=info msg="GET /pantry/jars/53 HTTP/1.1" took=4ms
 ts=2026-03-04T08:13:00Z level=info msg="PUT /pantry/jars/54 HTTP/1.1" took=5ms
+
+##CASE lessence-19te groups=3
+##WHY a command's number after a flag and its value (a probe's timeout) names which probe ran:
+##WHY  a slot of three such numbers across the log splits into one line per number
+##FROM invented exec-event shape binary=/usr/bin/timeout arguments="-s 9 N script ..."; two probe timeouts printed as one line
+2026-03-05T09:00:01Z exec binary=/usr/bin/timeout arguments="-s 9 3 jar-probe --host localhost check" pod=pantry-1
+2026-03-05T09:00:04Z exec binary=/usr/bin/timeout arguments="-s 9 7 jar-probe --host localhost check" pod=pantry-1
+2026-03-05T09:00:07Z exec binary=/usr/bin/timeout arguments="-s 9 3 jar-probe --host localhost check" pod=pantry-1
+2026-03-05T09:00:10Z exec binary=/usr/bin/timeout arguments="-s 9 7 jar-probe --host localhost check" pod=pantry-1
+2026-03-05T09:00:13Z exec binary=/usr/bin/timeout arguments="-s 9 12 jar-probe --host localhost check" pod=pantry-1
+
+##CASE lessence-19te groups=1 holds-on-base
+##WHY a number right after a flag is that flag's value, a measurement: it folds
+##WHY  (only a number after a flag and its value names the command that ran)
+##FROM invented sudo shape COMMAND=/usr/bin/tail -n N file, beside the lessence-19te probe-timeout case
+2026-03-06T10:00:01Z jarhost sudo[311]: cook : PWD=/home/cook ; USER=root ; COMMAND=/usr/bin/tail -n 20 /var/log/pantry.log
+2026-03-06T10:00:09Z jarhost sudo[312]: cook : PWD=/home/cook ; USER=root ; COMMAND=/usr/bin/tail -n 40 /var/log/pantry.log
+2026-03-06T10:00:17Z jarhost sudo[313]: cook : PWD=/home/cook ; USER=root ; COMMAND=/usr/bin/tail -n 20 /var/log/pantry.log

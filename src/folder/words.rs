@@ -832,11 +832,13 @@ fn holds_a_number(atom: &str) -> bool {
 /// another number is a measurement in a run of them (`Sys=<NUMBER> NumGC=10
 /// Goroutines=<NUMBER>`, lessence-ssz) and stays a value, and so does one
 /// that opens or closes the line (`request failed id=3`), the place of an id
-/// or a result. `word` is a slice of `text` that starts where one of its
+/// or a result. A bare number is a named one only as a command's argument
+/// after a flag and its number (`command_argument_number`). `word` is a slice of `text` that starts where one of its
 /// whitespace words starts; only that word and its two neighbours are read,
 /// so a line is never split into a list of words for this.
 fn named_number<'a>(text: &str, word: &'a str) -> Option<&'a str> {
-    if !ends_in_a_keyed_number(word) {
+    let keyed = ends_in_a_keyed_number(word);
+    if !keyed && !word.as_bytes().first().is_some_and(u8::is_ascii_digit) {
         return None;
     }
     let space = |c: char| c.is_ascii_whitespace();
@@ -850,6 +852,10 @@ fn named_number<'a>(text: &str, word: &'a str) -> Option<&'a str> {
         .position(u8::is_ascii_whitespace)
         .map_or(bytes.len(), |n| at + n);
     let whole = &text[at..end];
+    if !keyed {
+        return command_argument_number(&text[..at], whole, &text[end..])
+            .then(|| &word[..whole.len()]);
+    }
     let inside = whole
         .trim_start_matches(['(', '[', '{'])
         .trim_end_matches([')', ']', '}']);
@@ -865,6 +871,42 @@ fn named_number<'a>(text: &str, word: &'a str) -> Option<&'a str> {
     (!previous.is_empty() && !next.is_empty() && !numeric_end && !numeric_start)
         .then(|| keyed_number(word))
         .flatten()
+}
+
+/// Whether the bare number `whole`, between `before` and `after` of its
+/// line, is a command's positional argument that follows a flag and its
+/// number (`timeout -s 15 4 redis-cli`, lessence-19te): the number then
+/// names which command ran (a probe's timeout) and is a word of the line,
+/// decided by the count across the log like any word. The flag (`-s`,
+/// `--signal`, also at the start of a quoted value, `"arguments":"-s`)
+/// and the number after it are read, and the next word must not be a
+/// number. A number right after a flag is that flag's value (`-n 40`, a
+/// measurement), and a bare number anywhere else (`2 of 5 Mode S`,
+/// `interval 41 -> 42`) is a value: read as words, those split hundreds
+/// of measurements across the corpora.
+fn command_argument_number(before: &str, whole: &str, after: &str) -> bool {
+    let space = |c: char| c.is_ascii_whitespace();
+    let digits = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_digit());
+    if !digits(whole) {
+        return false;
+    }
+    let before = before.trim_end_matches(space);
+    let (rest, value) = before.split_at(before.rfind(space).map_or(0, |i| i + 1));
+    if !digits(value) {
+        return false;
+    }
+    let after = after.trim_start_matches(space);
+    let next = &after[..after.find(space).unwrap_or(after.len())];
+    if next.is_empty() || atoms(next).first().is_some_and(|a| holds_a_number(a)) {
+        return false;
+    }
+    let rest = rest.trim_end_matches(space);
+    let flag = &rest[rest.rfind(space).map_or(0, |i| i + 1)..];
+    let tail = flag.rsplit(['"', '\'', ':', '=']).next().unwrap_or(flag);
+    let name = tail.trim_start_matches('-');
+    matches!(tail.len() - name.len(), 1 | 2)
+        && !name.is_empty()
+        && name.bytes().all(|b| b.is_ascii_alphabetic())
 }
 
 /// Whether a word ends the way every `keyed_number` ends: `=`, any `-`,
@@ -1089,6 +1131,54 @@ mod tests {
             None,
             "a number glued to letters"
         );
+    }
+
+    #[test]
+    fn a_command_number_after_a_flag_and_its_value_names_the_command() {
+        fn named(text: &str) -> Vec<&str> {
+            named_numbers(text)
+                .into_iter()
+                .map(|at| text[at..].split_ascii_whitespace().next().unwrap())
+                .collect()
+        }
+        let none = Vec::<&str>::new();
+        assert_eq!(named("exec timeout -s 15 4 probe ping"), ["4"]);
+        assert_eq!(named("exec --signal 15 4 probe ping"), ["4"], "a long flag");
+        assert_eq!(
+            named(r#""binary":"/usr/bin/timeout","arguments":"-s 15 10 probe -h"#),
+            ["10"],
+            "a flag that opens a quoted value"
+        );
+        let text = "exec timeout -s 15 4 probe";
+        let word = text.split_ascii_whitespace().nth(4).unwrap();
+        assert_eq!(named_number(text, word), Some("4"));
+        assert_eq!(named("exec tail -n 40 file"), none, "a flag's own value");
+        assert_eq!(named("exec timeout x 15 4 probe"), none, "no flag");
+        assert_eq!(named("exec timeout ---s 15 4 probe"), none, "three dashes");
+        assert_eq!(named("exec timeout - 15 4 probe"), none, "a dash alone");
+        assert_eq!(
+            named("exec timeout -s2 15 4 probe"),
+            none,
+            "a flag with a digit"
+        );
+        assert_eq!(
+            named("exec timeout -s x 4 probe"),
+            none,
+            "no value before it"
+        );
+        assert_eq!(
+            named("exec timeout -s 15 4 7 probe"),
+            none,
+            "a number after it"
+        );
+        assert_eq!(named("exec timeout -s 15 4"), none, "it closes the line");
+        assert_eq!(
+            named("exec timeout -s 15 4x probe"),
+            none,
+            "not bare digits"
+        );
+        assert_eq!(named("-s 15 4 probe"), ["4"], "the flag opens the line");
+        assert_eq!(named("2 of 5 Mode S, 9 of 9 used"), none, "prose numbers");
     }
 
     #[test]
