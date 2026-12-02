@@ -7342,3 +7342,30 @@ Mar 03 11:19:09 gate sshd[5163]: error: maximum authentication attempts exceeded
 192.0.2.2 - - [10/Oct/2026:13:55:32 +0000] "GET /shelf/items/841 HTTP/1.1" 200 512 "-" "curl/8.0"
 192.0.2.3 - - [10/Oct/2026:13:55:33 +0000] "GET /shelf/items/941 HTTP/1.1" 200 512 "-" "curl/8.0"
 192.0.2.4 - - [10/Oct/2026:13:55:34 +0000] "GET /shelf/items/841 HTTP/1.1" 200 512 "-" "curl/8.0"
+
+##CASE lessence-s744 out_present=quoted_string×1 {"GET /pantry/jars/<N> HTTP/<DECIMAL>"}
+##WHY a quoted value that holds a request line lists the route as the line shows it,
+##WHY  never the internal marker that kept the route from the other detectors
+##FROM invented logfmt shape msg="GET /path HTTP/1.1"; the variation printed a NUL marker for the route
+ts=2026-03-01T08:10:00Z level=info msg="GET /pantry/jars/31 HTTP/1.1" took=2ms
+ts=2026-03-02T08:11:00Z level=info msg="GET /pantry/jars/32 HTTP/1.1" took=3ms
+ts=2026-03-03T08:12:00Z level=info msg="GET /pantry/jars/33 HTTP/1.1" took=4ms
+ts=2026-03-04T08:13:00Z level=info msg="PUT /pantry/jars/34 HTTP/1.1" took=5ms
+
+##CASE lessence-s744 out_absent=\u0000
+##WHY --format json carries no marker byte in a quoted value that holds a request route
+##FROM invented logfmt shape msg="GET /path HTTP/1.1"; the JSON sample held a NUL marker for the route
+##FLAGS --format json
+ts=2026-03-01T08:10:00Z level=info msg="GET /pantry/jars/41 HTTP/1.1" took=2ms
+ts=2026-03-02T08:11:00Z level=info msg="GET /pantry/jars/42 HTTP/1.1" took=3ms
+ts=2026-03-03T08:12:00Z level=info msg="GET /pantry/jars/43 HTTP/1.1" took=4ms
+ts=2026-03-04T08:13:00Z level=info msg="PUT /pantry/jars/44 HTTP/1.1" took=5ms
+
+##CASE lessence-s744 out_absent=\u0000
+##WHY --explain carries no marker byte in a quoted value that holds a request route
+##FROM invented logfmt shape msg="GET /path HTTP/1.1"; the explain sample held a NUL marker for the route
+##FLAGS --explain
+ts=2026-03-01T08:10:00Z level=info msg="GET /pantry/jars/51 HTTP/1.1" took=2ms
+ts=2026-03-02T08:11:00Z level=info msg="GET /pantry/jars/52 HTTP/1.1" took=3ms
+ts=2026-03-03T08:12:00Z level=info msg="GET /pantry/jars/53 HTTP/1.1" took=4ms
+ts=2026-03-04T08:13:00Z level=info msg="PUT /pantry/jars/54 HTTP/1.1" took=5ms

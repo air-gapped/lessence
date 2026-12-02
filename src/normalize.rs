@@ -1530,6 +1530,35 @@ fn protect_anchored_spans<'a>(
     }
 }
 
+/// A token's value as output shows it. A detector that read a protected
+/// span copied its anchor marker into the value; the token keeps it,
+/// because the folder decides on tokens as the detectors read them, and
+/// what is printed gets the text the line shows there instead. The markers
+/// are made again from `original`, the text the line was normalized from.
+pub(crate) fn shown_token_value(original: &str, token: &Token) -> String {
+    let mut value = token.value_string();
+    if value.contains('\0') {
+        let pci: Vec<_> = pci_addresses(original).collect();
+        let options: Vec<_> = cli_option_names(original).collect();
+        let requests: Vec<_> = prose_requests(original).collect();
+        let protected = protect_anchored_spans(original, &pci, &options, &requests);
+        restore_anchors(&mut value, &protected.renders);
+    }
+    value
+}
+
+/// Puts back what each anchor marker stands for, as the line shows it.
+fn restore_anchors(text: &mut String, renders: &[(String, String)]) {
+    if !text.contains('\0') {
+        return;
+    }
+    for (sentinel, rendered) in renders {
+        if text.contains(sentinel.as_str()) {
+            *text = text.replace(sentinel.as_str(), rendered);
+        }
+    }
+}
+
 /// A route the anchor renders with placeholders (`/orders/<N>`) keeps
 /// its value as a path fact, so the group's variation lists it; a route
 /// shown as written needs none.
@@ -1596,11 +1625,7 @@ impl Normalizer {
             tokens.append(&mut new_tokens);
         }
 
-        for (sentinel, rendered) in &protected.renders {
-            if normalized.contains(sentinel.as_str()) {
-                normalized = normalized.replace(sentinel.as_str(), rendered);
-            }
-        }
+        restore_anchors(&mut normalized, &protected.renders);
         tokens.extend(
             std::mem::take(&mut protected.statuses)
                 .into_iter()
@@ -5154,12 +5179,17 @@ mod e8v_normalize_2026_09_17 {
         let n = Normalizer::new(Config::default());
         let mut shapes: std::collections::BTreeMap<String, (usize, usize, String)> =
             std::collections::BTreeMap::new();
+        let mut marked_values: Vec<String> = Vec::new();
         for (at, line) in lines.iter().enumerate() {
-            let normalized = n
-                .normalize_line(line.clone())
-                .unwrap()
-                .normalized()
-                .to_string();
+            let read = n.normalize_line(line.clone()).unwrap();
+            marked_values.extend(
+                read.tokens
+                    .iter()
+                    .map(|token| shown_token_value(&read.original, token))
+                    .filter(|value| value.contains('\0'))
+                    .map(|value| format!("{line}\n  value: {value:?}")),
+            );
+            let normalized = read.normalized().to_string();
             let Some(shape) = misreading(line, &normalized) else {
                 continue;
             };
@@ -5194,6 +5224,13 @@ mod e8v_normalize_2026_09_17 {
              in DECLARED_REWRITES with a reason a reader accepts:\n{}",
             shown.len(),
             shown.join("\n")
+        );
+        assert!(
+            marked_values.is_empty(),
+            "{} corpus line(s) give a value that keeps an anchor marker (a NUL byte) where \
+             the line's text belongs; restore it in shown_token_value:\n{}",
+            marked_values.len(),
+            marked_values.join("\n")
         );
     }
 

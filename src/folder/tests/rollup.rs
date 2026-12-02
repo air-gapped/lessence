@@ -1231,7 +1231,10 @@ fn variation_types_different_ips() {
     let f = make_folder();
     let first = vec![Token::IPv4("10.0.0.1".to_string())];
     let last = vec![Token::IPv4("10.0.0.2".to_string())];
-    assert_eq!(f.summarize_variation_types(&first, &last), vec!["IP"]);
+    assert_eq!(
+        f.summarize_variation_types(("", &first), ("", &last)),
+        vec!["IP"]
+    );
 }
 
 #[test]
@@ -1239,7 +1242,8 @@ fn variation_types_same_tokens_no_variation() {
     let f = make_folder();
     let tokens = vec![Token::IPv4("10.0.0.1".to_string())];
     assert!(
-        f.summarize_variation_types(&tokens, &tokens).is_empty(),
+        f.summarize_variation_types(("", &tokens), ("", &tokens))
+            .is_empty(),
         "Same tokens should produce no variation"
     );
 }
@@ -1256,7 +1260,7 @@ fn variation_types_multiple_types_sorted() {
         Token::Uuid("bbb".to_string()),
     ];
     assert_eq!(
-        f.summarize_variation_types(&first, &last),
+        f.summarize_variation_types(("", &first), ("", &last)),
         vec!["IP", "UUID"]
     );
 }
@@ -1273,7 +1277,8 @@ fn variation_types_ignore_payloads_of_presence_only_kinds() {
         level: "warn".to_string(),
     }];
     assert!(
-        f.summarize_variation_types(&first, &last).is_empty(),
+        f.summarize_variation_types(("", &first), ("", &last))
+            .is_empty(),
         "presence-only kinds must not vary by payload"
     );
 }

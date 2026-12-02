@@ -608,7 +608,10 @@ impl PatternFolder {
         last: &LogLine,
         count: usize,
     ) -> String {
-        let variation_types = self.summarize_variation_types(&first.tokens, &last.tokens);
+        let variation_types = self.summarize_variation_types(
+            (&first.original, &first.tokens),
+            (&last.original, &last.tokens),
+        );
         if variation_types.is_empty() {
             format!("[+{count} similar]")
         } else {
@@ -620,17 +623,19 @@ impl PatternFolder {
         }
     }
 
+    /// The token types whose values differ between the first and the last
+    /// line, each given as the text it was read from and its tokens.
     pub(super) fn summarize_variation_types(
         &self,
-        first_tokens: &[Token],
-        last_tokens: &[Token],
+        (first_original, first_tokens): (&str, &[Token]),
+        (last_original, last_tokens): (&str, &[Token]),
     ) -> Vec<String> {
         let mut types = std::collections::BTreeSet::new();
 
-        let get_token_info = |token: &Token| -> (&'static str, String) {
+        let get_token_info = |original: &str, token: &Token| -> (&'static str, String) {
             let facts = token.facts();
             let value = if facts.variation_compares_values {
-                token.value_string()
+                crate::normalize::shown_token_value(original, token)
             } else {
                 String::new()
             };
@@ -643,12 +648,12 @@ impl PatternFolder {
             std::collections::BTreeMap::new();
 
         for token in first_tokens {
-            let (token_type, value) = get_token_info(token);
+            let (token_type, value) = get_token_info(first_original, token);
             first_values.entry(token_type).or_default().push(value);
         }
 
         for token in last_tokens {
-            let (token_type, value) = get_token_info(token);
+            let (token_type, value) = get_token_info(last_original, token);
             last_values.entry(token_type).or_default().push(value);
         }
 

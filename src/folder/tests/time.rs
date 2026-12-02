@@ -314,7 +314,7 @@ fn variation_types_non_essence_includes_timestamps() {
     let first = vec![Token::Timestamp("2025-01-01T00:00:00Z".to_string())];
     let last = vec![Token::Timestamp("2025-01-02T00:00:00Z".to_string())];
     assert_eq!(
-        f.summarize_variation_types(&first, &last),
+        f.summarize_variation_types(("", &first), ("", &last)),
         vec!["timestamp"]
     );
 }

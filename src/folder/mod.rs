@@ -897,8 +897,24 @@ fn is_sample_worthy(token: &Token) -> bool {
     token.facts().sample_worthy
 }
 
+#[cfg(test)]
 fn token_value_string(token: &Token) -> String {
     token.value_string()
+}
+
+/// `token_value_string` as output shows it for a line read from `original`
+/// (`normalize::shown_token_value`): no anchor marker, the line's text.
+fn shown_value(original: &str, token: &Token) -> String {
+    crate::normalize::shown_token_value(original, token)
+}
+
+/// `hash_token_value` of the value output shows (`shown_value`).
+fn hash_shown_value(original: &str, token: &Token) -> u64 {
+    if token.any_text(|text| text.contains('\0')) {
+        fnv1a(shown_value(original, token).as_bytes())
+    } else {
+        hash_token_value(token)
+    }
 }
 
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
@@ -1593,11 +1609,13 @@ impl RollupComputer {
 
                 let kept = match &mut entry.values {
                     Accumulator::Values(s) => {
-                        insert_within_cap(s, token_value_string(token), self.distinct_cap)
+                        insert_within_cap(s, shown_value(&line.original, token), self.distinct_cap)
                     }
-                    Accumulator::Hashes(s) => {
-                        insert_within_cap(s, hash_token_value(token), self.distinct_cap)
-                    }
+                    Accumulator::Hashes(s) => insert_within_cap(
+                        s,
+                        hash_shown_value(&line.original, token),
+                        self.distinct_cap,
+                    ),
                 };
                 entry.capped = !kept;
             }
@@ -2534,7 +2552,14 @@ impl PatternFolder {
         })
     }
 
+    #[cfg(test)]
     fn count_pattern_types(&mut self, tokens: &[Token]) {
+        self.count_line_pattern_types(tokens, "");
+    }
+
+    /// Counts each token of a line read from `original` in its stats
+    /// bucket, its value as output shows it (`hash_shown_value`).
+    fn count_line_pattern_types(&mut self, tokens: &[Token], original: &str) {
         for token in tokens {
             let bucket = token.facts().stats_bucket;
             self.stats.bump(bucket);
@@ -2542,7 +2567,7 @@ impl PatternFolder {
                 .cardinality
                 .entry(bucket)
                 .or_default()
-                .insert(hash_token_value(token));
+                .insert(hash_shown_value(original, token));
         }
     }
 
@@ -2592,7 +2617,7 @@ impl PatternFolder {
         self.position_counter += 1;
         if !normalized_line.tokens.is_empty() {
             self.stats.patterns_detected += 1;
-            self.count_pattern_types(&normalized_line.tokens);
+            self.count_line_pattern_types(&normalized_line.tokens, &normalized_line.original);
         }
         normalized_line.level = self
             .stats

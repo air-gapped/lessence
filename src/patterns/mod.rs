@@ -269,6 +269,41 @@ impl Token {
             Token::StructuredMessage { component, level } => format!("{component}:{level}"),
         }
     }
+
+    /// Whether any text the token holds passes `test`.
+    pub(crate) fn any_text(&self, test: impl Fn(&str) -> bool) -> bool {
+        match self {
+            Token::Timestamp(s)
+            | Token::IPv4(s)
+            | Token::IPv6(s)
+            | Token::Mac(s)
+            | Token::Fqdn(s)
+            | Token::SyslogHost(s)
+            | Token::Uuid(s)
+            | Token::Path(s)
+            | Token::EmbeddedJson(s)
+            | Token::Duration(s)
+            | Token::CpuQuantity(s)
+            | Token::Size(s)
+            | Token::Number(s)
+            | Token::QuotedString(s)
+            | Token::Name(s)
+            | Token::KubernetesNamespace(s)
+            | Token::KubernetesName(s)
+            | Token::VolumeName(s)
+            | Token::PluginType(s)
+            | Token::PodName(s)
+            | Token::ThreadID(s)
+            | Token::HttpStatusClass(s)
+            | Token::Email(s)
+            | Token::Hash(_, s) => test(s),
+            Token::BracketContext(parts) => parts.iter().any(|part| test(part)),
+            Token::KeyValuePair { key, value, .. } => test(key) || test(value),
+            Token::LogWithModule { level, module } => test(level) || test(module),
+            Token::StructuredMessage { component, level } => test(component) || test(level),
+            Token::Port(_) | Token::HttpStatus(_) | Token::Pid(_) => false,
+        }
+    }
 }
 
 pub(crate) const MAX_SIMILARITY_TOKENS: usize = 64;
@@ -708,5 +743,67 @@ mod similarity_token_boundaries {
             spans,
             vec![format!(r#""p":"C:{bs}""#), r#""n":1"#.to_string()]
         );
+    }
+}
+
+#[cfg(test)]
+mod any_text_tests {
+    use super::{Token, ValueType};
+
+    fn marked(text: &str) -> bool {
+        text.contains('\0')
+    }
+
+    #[test]
+    fn a_marker_in_any_text_field_is_found_and_none_elsewhere() {
+        let m = || "a\0A0\0b".to_string();
+        let p = || "plain".to_string();
+        let pair = |key: String, value: String| Token::KeyValuePair {
+            key,
+            value,
+            value_type: ValueType::Percentage,
+        };
+        let found = [
+            Token::QuotedString(m()),
+            Token::BracketContext(vec![p(), m()]),
+            pair(m(), p()),
+            pair(p(), m()),
+            Token::LogWithModule {
+                level: m(),
+                module: p(),
+            },
+            Token::LogWithModule {
+                level: p(),
+                module: m(),
+            },
+            Token::StructuredMessage {
+                component: m(),
+                level: p(),
+            },
+            Token::StructuredMessage {
+                component: p(),
+                level: m(),
+            },
+        ];
+        for token in &found {
+            assert!(token.any_text(marked), "{token:?}");
+        }
+        let clean = [
+            Token::QuotedString(p()),
+            Token::BracketContext(vec![p(), p()]),
+            pair(p(), p()),
+            Token::LogWithModule {
+                level: p(),
+                module: p(),
+            },
+            Token::StructuredMessage {
+                component: p(),
+                level: p(),
+            },
+            Token::Port(443),
+        ];
+        for token in &clean {
+            assert!(!token.any_text(marked), "{token:?}");
+        }
     }
 }
