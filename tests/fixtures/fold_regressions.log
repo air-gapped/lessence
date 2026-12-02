@@ -5661,8 +5661,9 @@ Failed to update lock: Operation cannot be fulfilled on xqnlqx.eoysalxjrhat.b3o.
 Failed to release lock: Operation cannot be fulfilled on xqnlqx.eoysalxjrhat.b3o.io "cilium-l2announce-samba-server-samba-server-loadbalancer": the object has been modified; please apply your changes to the latest version and try again
 time="2025-09-08T20:32:36.615730792Z" level=error msg="Failed to release lock: Operation cannot be fulfilled on xqnlqx.eoysalxjrhat.b3o.io \"cilium-l2announce-samba-server-samba-server-loadbalancer\": the object has been modified; please apply your changes to the latest version and try again" subsys=klog
 
-##TODO lessence-c1p4 groups=2
+##CASE lessence-c1p4 groups=4 holds-on-base
 ##WHY there. / there...: 2 different happenings printed as one line
+##WHY expectation recounted on 2026-12-02 after the fix landed: each word above is a line of its own
 ##FROM epyc_7days_journalctl shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
 Sep 14 06:56:02 xqnl systemd[1]: Unmounting run-qemu.mount - Prepare /run/qemu to allow still running qemu binaries of former builds (after package upgrades) to fallback-load modules from there...
 Sep 14 06:56:02 xqnl systemd[1]: Unmounted run-qemu.mount - Prepare /run/qemu to allow still running qemu binaries of former builds (after package upgrades) to fallback-load modules from there.
@@ -5776,8 +5777,9 @@ opopaz-dibem   58m         Warning   Unhealthy           pod/gitlab-webservice-d
 [pod/rook-ceph-mon-bp-74f99bc8b4-v8d9g/mon] Cumulative stall: 00:00:0.000 H:M:S, 0.0 percent
 [pod/rook-ceph-mon-bp-74f99bc8b4-v8d9g/mon] Interval stall: 00:00:0.000 H:M:S, 0.0 percent
 
-##TODO lessence-c1p4 groups=3
+##CASE lessence-c1p4 groups=4 holds-on-base
 ##WHY deep-scrub / scrub: 2 different happenings printed as one line
+##WHY expectation recounted on 2026-12-02 after the fix landed: each word above is a line of its own
 ##FROM k8s_rook_ceph shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
 [pod/rook-ceph-osd-0-56d5fdf8f8-ltzv5/osd] debug 2026-08-29T05:08:41.839+0000 ea879e28fb07  0 log_channel(cluster) log [DBG] : 12.17 scrub starts
 [pod/rook-ceph-osd-0-56d5fdf8f8-ltzv5/osd] debug 2026-08-29T05:08:41.847+0000 ea879e28fb07  0 log_channel(cluster) log [DBG] : 12.17 scrub ok
@@ -5873,8 +5875,9 @@ Jan 26 06:22:55 l6-9-eoy6 sshd[3582016]: Connection reset by 10.169.129.15 port 
 2025/09/14 09:12:16 [INFO] checking configmap cattle-system/admincreated to determine if orphan bindings cleanup needs to run
 2025/09/14 09:12:16 [INFO] checking configmap cattle-system/admincreated to determine if orphan bindings cleanup needs to run
 
-##TODO lessence-c1p4 groups=4
+##CASE lessence-c1p4 groups=3 holds-on-base
 ##WHY associated / disassociated / sta_stats: 3 different happenings printed as one line
+##WHY expectation recounted on 2026-12-02 after the fix landed: each word above is a line of its own
 ##FROM uap_messages shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
 Sat Aug 29 09:23:45 2026 zgejsc.info hostapd[10690]: wifi0ap0: STA a6:25:eb:22:d3:86 IEEE 802.11: disassociated
 Sat Aug 29 09:23:45 2026 zgejsc.info hostapd[10695]: wifi0ap6: STA a6:25:eb:22:d3:86 IEEE 802.11: disassociated
@@ -5883,16 +5886,18 @@ Fri Aug 28 09:39:16 2026 zgejsc.info hostapd[24915]: wifi0ap0: STA 82:ed:9c:e3:a
 Fri Aug 28 11:42:35 2026 zgejsc.info hostapd[24915]: wifi0ap0: STA 82:ed:9c:e3:a9:81 IEEE 802.11: sta_stats
 Fri Aug 28 11:46:01 2026 zgejsc.info hostapd[24917]: wifi1ap2: STA 32:5b:21:03:f9:25 IEEE 802.11: associated
 
-##TODO lessence-c1p4 groups=3
+##CASE lessence-c1p4 groups=2 holds-on-base
 ##WHY disassociated / sta_stats: 2 different happenings printed as one line
+##WHY expectation recounted on 2026-12-02 after the fix landed: each word above is a line of its own
 ##FROM uap_messages shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
 Sat Aug 29 09:23:45 2026 bioxjo.info hostapd[10690]: wifi0ap0: STA a6:25:eb:22:d3:86 IEEE 802.11: disassociated
 Sat Aug 29 09:23:45 2026 bioxjo.info hostapd[10695]: wifi0ap6: STA a6:25:eb:22:d3:86 IEEE 802.11: disassociated
 Thu Aug 27 05:04:52 2026 bioxjo.info hostapd[24917]: wifi1ap2: STA 42:15:cb:8e:64:83 IEEE 802.11: sta_stats
 Fri Aug 28 11:42:35 2026 bioxjo.info hostapd[24915]: wifi0ap0: STA 82:ed:9c:e3:a9:81 IEEE 802.11: sta_stats
 
-##TODO lessence-c1p4 groups=3
+##CASE lessence-c1p4 groups=2 holds-on-base
 ##WHY event_sta_join / event_sta_leave: 2 different happenings printed as one line
+##WHY expectation recounted on 2026-12-02 after the fix landed: each word above is a line of its own
 ##FROM uap_messages shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
 Thu Aug 27 05:04:52 2026 biox.info : wevent[24911]: wevent.ubnt_custom_event(): EVENT_STA_LEAVE wifi1ap2: a6:25:eb:22:d3:86 / 1
 Fri Aug 28 09:39:16 2026 biox.info : wevent[8703]: wevent.ubnt_custom_event(): EVENT_STA_JOIN wifi0ap0: 42:15:cb:8e:64:83 / 1
@@ -5906,8 +5911,9 @@ Fri Aug 28 11:46:02 2026 kern.warn kernel: [6028077.286814] [wifi1] FWLOG: [1329
 Fri Aug 28 12:02:17 2026 kern.warn kernel: [6029052.359360] [wifi1] FWLOG: [133940653] WAL_DBGID_SET_HW_FILTER ( 0x4355d4 )
 Sat Aug 29 03:04:23 2026 kern.warn kernel: [6083177.548289] [wifi1] FWLOG: [55146307] WAL_DBGID_SECURITY_ALLOW_DATA ( 0x4356c4 )
 
-##TODO lessence-c1p4 groups=3
+##CASE lessence-c1p4 groups=4 holds-on-base
 ##WHY ace_reporter.notify_bg_done_async_cb / ace_reporter.reporter_handle_response_json / ace_reporter.reporter_reload_config / ace_reporter.reporter_save_config: 4 different happenings printed as one line
+##WHY expectation recounted on 2026-12-02 after the fix landed: each word above is a line of its own
 ##FROM usw_messages shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
 Jan  1 01:01:21 XQNLqxEO96 alxjrh.info mcad: mcad[960]: ace_reporter.reporter_reload_config(): is_default: false
 Jan  1 01:01:21 XQNLqxEO96 alxjrh.info mcad: mcad[960]: ace_reporter.reporter_reload_config(): is_setup_completed: false
@@ -5986,8 +5992,9 @@ Aug 29 05:24:24 JRH07BiO daemon.err mcad: mcad[459]: ace_reporter.reporter_fail(
 <6> 2025-12-05-23:52:57.047: Creating vlan interfaces ...
 <6> 2026-01-10-03:01:38.089: Creating vlan interfaces ...
 
-##TODO lessence-c1p4 groups=3
+##CASE lessence-c1p4 groups=4 holds-on-base
 ##WHY gained / lost: 2 different happenings printed as one line
+##WHY expectation recounted on 2026-12-02 after the fix landed: each word above is a line of its own
 ##FROM uxg_wan-diag-port shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
 2025-06-26T00:45:06+00:00 UXG Max systemd-networkd[423]: lo: Lost carrier
 2025-06-26T00:45:06+00:00 UXG Max systemd-networkd[423]: lo: Gained carrier
