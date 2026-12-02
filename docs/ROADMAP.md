@@ -20,12 +20,14 @@ b26ddbd, also present in v0.9.0. The hunt ran on 2026-11-29: 36 of 82 originals
 hold two kinds of message in one line, mostly a state word in a slot; the fix is
 docs/decisions/lessence-c1p4.md.)
 
-State 2026-12-01, night. Done so far: a word position with 6 or fewer different words splits into one line per word (lessence-c1p4), also when the word is glued to a value by + # & ? : / * ~ % or a backtick (lessence-h9fu, lessence-l5cb), and a number after key= that names an action keeps its own line. Together slower by 18.5% since v0.9.0, accepted up to 20% because each fixed a false line.
+State 2026-12-02. Done so far: a word position with 6 or fewer different words splits into one line per word (lessence-c1p4), also when the word is glued to a value by + # & ? : / * ~ % or a backtick (lessence-h9fu, lessence-l5cb), and a number after key= that names an action keeps its own line. Together slower by 18.9% since v0.9.0, accepted up to 20% because each fixed a false line.
 
 Where the check stands:
 
 1. Planted test (rerun at 2b22ab2): 66 of 58,060 planted words stay hidden, none of them a hidden event. Each sits in a slot that holds more than 6 different words, so the rule folds it: 61 are listed in the slot's words, and 5 sit in slots of more than 64 words (user names, Kubernetes kinds), past what the JSON lists. --format json now lists every word of a folded slot up to 64.
 2. Agent test (rerun at cd745cc): no false number printed by lessence and no event split over lines behind any wrong count. The SSH log's wrong counts are gone (0 false claims). Six wrong counts on other logs came from agents reading only part of the map or taking one of several lines they should have added.
+
+Since the agent test: a pod name or request route shown as a placeholder is listed in the variation (lessence-ysp9), and a value holding a protected request route prints the route instead of an internal marker that 21 corpora printed (lessence-s744). Next: lessence-19te, a probe timeout number with 3 values that folds although the rule splits it.
 
 Left as it is on purpose: a three-word user name on the SSH log prints on its own line (16 lines), because folding a run of words could hide an event written as words (lessence-l8rm).
 
