@@ -20,7 +20,7 @@ b26ddbd, also present in v0.9.0. The hunt ran on 2026-11-29: 36 of 82 originals
 hold two kinds of message in one line, mostly a state word in a slot; the fix is
 docs/decisions/lessence-c1p4.md.)
 
-State 2026-12-03. Done so far: a word position with 6 or fewer different words splits into one line per word (lessence-c1p4), also when the word is glued to a value by + # & ? : / * ~ % or a backtick (lessence-h9fu, lessence-l5cb), and a number after key= that names an action keeps its own line. Together slower by 18.9% since v0.9.0, accepted because each fixed a false line; the owner raised the limit to 25% on 2026-12-03 (6.1% left), as room for fixes, not a goal.
+State 2026-12-04. Done so far: a word position with 6 or fewer different words splits into one line per word (lessence-c1p4), also when the word is glued to a value by + # & ? : / * ~ % or a backtick (lessence-h9fu, lessence-l5cb), and a number after key= that names an action keeps its own line. Together slower by 19.4% since v0.9.0 (gate at 09d16d7), accepted because each fixed a false line; the owner raised the limit to 25% on 2026-12-03 (5.6% left), as room for fixes, not a goal.
 
 Where the check stands:
 
@@ -33,7 +33,7 @@ Left as it is on purpose: a three-word user name on the SSH log prints on its ow
 
 Stage 1 passes when the planted test finds no real hidden event and the agent test gives no wrong count of this kind.
 
-## Stage 2 (current): the map helps
+## Stage 2 (passed 2026-12-04): the map helps
 
 An agent that runs lessence first and then searches the raw log answers
 better than one that only searches, or as well at clearly lower cost.
@@ -42,7 +42,16 @@ more false claims (2026-11-28, 65e8664: a tie inside the noise, S 5.25 to
 R 5.42 of 6, with about 40% fewer tool calls; R already scores full marks on
 86% of the questions, so the bank needs harder questions). 2026-12-01 at cd745cc: S 5.22, R 5.28, C 5.33 of 6, inside the noise; S used about half the tool calls of R (15.5 to 29.0) and about a third fewer tokens. The leading cause of S's wrong counts is a map read only in part (saved-output previews, head).
 
-## Stage 3: right by default
+2026-12-03: 19 of the 60 questions replaced by harder ones written by shell without lessence (an agent with shell alone had scored full marks on them), and the fixes the losses pointed to landed: the variation line counts the most frequent values (lessence-ae5e), a WARNING: line and a JSON record behind a pod prefix carry their level (lessence-dgbi, lessence-85zt), an exit status is not printed as an HTTP class (lessence-8w8f), and the skill says a saved preview is not the map. Two runs on the new bank, both passing the bar:
+
+| Run | S | R | C | false claims S / R / C | tool calls S / R / C |
+|---|---|---|---|---|---|
+| 2a8285a | 5.30 | 5.18 | 5.18 | 1.17 / 1.70 / 1.27 | 21.3 / 40.7 / 37.8 |
+| 09d16d7 | 5.43 | 5.35 | 5.28 | 1.07 / 1.97 / 1.60 | 21.9 / 37.3 / 38.3 |
+
+The score lead is inside the run-to-run noise (per log S wins 4, ties 2, loses 4 against R in the second run), so the stage passes on its second clause: as good an answer with about 40% fewer tool calls, a fifth fewer tokens and the fewest false claims of the three. A multi-megabyte map (k8s_tetragon, 9.9 MB, lines of 25 KB) still cannot be opened by an agent's file reader; that is stage 3.
+
+## Stage 3 (current): right by default
 
 An agent that never reads --help gets the full map and the way back to the
 raw lines. Check: value-eval with the Haiku pass shows the same S over R
