@@ -20,7 +20,7 @@ b26ddbd, also present in v0.9.0. The hunt ran on 2026-11-29: 36 of 82 originals
 hold two kinds of message in one line, mostly a state word in a slot; the fix is
 docs/decisions/lessence-c1p4.md.)
 
-State 2026-12-02. Done so far: a word position with 6 or fewer different words splits into one line per word (lessence-c1p4), also when the word is glued to a value by + # & ? : / * ~ % or a backtick (lessence-h9fu, lessence-l5cb), and a number after key= that names an action keeps its own line. Together slower by 18.9% since v0.9.0 (1.1% left under the 20% the owner allowed), accepted up to 20% because each fixed a false line.
+State 2026-12-03. Done so far: a word position with 6 or fewer different words splits into one line per word (lessence-c1p4), also when the word is glued to a value by + # & ? : / * ~ % or a backtick (lessence-h9fu, lessence-l5cb), and a number after key= that names an action keeps its own line. Together slower by 18.9% since v0.9.0, accepted because each fixed a false line; the owner raised the limit to 25% on 2026-12-03 (6.1% left), as room for fixes, not a goal.
 
 Where the check stands:
 

@@ -1,6 +1,6 @@
 ---
 status: in force
-owner_decided: lessence may be up to 20% slower than v0.9.0 until the next release (2026-12-01)
+owner_decided: lessence may be up to 25% slower than v0.9.0 until the next release (2026-12-01, raised from 20% on 2026-12-03); being slower is never a goal
 open: whether the next release accepts it
 evidence: scripts/gate.sh
 ---
@@ -17,13 +17,16 @@ its own.
 
 ## Decided by the owner
 
-1. Up to 20% slower than v0.9.0 is accepted until the next release
-   (2026-12-01). The per-commit limit of 1% against the previous commit is
+1. Up to 25% slower than v0.9.0 is accepted until the next release
+   (2026-12-01 at 20%, raised to 25% on 2026-12-03 with 18.9% used). The
+   room is for fixes that make the map truer or more useful, not a budget
+   to spend: a change that costs speed without such a reason is still
+   refused. The per-commit limit of 1% against the previous commit is
    unchanged.
 2. At the next release the owner decides again, on the measurement
    `make release-check` gives.
 
 ## How it is enforced
 
-`scripts/gate.sh` uses 20% only while the newest tag is v0.9.0. A new tag
+`scripts/gate.sh` uses 25% only while the newest tag is v0.9.0. A new tag
 brings back the 2% budget without an edit.

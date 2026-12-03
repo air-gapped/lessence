@@ -11,12 +11,12 @@ cd "$ROOT"
 
 GATE_BASE="${GATE_BASE:-HEAD}"
 GATE_PERF_MAX="${GATE_PERF_MAX:-1.0}"
-# The owner accepted up to 20% gathered since v0.9.0 until the next
+# The owner accepted up to 25% gathered since v0.9.0 until the next
 # release (docs/decisions/lessence-perf-since-v0.9.0.md); a newer tag brings
 # back the 2% budget by itself.
 ACCEPTED_SLOWER_SINCE_TAG="v0.9.0"
 release_max_default="2.0"
-[ "${RELEASE_BASE:-$(git describe --tags --abbrev=0 2>/dev/null || true)}" = "$ACCEPTED_SLOWER_SINCE_TAG" ] && release_max_default="20.0"
+[ "${RELEASE_BASE:-$(git describe --tags --abbrev=0 2>/dev/null || true)}" = "$ACCEPTED_SLOWER_SINCE_TAG" ] && release_max_default="25.0"
 GATE_PERF_RELEASE_MAX="${GATE_PERF_RELEASE_MAX:-$release_max_default}"
 GATE_DIR="target/gate"
 mkdir -p "$GATE_DIR"
