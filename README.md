@@ -9,7 +9,7 @@ $ lessence kubelet.log
 --- lessence briefing: kubelet_2k.log (2,000 lines)
 map: 68 events below, every one on its own line (errors and warnings first); if you cut this output with head, the rest is missing — read it all, or read the raw log at the L<n> line numbers; report: no report saved; --report DIR keeps one
 format:  plain 2,000 (100%)
-levels:  error 925 (78.9%), warn 68 (5.8%), info 179 (15.3%) — on 1,172 lines (59%)
+levels:  1,172 of 2,000 lines carry a level: error 925, warn 68, info 179; the other 828 carry none
 ---
 report: no report saved; --report DIR keeps one  input: complete  groups: 68 total, 68 selected, 68 printed, 0 omitted
 [1x] id=48 error L401 E0909 13:09:50.908718 → E0909 13:09:50.908718  <TIMESTAMP>    <PID> event.go:307] "Unable to write event (retry limit exceeded!)" event=<  variation: not recorded (not computed for this group, or none)

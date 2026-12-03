@@ -174,7 +174,7 @@ fn summary_json(f: &PatternFolder) -> serde_json::Value {
 }
 
 fn plain_line(s: &str) -> LogLine {
-    LogLine::new(s.into(), s.into(), Vec::new(), seed_for_group(s))
+    LogLine::new(s.into(), s.into(), Vec::new(), fnv1a(s.as_bytes()))
 }
 
 /// The claim, the slot reading and the edit engine of a template, asked

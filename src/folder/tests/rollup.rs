@@ -41,41 +41,41 @@ fn a_capped_varies_set_holds_the_same_values_in_any_order() {
 }
 
 #[test]
-fn seed_for_group_pinned_values() {
+fn fnv1a_pinned_values() {
     assert_eq!(
-        seed_for_group("hello"),
+        fnv1a("hello".as_bytes()),
         0xa430_d846_80aa_bd0b,
         "pinned FNV-1a output"
     );
     assert_eq!(
-        seed_for_group("world"),
+        fnv1a("world".as_bytes()),
         0x4f59_ff5e_730c_8af3,
         "pinned FNV-1a output"
     );
 }
 
 #[test]
-fn seed_for_group_empty_string_is_offset_basis() {
+fn fnv1a_empty_string_is_offset_basis() {
     assert_eq!(
-        seed_for_group(""),
+        fnv1a("".as_bytes()),
         0xcbf2_9ce4_8422_2325,
         "no bytes leave the FNV-1a offset basis unchanged"
     );
 }
 
 #[test]
-fn seed_for_group_different_inputs_different_seeds() {
-    let a = seed_for_group("template A: <UUID> failed");
-    let b = seed_for_group("template B: <IP> connected");
+fn fnv1a_different_inputs_different_seeds() {
+    let a = fnv1a("template A: <UUID> failed".as_bytes());
+    let b = fnv1a("template B: <IP> connected".as_bytes());
     assert_ne!(a, b);
 }
 
 #[test]
-fn hash_token_value_matches_seed_for_same_string() {
+fn hash_token_value_matches_fnv1a_of_the_same_string() {
     let token = Token::Name("hello".to_string());
     assert_eq!(
         hash_token_value(&token),
-        seed_for_group("hello"),
+        fnv1a("hello".as_bytes()),
         "both run FNV-1a over the same bytes"
     );
 }
@@ -433,7 +433,7 @@ fn rollup_exactly_at_cap_is_not_capped() {
 }
 
 #[test]
-fn rollup_one_over_cap_is_capped() {
+fn rollup_past_the_distinct_cap_counts_every_value() {
     let rc = RollupComputer::with_defaults();
     let lines: Vec<Vec<Token>> = (0..=ROLLUP_DISTINCT_CAP)
         .map(|i| vec![Token::Uuid(format!("uuid-{i:04}"))])
@@ -443,10 +443,64 @@ fn rollup_one_over_cap_is_capped() {
 
     let entry = rollup.get("UUID").unwrap();
     assert_eq!(
-        entry.distinct_count, ROLLUP_DISTINCT_CAP,
-        "capped at ROLLUP_DISTINCT_CAP"
+        entry.distinct_count,
+        ROLLUP_DISTINCT_CAP + 1,
+        "an exact count"
     );
-    assert!(entry.capped, "65th value should trigger capped flag");
+    assert!(!entry.capped, "every value was counted");
+    assert_eq!(entry.samples.len(), ROLLUP_K);
+    assert_eq!(entry.counts.as_deref(), Some(&[1; ROLLUP_K][..]));
+}
+
+#[test]
+fn a_capped_count_only_type_stays_capped_when_a_held_value_recurs() {
+    let rc = RollupComputer::with_defaults();
+    let mut lines: Vec<Vec<Token>> = (0..=ROLLUP_DISTINCT_CAP as u32)
+        .map(|i| vec![Token::Pid(1000 + i)])
+        .collect();
+    lines.push(vec![Token::Pid(1000)]);
+    let rollup = rc.compute(&make_group("worker <PID> ready", lines));
+    let entry = rollup.get("PID").unwrap();
+    assert!(entry.capped, "a value seen before the cap does not undo it");
+    assert_eq!(entry.distinct_count, ROLLUP_DISTINCT_CAP);
+}
+
+#[test]
+fn exactly_k_values_are_all_kept_most_frequent_first() {
+    let rc = RollupComputer::with_defaults();
+    let mut ids: Vec<usize> = (0..ROLLUP_K).collect();
+    ids.extend([6, 6, 2]);
+    let tokens: Vec<Vec<Token>> = ids
+        .iter()
+        .map(|i| vec![Token::Uuid(format!("uuid-{i:04}"))])
+        .collect();
+    let rollup = rc.compute(&make_group("request <UUID>", tokens));
+    let entry = rollup.get("UUID").unwrap();
+    assert_eq!(
+        entry.samples,
+        [
+            "uuid-0006",
+            "uuid-0002",
+            "uuid-0000",
+            "uuid-0001",
+            "uuid-0003",
+            "uuid-0004",
+            "uuid-0005"
+        ]
+    );
+    assert_eq!(entry.counts.as_deref(), Some(&[3, 2, 1, 1, 1, 1, 1][..]));
+}
+
+#[test]
+fn a_count_past_the_count_cap_is_a_lower_bound() {
+    let rc = RollupComputer::with_count_cap(8);
+    let lines: Vec<Vec<Token>> = (0..9)
+        .map(|i| vec![Token::Uuid(format!("uuid-{i:04}"))])
+        .collect();
+    let rollup = rc.compute(&make_group("request <UUID>", lines));
+    let entry = rollup.get("UUID").unwrap();
+    assert_eq!(entry.distinct_count, 8);
+    assert!(entry.capped, "the ninth value was not counted");
 }
 
 #[test]
@@ -481,24 +535,31 @@ fn rollup_deterministic_across_calls() {
 }
 
 #[test]
-fn rollup_different_templates_different_samples() {
+fn rollup_keeps_the_most_frequent_values_and_the_rarest() {
     let rc = RollupComputer::with_defaults();
-    let tokens: Vec<Vec<Token>> = (0..20)
+    let mut ids: Vec<usize> = (0..20).collect();
+    ids.extend([19, 19, 19, 19, 7, 7]);
+    let tokens: Vec<Vec<Token>> = ids
+        .iter()
         .map(|i| vec![Token::Uuid(format!("uuid-{i:04}"))])
         .collect();
-    let group_a = make_group("template A: <UUID>", tokens.clone());
-    let group_b = make_group("template B: <UUID>", tokens);
-
-    let rollup_a = rc.compute(&group_a);
-    let rollup_b = rc.compute(&group_b);
-
-    let samples_a = &rollup_a.get("UUID").unwrap().samples;
-    let samples_b = &rollup_b.get("UUID").unwrap().samples;
-
-    assert_ne!(
-        samples_a, samples_b,
-        "different templates seed different draws; 20 choose 7 gives 77,520 possible draws"
+    let rollup = rc.compute(&make_group("request <UUID>", tokens));
+    let entry = rollup.get("UUID").unwrap();
+    assert_eq!(
+        entry.samples,
+        [
+            "uuid-0019",
+            "uuid-0007",
+            "uuid-0000",
+            "uuid-0001",
+            "uuid-0002",
+            "uuid-0003",
+            "uuid-0018"
+        ],
+        "most frequent first, ties in byte order, the rarest last"
     );
+    assert_eq!(entry.counts.as_deref(), Some(&[5, 3, 1, 1, 1, 1, 1][..]));
+    assert_eq!(entry.distinct_count, 20);
 }
 
 #[test]
@@ -875,15 +936,18 @@ mod rollup_properties {
         }
 
         #[test]
-        fn samples_are_lexicographically_sorted(group in arb_group()) {
+        fn samples_are_most_frequent_first(group in arb_group()) {
             let rc = RollupComputer::with_defaults();
             let rollup = rc.compute(&group);
             for (name, entry) in &rollup {
-                let mut sorted = entry.samples.clone();
-                sorted.sort();
+                let Some(counts) = &entry.counts else {
+                    prop_assert!(entry.samples.is_empty(), "{name}: samples without counts");
+                    continue;
+                };
+                prop_assert_eq!(counts.len(), entry.samples.len());
                 prop_assert!(
-                    entry.samples == sorted,
-                    "{name}: samples not sorted: {:?}", entry.samples
+                    counts.windows(2).all(|w| w[0] >= w[1]),
+                    "{name}: counts not most frequent first: {counts:?}"
                 );
             }
         }
@@ -995,7 +1059,7 @@ fn varies_is_absent_for_identical_lines() {
 }
 
 #[test]
-fn varies_is_capped_like_every_other_type() {
+fn varies_counts_every_value_past_the_distinct_cap() {
     let lines: Vec<String> = (0..80).map(|i| format!("unit u{i} started")).collect();
     let groups = fold_with(
         Config {
@@ -1008,8 +1072,13 @@ fn varies_is_capped_like_every_other_type() {
     );
     assert_eq!(groups.len(), 1);
     let v = &groups[0].rollup[VARIES];
-    assert!(v.capped, "80 distinct words must hit the cap");
-    assert_eq!(v.distinct_count, ROLLUP_DISTINCT_CAP);
+    assert!(!v.capped, "80 distinct words are all counted");
+    assert_eq!(v.distinct_count, 80);
+    assert_eq!(
+        v.samples.len(),
+        ROLLUP_DISTINCT_CAP,
+        "the report keeps the cap's worth"
+    );
 }
 
 #[test]
@@ -1363,7 +1432,8 @@ fn cpu_quantity_rollup_keeps_values_separate_from_time() {
     assert_eq!(shown.len(), 1);
     assert!(shown[0].template.contains("<CPU_QUANTITY>"));
     let rollup = &shown[0].rollup;
-    assert_eq!(rollup["CPU_QUANTITY"].samples, ["1250m", "750m"]);
+    assert_eq!(rollup["CPU_QUANTITY"].samples, ["750m", "1250m"]);
+    assert_eq!(rollup["CPU_QUANTITY"].counts.as_deref(), Some(&[2, 1][..]));
     assert_eq!(rollup["CPU_QUANTITY"].distinct_count, 2);
     assert_eq!(f.stats.cpu_quantities, 3);
     assert_eq!(f.stats.durations, 3);
@@ -1424,10 +1494,8 @@ fn a_sampled_but_uncapped_entry_is_counted_once_with_its_exact_omission() {
 fn a_capped_entry_makes_omitted_values_a_lower_bound() {
     let mut f = make_folder_json();
     for i in 0..=ROLLUP_DISTINCT_CAP {
-        f.process_line(&format!(
-            "request 550e8400-e29b-41d4-a716-4466554{i:05} accepted"
-        ))
-        .unwrap();
+        f.process_line(&format!("request accepted in {}ms", 100 + i))
+            .unwrap();
     }
     let out = f.finish().unwrap();
     assert_eq!(out.len(), 1, "{out:?}");

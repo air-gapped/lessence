@@ -35,6 +35,12 @@ the few events that matter; lessence tells you which lines to read.
 events. Read it all, then go to the raw log for the events you pick. Too
 big for your context? Use `--overview N`, a declared short view, not head.
 
+**A preview is not the map.** When your tool saves a long output to a file
+and shows only its start, read that file to its end in slices (`Read` with
+offset and limit, or `sed -n '1,400p'`, `'401,800p'`, ...) before you
+answer, or rerun with `--overview N`. An answer from the first screen of
+the map misses the events printed below it.
+
 ## The workflow
 
 **1. Map.** Run it on the whole log, once.
@@ -96,6 +102,10 @@ it.** One event can sit in several map lines (a variant, a different
 field), so a count read off one line can be too low. `grep -c` (or
 `grep -cF` on the literal words) gives the number you report; "never",
 "none" and "no X" are stated only after a `grep -F` for X finds nothing.
+Which value is behind most lines (an IP, a user, a pod) comes from the raw
+log too: `grep -F '<literal words>' app.log | grep -oE '<the value shape>' |
+sort | uniq -c | sort -rn | head`. When a command is refused, rerun it
+without the refused part rather than giving up.
 
 Then go back to the map for the next event, or grep the raw log for an id,
 pod or IP you found. Search the log, not lessence's output: the output has
@@ -143,8 +153,9 @@ many hosts is one event; the hosts are in its `HOST` values.
   members differ in a value or in more than 6 words; its values and counts
   are on the line (`VARIES=2 ["IPv4"|"IPv6"]`). `∅` counts members with
   nothing there.
-- **Counts on the `variation:` line**: `ip=9` is exact, `ip>=64` a lower
-  bound. `report-sampled` means the report itself holds only a sample.
+- **Counts on the `variation:` line**: `IPV4=287` is exact, `ip>=64` a lower
+  bound. The values shown are the most frequent, with how many lines carry
+  each: `[218.92.0.188×1079|107.0.200.227×17|…]`. `report-sampled` means the report itself holds only a sample.
 - **Nothing is dropped.** The `report:` line says `groups: N total, N
   printed, 0 omitted` and whether the input was complete. When it says
   otherwise, `--report DIR` keeps every group in a file.

@@ -105,7 +105,8 @@ everything, nothing hidden).
 P95 across sample-worthy types = 7. Setting K=7 means for 95% of real
 groups, the `samples` array contains every distinct value that
 appeared. The remaining 5% (mostly UUID-heavy or NAME-heavy groups)
-see a uniform sample of size 7 drawn from the distinct set.
+see the most frequent values with their counts (until 2026-12-03 a
+uniform sample of 7 drawn from the distinct set).
 
 Terminal-width ceiling: K=7 keeps the text-mode inline-sample fallback
 short enough that 7 comma-separated values fit on a modern terminal

@@ -142,11 +142,11 @@ Each value records both the bounded data and how to interpret its counts:
 
 | Field | Type | Description |
 |---|---|---|
-| `distinct_count` | integer | Number of distinct values seen for this token type across the group's lines. When `capped: true`, this is a lower bound (`≥ ROLLUP_DISTINCT_CAP`). |
+| `distinct_count` | integer | Number of distinct values seen for this token type across the group's lines. Types that list samples (addresses, paths, ids, names, `VARIES`) count up to 16,384 distinct values; count-only types (TIMESTAMP, NUMBER, PID, ...) stop at `ROLLUP_DISTINCT_CAP`. When `capped: true`, this is a lower bound. |
 | `distinct_count_kind` | `"exact"` \| `"lower_bound"` | Explicit interpretation of `distinct_count`. |
-| `samples` | array of strings | Up to `ROLLUP_K` sample values, sorted lexicographically (`VARIES`: every distinct word up to `ROLLUP_DISTINCT_CAP`, by count, most frequent first, rarest last). Empty for count-only token types (TIMESTAMP, NUMBER, DURATION, SIZE, PORT, PID, ...) — those report distinct_count only. With `--sanitize-pii`, EMAIL samples collapse to `<EMAIL>`, email values embedded in other types' samples are masked as well, and credential-class values in samples are masked (`<SECRET>`/`<JWT>`/`<KEY>`). |
+| `samples` | array of strings | The most frequent values with `sample_counts`, most frequent first, the rarest value last, ties in byte order (`VARIES`: every distinct word up to `ROLLUP_DISTINCT_CAP`). When the count is capped, the values seen before the cap. Empty for count-only token types (TIMESTAMP, NUMBER, DURATION, SIZE, PORT, PID, ...) — those report distinct_count only. With `--sanitize-pii`, EMAIL samples collapse to `<EMAIL>`, email values embedded in other types' samples are masked as well, and credential-class values in samples are masked (`<SECRET>`/`<JWT>`/`<KEY>`). |
 | `capped` | boolean | `true` if the `ROLLUP_DISTINCT_CAP` was hit during accumulation. `distinct_count` is then a lower bound. `false` means `distinct_count` is exact. |
-| `sample_counts` | array of integers | `VARIES` only: how many of the group's lines carried each entry of `samples`, same order. Absent on every other type. |
+| `sample_counts` | array of integers | How many of the group's lines carried each entry of `samples`, same order. Present when the distinct count is exact. |
 | `samples_complete` | boolean | Whether `samples` contains the complete distinct set. |
 | `omitted_sample_values` | count object | Distinct values not included in `samples`; lower-bound when capped. |
 | `slots` | array of objects | `VARIES` only, and only when `normalized` holds two or more `<VARIES>`: one entry per slot, in template order (`slots[0]` is the first `<VARIES>`), each with the fields above and its own `ROLLUP_DISTINCT_CAP`. The `VARIES` entry itself pools every slot. Absent for a one-slot template, where the entry already is that slot. |
@@ -328,11 +328,8 @@ one exception: `summary.elapsed_ms`. All other fields are reproducible:
 - Group `id` is a monotonic counter, stable within a run.
 - `token_types` is sorted.
 - `variation` keys are sorted (BTreeMap).
-- `samples` are drawn via a seeded RNG (`ChaCha8Rng` is stable across
-  Linux/macOS/Windows), where the seed is derived from the group's
-  normalized template via FNV-1a. Same template → same seed → same
-  draw. Drawn samples are additionally sorted lexicographically to
-  neutralise HashSet iteration order.
+- `samples` are ordered by count, ties in byte order, so the same input
+  gives the same samples on every platform.
 - `first_seen` / `last_seen` / `first_line` / `last_line` are strings
   copied from the input. `first_seen` and `last_seen` are chosen by the
   time they state, `first_line` and `last_line` by line order — in a

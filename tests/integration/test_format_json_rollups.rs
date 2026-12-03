@@ -72,32 +72,37 @@ fn variation_samples_never_exceed_k() {
 }
 
 #[test]
-fn variation_samples_are_sorted_lexicographically() {
-    const VARIES_ORDERED_BY_COUNT_RAREST_LAST: &str = "VARIES";
+fn variation_samples_are_most_frequent_first() {
     let raw = run_lessence_json("tests/fixtures/nginx_sample.log");
     let records = parse_jsonl(&raw);
 
+    let mut counted = 0;
     for rec in records.iter().filter(|r| r["type"] == "group") {
         let variation = rec["variation"].as_object().unwrap();
         for (key, entry) in variation {
-            if key == VARIES_ORDERED_BY_COUNT_RAREST_LAST {
+            let samples = entry["samples"].as_array().unwrap();
+            let Some(counts) = entry.get("sample_counts") else {
+                assert!(
+                    samples.is_empty(),
+                    "variation[{key}] samples without counts: {entry}"
+                );
                 continue;
-            }
-            let samples: Vec<&str> = entry["samples"]
+            };
+            let counts: Vec<u64> = counts
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(|v| v.as_str().unwrap())
+                .map(|n| n.as_u64().unwrap())
                 .collect();
-            let mut sorted = samples.clone();
-            sorted.sort_unstable();
-            assert_eq!(
-                samples, sorted,
-                "variation[{key}] samples not sorted; RollupComputer::compute sorts the \
-                 drawn samples so hash iteration order cannot change them: {samples:?}"
+            assert_eq!(counts.len(), samples.len(), "{entry}");
+            assert!(
+                counts.windows(2).all(|w| w[0] >= w[1]),
+                "variation[{key}] samples not most frequent first: {entry}"
             );
+            counted += 1;
         }
     }
+    assert!(counted > 0, "the fixture has counted slots");
 }
 
 #[test]

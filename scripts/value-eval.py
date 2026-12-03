@@ -39,7 +39,7 @@ SCORER = {"model": "claude-opus-5-5", "effort": None}
 RUNS_PER_GROUP = 3
 TIMEOUT_S = 1800
 
-TEXT_TOOLS = ["grep", "awk", "sort", "uniq", "wc", "head", "tail", "sed", "jq", "cut", "ls"]
+TEXT_TOOLS = ["grep", "awk", "sort", "uniq", "wc", "head", "tail", "sed", "jq", "cut", "ls", "echo", "printf", "tr"]
 BASE_TOOLS = ["Read", "Grep", "Glob"] + [f"Bash({c}:*)" for c in TEXT_TOOLS]
 LESSENCE_TOOLS = ["Bash(lessence:*)", "Bash(./lessence:*)"]
 SCORER_TOOLS = BASE_TOOLS

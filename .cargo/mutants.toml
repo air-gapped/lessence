@@ -151,9 +151,9 @@ exclude_re = [
     # group's newest member; every placed line takes the next position and
     # joins one group only, so two groups never hold the same last_position
     # and `>` and `>=` decide alike.
-    '^src/folder/mod\.rs:290:50: replace > with >= in PatternGroup::absorb$',
+    '^src/folder/mod\.rs:288:50: replace > with >= in PatternGroup::absorb$',
     # assert_members_held holds only a debug_assert_eq! (lines held equal the
     # count): a debug-only invariant check that returns nothing and changes no
     # state, so with the invariant holding no output can differ without it.
-    '^src/folder/mod\.rs:283:9: replace PatternGroup::assert_members_held with \(\)$',
+    '^src/folder/mod\.rs:281:9: replace PatternGroup::assert_members_held with \(\)$',
 ]

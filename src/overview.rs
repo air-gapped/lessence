@@ -703,17 +703,23 @@ fn cut_at_char_boundary(s: &str, max: usize) -> (&str, bool) {
     (&s[..end], true)
 }
 
+/// One slot's fact: its distinct count, then its first samples. The report
+/// lists a counted slot's values most frequent first, so those samples are its
+/// top values and carry their counts, unless every value occurs once, the
+/// slot holds one value (its count is the group's), or the count is a lower
+/// bound (the counts then cover a sample of the values, not the top).
 fn variation_fact(
     name: &str,
     v: &Variation,
-    counted: bool,
+    slot: bool,
     cut_samples: &mut bool,
     sampled_in_report: &mut Vec<String>,
 ) -> String {
     let shown = v.samples.len().min(SAMPLES_SHOWN);
-    let counts = (counted
-        && v.sample_counts.len() == v.samples.len()
-        && v.sample_counts.iter().any(|&n| n > 1))
+    let counts = (v.sample_counts.len() == v.samples.len()
+        && v.sample_counts.iter().any(|&n| n > 1)
+        && (slot || v.distinct_count > 1)
+        && v.distinct_count_kind == Some(DistinctCountKind::Exact))
     .then_some(&v.sample_counts);
     let mut rendered: Vec<String> = Vec::with_capacity(shown);
     for (i, sample) in v.samples.iter().take(shown).enumerate() {
@@ -2132,11 +2138,29 @@ mod tests {
     }
 
     #[test]
-    fn a_one_slot_group_renders_as_before_without_counts() {
+    fn a_one_slot_group_lists_its_values_with_their_counts() {
         let record = varies_record(counted(&[("\"cache\"", 2), ("\"db\"", 2)]));
         assert_eq!(
             render_entry(&record),
-            "[4x] id=0 - → -\nfailed to start <VARIES> on node <VARIES>\nvariation: VARIES=2 [\"cache\"|\"db\"]\n"
+            "[4x] id=0 - → -\nfailed to start <VARIES> on node <VARIES>\nvariation: VARIES=2 [\"cache\"×2|\"db\"×2]\n"
+        );
+    }
+
+    #[test]
+    fn counts_are_left_out_for_one_value_and_for_a_lower_bound() {
+        let mut wide = counted(&[("a", 5), ("b", 3)]);
+        wide.distinct_count = 64;
+        wide.distinct_count_kind = Some(DistinctCountKind::LowerBound);
+        let mut record = varies_record(counted(&[("tick", 4)]));
+        record.variation.insert("IPV4".to_string(), wide);
+        let out = render_entry(&record);
+        assert!(
+            out.contains("VARIES=1 [tick]"),
+            "one value: its count is the group's: {out}"
+        );
+        assert!(
+            out.contains("IPV4>=64 [a|b]"),
+            "counts over a sample are no ranking: {out}"
         );
     }
 
@@ -2202,7 +2226,7 @@ mod tests {
         record.first = Some(FirstLine { line_no: 1234 });
         assert_eq!(
             render_line(&record),
-            "[4x] id=0 warn L1234 - → -  failed to start <VARIES> on node <VARIES>  variation: VARIES=2 [\"cache\"|\"db\"]\n"
+            "[4x] id=0 warn L1234 - → -  failed to start <VARIES> on node <VARIES>  variation: VARIES=2 [\"cache\"×3|\"db\"×1]\n"
         );
         record.level = None;
         record.first = None;

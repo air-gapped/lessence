@@ -3175,9 +3175,10 @@ worker process 9 started successfully at 10.0.0.2
 worker process 9 started successfully at 10.0.0.2
 worker process 9 started successfully at 10.0.0.2
 
-##CASE lessence-bek out_present="UUID":{"distinct_count":64
+##CASE lessence-bek out_present="UUID":{"distinct_count":67,"distinct_count_kind":"exact"
 ##FLAGS --format json
 ##WHY Merging a retained capped set must preserve its known values up to the cap.
+##WHY  Since lessence-ae5e a slot counts every value, so all 67 ids are kept and counted.
 ##FROM invented converging worker groups followed by eviction filler
 svc node ready check pass level info region east 11 state 1 id=00000000-0000-4000-8000-000000000000
 svc node ready check pass level info region east 13 state 1 id=00000000-0000-4000-8000-000000000000
@@ -7394,3 +7395,204 @@ ts=2026-03-04T08:13:00Z level=info msg="PUT /pantry/jars/54 HTTP/1.1" took=5ms
 2026-03-06T10:00:01Z jarhost sudo[311]: cook : PWD=/home/cook ; USER=root ; COMMAND=/usr/bin/tail -n 20 /var/log/pantry.log
 2026-03-06T10:00:09Z jarhost sudo[312]: cook : PWD=/home/cook ; USER=root ; COMMAND=/usr/bin/tail -n 40 /var/log/pantry.log
 2026-03-06T10:00:17Z jarhost sudo[313]: cook : PWD=/home/cook ; USER=root ; COMMAND=/usr/bin/tail -n 20 /var/log/pantry.log
+
+##CASE lessence-dgbi overview_present=id=1 warn L2
+##WHY a level word written as the message's "LEVEL:" prefix is the line's level,
+##WHY  so the warning sorts with the warnings, not after the info lines
+##FROM grpc-in-a-pod-log shape from a value-eval study; lines invented
+[pod/store-a/kv] 2026/03/14 09:20:11 INFO: [core] channel created for peer
+[pod/store-a/kv] 2026/03/14 09:20:12 WARNING: [core] [Channel #3] stream closed: desc = "peer went away"
+
+##CASE lessence-dgbi overview_present=id=0 - L1 holds-on-base
+##WHY a count or a negation of a level word in the message is not a level
+##FROM guard written with the lessence-dgbi fix; line invented
+batch 7 finished with 0 errors and 0 warnings
+
+##CASE lessence-dgbi overview_present=id=0 - L1 holds-on-base
+##WHY a count or a negation of a level word in the message is not a level
+##FROM guard written with the lessence-dgbi fix; line invented
+sweep 7 done error_count=0 warn_count=0
+
+##CASE lessence-dgbi overview_present=id=0 - L1 holds-on-base
+##WHY a count or a negation of a level word in the message is not a level
+##FROM guard written with the lessence-dgbi fix; line invented
+no warnings: config 7 accepted
+
+##CASE lessence-ae5e overview_present=203.0.113.77×12
+##WHY the variation names a slot's most frequent value with its count, though it first
+##WHY  appears after the sixty-fourth distinct value
+##FROM invented relay lines; openssh_brute_force showed three sampled addresses while one address was behind 1,079 of 2,304 lines
+2026-05-01T08:00:00Z relay dropped client 198.51.100.1 port 41000
+2026-05-02T08:01:00Z relay dropped client 198.51.100.4 port 41001
+2026-05-03T08:02:00Z relay dropped client 198.51.100.7 port 41002
+2026-05-04T08:03:00Z relay dropped client 198.51.100.10 port 41003
+2026-05-05T08:04:00Z relay dropped client 198.51.100.13 port 41004
+2026-05-06T08:05:00Z relay dropped client 198.51.100.16 port 41005
+2026-05-07T08:06:00Z relay dropped client 198.51.100.19 port 41006
+2026-05-08T08:07:00Z relay dropped client 198.51.100.22 port 41007
+2026-05-09T08:08:00Z relay dropped client 198.51.100.25 port 41008
+2026-05-01T08:09:00Z relay dropped client 198.51.100.28 port 41009
+2026-05-02T08:10:00Z relay dropped client 198.51.100.31 port 41010
+2026-05-03T08:11:00Z relay dropped client 198.51.100.34 port 41011
+2026-05-04T08:12:00Z relay dropped client 198.51.100.37 port 41012
+2026-05-05T08:13:00Z relay dropped client 198.51.100.40 port 41013
+2026-05-06T08:14:00Z relay dropped client 198.51.100.43 port 41014
+2026-05-07T08:15:00Z relay dropped client 198.51.100.46 port 41015
+2026-05-08T08:16:00Z relay dropped client 198.51.100.49 port 41016
+2026-05-09T08:17:00Z relay dropped client 198.51.100.52 port 41017
+2026-05-01T08:18:00Z relay dropped client 198.51.100.55 port 41018
+2026-05-02T08:19:00Z relay dropped client 198.51.100.58 port 41019
+2026-05-03T08:20:00Z relay dropped client 198.51.100.61 port 41020
+2026-05-04T08:21:00Z relay dropped client 198.51.100.64 port 41021
+2026-05-05T08:22:00Z relay dropped client 198.51.100.67 port 41022
+2026-05-06T08:23:00Z relay dropped client 198.51.100.70 port 41023
+2026-05-07T08:24:00Z relay dropped client 198.51.100.73 port 41024
+2026-05-08T08:25:00Z relay dropped client 198.51.100.76 port 41025
+2026-05-09T08:26:00Z relay dropped client 198.51.100.79 port 41026
+2026-05-01T08:27:00Z relay dropped client 198.51.100.82 port 41027
+2026-05-02T08:28:00Z relay dropped client 198.51.100.85 port 41028
+2026-05-03T08:29:00Z relay dropped client 198.51.100.88 port 41029
+2026-05-04T08:30:00Z relay dropped client 198.51.100.91 port 41030
+2026-05-05T08:31:00Z relay dropped client 198.51.100.94 port 41031
+2026-05-06T08:32:00Z relay dropped client 198.51.100.97 port 41032
+2026-05-07T08:33:00Z relay dropped client 198.51.100.100 port 41033
+2026-05-08T08:34:00Z relay dropped client 198.51.100.103 port 41034
+2026-05-09T08:35:00Z relay dropped client 198.51.100.106 port 41035
+2026-05-01T08:36:00Z relay dropped client 198.51.100.109 port 41036
+2026-05-02T08:37:00Z relay dropped client 198.51.100.112 port 41037
+2026-05-03T08:38:00Z relay dropped client 198.51.100.115 port 41038
+2026-05-04T08:39:00Z relay dropped client 198.51.100.118 port 41039
+2026-05-05T08:40:00Z relay dropped client 198.51.100.121 port 41040
+2026-05-06T08:41:00Z relay dropped client 198.51.100.124 port 41041
+2026-05-07T08:42:00Z relay dropped client 198.51.100.127 port 41042
+2026-05-08T08:43:00Z relay dropped client 198.51.100.130 port 41043
+2026-05-09T08:44:00Z relay dropped client 198.51.100.133 port 41044
+2026-05-01T08:45:00Z relay dropped client 198.51.100.136 port 41045
+2026-05-02T08:46:00Z relay dropped client 198.51.100.139 port 41046
+2026-05-03T08:47:00Z relay dropped client 198.51.100.142 port 41047
+2026-05-04T08:48:00Z relay dropped client 198.51.100.145 port 41048
+2026-05-05T08:49:00Z relay dropped client 198.51.100.148 port 41049
+2026-05-06T08:50:00Z relay dropped client 198.51.100.151 port 41050
+2026-05-07T08:51:00Z relay dropped client 198.51.100.154 port 41051
+2026-05-08T08:52:00Z relay dropped client 198.51.100.157 port 41052
+2026-05-09T08:53:00Z relay dropped client 198.51.100.160 port 41053
+2026-05-01T08:54:00Z relay dropped client 198.51.100.163 port 41054
+2026-05-02T08:55:00Z relay dropped client 198.51.100.166 port 41055
+2026-05-03T08:56:00Z relay dropped client 198.51.100.169 port 41056
+2026-05-04T08:57:00Z relay dropped client 198.51.100.172 port 41057
+2026-05-05T08:58:00Z relay dropped client 198.51.100.175 port 41058
+2026-05-06T08:59:00Z relay dropped client 198.51.100.178 port 41059
+2026-05-07T08:00:00Z relay dropped client 198.51.100.181 port 41060
+2026-05-08T08:01:00Z relay dropped client 198.51.100.184 port 41061
+2026-05-09T08:02:00Z relay dropped client 198.51.100.187 port 41062
+2026-05-01T08:03:00Z relay dropped client 198.51.100.190 port 41063
+2026-05-02T08:04:00Z relay dropped client 198.51.101.193 port 41064
+2026-05-03T08:05:00Z relay dropped client 198.51.101.196 port 41065
+2026-05-04T08:06:00Z relay dropped client 198.51.101.199 port 41066
+2026-05-05T08:07:00Z relay dropped client 198.51.101.202 port 41067
+2026-05-06T08:08:00Z relay dropped client 198.51.101.205 port 41068
+2026-05-07T08:09:00Z relay dropped client 198.51.101.208 port 41069
+2026-05-09T09:00:30Z relay dropped client 203.0.113.77 port 42000
+2026-05-09T09:01:30Z relay dropped client 203.0.113.77 port 42001
+2026-05-09T09:02:30Z relay dropped client 203.0.113.77 port 42002
+2026-05-09T09:03:30Z relay dropped client 203.0.113.77 port 42003
+2026-05-09T09:04:30Z relay dropped client 203.0.113.77 port 42004
+2026-05-09T09:05:30Z relay dropped client 203.0.113.77 port 42005
+2026-05-09T09:06:30Z relay dropped client 203.0.113.77 port 42006
+2026-05-09T09:07:30Z relay dropped client 203.0.113.77 port 42007
+2026-05-09T09:08:30Z relay dropped client 203.0.113.77 port 42008
+2026-05-09T09:09:30Z relay dropped client 203.0.113.77 port 42009
+2026-05-09T09:10:30Z relay dropped client 203.0.113.77 port 42010
+2026-05-09T09:11:30Z relay dropped client 203.0.113.77 port 42011
+
+##CASE lessence-ae5e overview_present=IPV4=71
+##WHY a slot with more than sixty-four distinct values states how many it holds, not a lower bound
+##FROM invented relay lines; openssh_brute_force showed three sampled addresses while one address was behind 1,079 of 2,304 lines
+2026-05-01T08:00:00Z relay dropped client 198.51.100.1 port 41000
+2026-05-02T08:01:00Z relay dropped client 198.51.100.4 port 41001
+2026-05-03T08:02:00Z relay dropped client 198.51.100.7 port 41002
+2026-05-04T08:03:00Z relay dropped client 198.51.100.10 port 41003
+2026-05-05T08:04:00Z relay dropped client 198.51.100.13 port 41004
+2026-05-06T08:05:00Z relay dropped client 198.51.100.16 port 41005
+2026-05-07T08:06:00Z relay dropped client 198.51.100.19 port 41006
+2026-05-08T08:07:00Z relay dropped client 198.51.100.22 port 41007
+2026-05-09T08:08:00Z relay dropped client 198.51.100.25 port 41008
+2026-05-01T08:09:00Z relay dropped client 198.51.100.28 port 41009
+2026-05-02T08:10:00Z relay dropped client 198.51.100.31 port 41010
+2026-05-03T08:11:00Z relay dropped client 198.51.100.34 port 41011
+2026-05-04T08:12:00Z relay dropped client 198.51.100.37 port 41012
+2026-05-05T08:13:00Z relay dropped client 198.51.100.40 port 41013
+2026-05-06T08:14:00Z relay dropped client 198.51.100.43 port 41014
+2026-05-07T08:15:00Z relay dropped client 198.51.100.46 port 41015
+2026-05-08T08:16:00Z relay dropped client 198.51.100.49 port 41016
+2026-05-09T08:17:00Z relay dropped client 198.51.100.52 port 41017
+2026-05-01T08:18:00Z relay dropped client 198.51.100.55 port 41018
+2026-05-02T08:19:00Z relay dropped client 198.51.100.58 port 41019
+2026-05-03T08:20:00Z relay dropped client 198.51.100.61 port 41020
+2026-05-04T08:21:00Z relay dropped client 198.51.100.64 port 41021
+2026-05-05T08:22:00Z relay dropped client 198.51.100.67 port 41022
+2026-05-06T08:23:00Z relay dropped client 198.51.100.70 port 41023
+2026-05-07T08:24:00Z relay dropped client 198.51.100.73 port 41024
+2026-05-08T08:25:00Z relay dropped client 198.51.100.76 port 41025
+2026-05-09T08:26:00Z relay dropped client 198.51.100.79 port 41026
+2026-05-01T08:27:00Z relay dropped client 198.51.100.82 port 41027
+2026-05-02T08:28:00Z relay dropped client 198.51.100.85 port 41028
+2026-05-03T08:29:00Z relay dropped client 198.51.100.88 port 41029
+2026-05-04T08:30:00Z relay dropped client 198.51.100.91 port 41030
+2026-05-05T08:31:00Z relay dropped client 198.51.100.94 port 41031
+2026-05-06T08:32:00Z relay dropped client 198.51.100.97 port 41032
+2026-05-07T08:33:00Z relay dropped client 198.51.100.100 port 41033
+2026-05-08T08:34:00Z relay dropped client 198.51.100.103 port 41034
+2026-05-09T08:35:00Z relay dropped client 198.51.100.106 port 41035
+2026-05-01T08:36:00Z relay dropped client 198.51.100.109 port 41036
+2026-05-02T08:37:00Z relay dropped client 198.51.100.112 port 41037
+2026-05-03T08:38:00Z relay dropped client 198.51.100.115 port 41038
+2026-05-04T08:39:00Z relay dropped client 198.51.100.118 port 41039
+2026-05-05T08:40:00Z relay dropped client 198.51.100.121 port 41040
+2026-05-06T08:41:00Z relay dropped client 198.51.100.124 port 41041
+2026-05-07T08:42:00Z relay dropped client 198.51.100.127 port 41042
+2026-05-08T08:43:00Z relay dropped client 198.51.100.130 port 41043
+2026-05-09T08:44:00Z relay dropped client 198.51.100.133 port 41044
+2026-05-01T08:45:00Z relay dropped client 198.51.100.136 port 41045
+2026-05-02T08:46:00Z relay dropped client 198.51.100.139 port 41046
+2026-05-03T08:47:00Z relay dropped client 198.51.100.142 port 41047
+2026-05-04T08:48:00Z relay dropped client 198.51.100.145 port 41048
+2026-05-05T08:49:00Z relay dropped client 198.51.100.148 port 41049
+2026-05-06T08:50:00Z relay dropped client 198.51.100.151 port 41050
+2026-05-07T08:51:00Z relay dropped client 198.51.100.154 port 41051
+2026-05-08T08:52:00Z relay dropped client 198.51.100.157 port 41052
+2026-05-09T08:53:00Z relay dropped client 198.51.100.160 port 41053
+2026-05-01T08:54:00Z relay dropped client 198.51.100.163 port 41054
+2026-05-02T08:55:00Z relay dropped client 198.51.100.166 port 41055
+2026-05-03T08:56:00Z relay dropped client 198.51.100.169 port 41056
+2026-05-04T08:57:00Z relay dropped client 198.51.100.172 port 41057
+2026-05-05T08:58:00Z relay dropped client 198.51.100.175 port 41058
+2026-05-06T08:59:00Z relay dropped client 198.51.100.178 port 41059
+2026-05-07T08:00:00Z relay dropped client 198.51.100.181 port 41060
+2026-05-08T08:01:00Z relay dropped client 198.51.100.184 port 41061
+2026-05-09T08:02:00Z relay dropped client 198.51.100.187 port 41062
+2026-05-01T08:03:00Z relay dropped client 198.51.100.190 port 41063
+2026-05-02T08:04:00Z relay dropped client 198.51.101.193 port 41064
+2026-05-03T08:05:00Z relay dropped client 198.51.101.196 port 41065
+2026-05-04T08:06:00Z relay dropped client 198.51.101.199 port 41066
+2026-05-05T08:07:00Z relay dropped client 198.51.101.202 port 41067
+2026-05-06T08:08:00Z relay dropped client 198.51.101.205 port 41068
+2026-05-07T08:09:00Z relay dropped client 198.51.101.208 port 41069
+2026-05-09T09:00:30Z relay dropped client 203.0.113.77 port 42000
+2026-05-09T09:01:30Z relay dropped client 203.0.113.77 port 42001
+2026-05-09T09:02:30Z relay dropped client 203.0.113.77 port 42002
+2026-05-09T09:03:30Z relay dropped client 203.0.113.77 port 42003
+2026-05-09T09:04:30Z relay dropped client 203.0.113.77 port 42004
+2026-05-09T09:05:30Z relay dropped client 203.0.113.77 port 42005
+2026-05-09T09:06:30Z relay dropped client 203.0.113.77 port 42006
+2026-05-09T09:07:30Z relay dropped client 203.0.113.77 port 42007
+2026-05-09T09:08:30Z relay dropped client 203.0.113.77 port 42008
+2026-05-09T09:09:30Z relay dropped client 203.0.113.77 port 42009
+2026-05-09T09:10:30Z relay dropped client 203.0.113.77 port 42010
+2026-05-09T09:11:30Z relay dropped client 203.0.113.77 port 42011
+
+##CASE lessence-8az5 overview_present=id=0 - L1
+##WHY a klog stamp quoted inside a message is something the message talks about,
+##WHY  not the line's own level; only a stamp that opens the message sets it
+##FROM journal shape of a shell script echoing notes; line invented
+2026-04-12T08:15:02+02:00 lathe triage-notes.sh[4410]: 3. Both replicas print it. relay: `W0412 06:01:19.554210 1 shim.go:88] v1 Widgets is retired; use v2 Widgets` (12 per pass).

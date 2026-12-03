@@ -209,7 +209,7 @@ fn a_rare_value_stays_listed_beside_a_crowded_slot() {
     let m = marker(&out);
     assert!(
         m.contains(
-            "varies×7 {\"db\"×295, \"auth\"×1, \"cache\"×1, \"mail\"×1, \"proxy\"×1, \"queue\"×1, \"search\"×1}, varies×64+ {"
+            "varies×7 {\"db\"×295, \"auth\"×1, \"cache\"×1, \"mail\"×1, \"proxy\"×1, \"queue\"×1, \"search\"×1}, varies×100 {"
         ),
         "a slot with many values must not crowd a rare value of another slot out: {m}"
     );
@@ -236,13 +236,18 @@ fn a_rare_value_stays_listed_beside_a_crowded_slot() {
         );
         assert_eq!(slots[0]["samples_complete"], true);
         assert_eq!(
-            slots[1]["capped"], true,
-            "the crowded slot declares what it left out: {varies}"
+            slots[1]["capped"], false,
+            "the crowded slot counts every value: {varies}"
         );
-        assert_eq!(slots[1]["distinct_count_kind"], "lower_bound");
-        assert_eq!(slots[1]["samples_complete"], false);
-        assert_eq!(slots[1]["omitted_sample_values"]["kind"], "lower_bound");
-        assert_eq!(varies["capped"], true, "{varies}");
+        assert_eq!(slots[1]["distinct_count"], 100);
+        assert_eq!(slots[1]["distinct_count_kind"], "exact");
+        assert_eq!(
+            slots[1]["samples_complete"], false,
+            "it declares what it left out"
+        );
+        assert_eq!(slots[1]["omitted_sample_values"]["value"], 36);
+        assert_eq!(slots[1]["omitted_sample_values"]["kind"], "exact");
+        assert_eq!(varies["capped"], false, "{varies}");
     }
 }
 

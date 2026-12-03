@@ -429,7 +429,7 @@ fn json_fit_without_a_tty_stays_valid_jsonl() {
 fn json_variation_caps_are_explicit_lower_bounds() {
     let mut file = NamedTempFile::new().unwrap();
     for i in 0..70 {
-        writeln!(file, "ERROR request 00000000-0000-4000-8000-{i:012}").unwrap();
+        writeln!(file, "ERROR request took {}ms", 100 + i).unwrap();
     }
     file.flush().unwrap();
     let output = crate::common::lessence()
@@ -438,7 +438,8 @@ fn json_variation_caps_are_explicit_lower_bounds() {
         .output()
         .unwrap();
     let records = parse_jsonl(&String::from_utf8(output.stdout).unwrap());
-    let uuid = records.iter().find(|r| r["type"] == "group").unwrap()["variation"]["UUID"].clone();
+    let uuid =
+        records.iter().find(|r| r["type"] == "group").unwrap()["variation"]["DURATION"].clone();
     assert!(uuid["capped"].as_bool().unwrap());
     assert_eq!(uuid["distinct_count_kind"], "lower_bound");
     assert!(!uuid["samples_complete"].as_bool().unwrap());

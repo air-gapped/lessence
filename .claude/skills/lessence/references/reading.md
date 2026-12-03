@@ -17,7 +17,7 @@ touches the JSON.
 --- lessence briefing: kubelet.log (1,039 lines)
 map: 368 events below, every one on its own line (errors and warnings first); ...
 format:  plain 1,018 (98%), logfmt 21 (2%)
-levels:  error 377 (40.6%), warn 19 (2%), info 532 (57.3%) — on 928 lines (89%)
+levels:  928 of 1,039 lines carry a level: error 377, warn 19, info 532; the other 111 carry none
 ---
 ```
 
@@ -27,7 +27,7 @@ Read it top to bottom, and let it decide the next command:
   written. `format: json 100%` on argocd means every downstream query is a
   `jq` one-liner; a mixed or plain-dominant log means `grep`/`awk`.
 - **`levels:`** decides whether to read every error or fold within them.
-  `error 31 (0.1%)` on argocd means read all 31 directly — no need to
+  `error 31` on argocd means read all 31 directly — no need to
   compress further. `error 8,000` means read the error groups, then grep the raw log.
 
 The text prints no computed time: no duration, rate or chart. The JSON

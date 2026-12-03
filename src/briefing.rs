@@ -270,16 +270,54 @@ pub(crate) fn format_from_line(tokens: &[Token], line: &str) -> FormatClass {
 }
 
 pub(crate) fn level_from_tokens(tokens: &[Token], line: &str) -> Option<Level> {
-    klog_letter_in_a_timestamp_token(tokens)
+    klog_letter_in_a_timestamp_token(tokens, line)
         .or_else(|| level_field_of_a_module_or_structured_token(tokens))
         .or_else(|| level_word_in_a_bracket_context(tokens))
         .or_else(|| classify_level(line))
 }
 
-fn klog_letter_in_a_timestamp_token(tokens: &[Token]) -> Option<Level> {
+fn klog_letter_in_a_timestamp_token(tokens: &[Token], line: &str) -> Option<Level> {
     tokens.iter().find_map(|token| match token {
-        Token::Timestamp(s) => klog_header_level(s.as_bytes()),
+        Token::Timestamp(s) if opens_the_message(line, s) => klog_header_level(s.as_bytes()),
         _ => None,
+    })
+}
+
+fn without_a_trailing_terminal_escape(text: &[u8]) -> Option<&[u8]> {
+    let (last, params) = text.split_last()?;
+    if !last.is_ascii_alphabetic() {
+        return None;
+    }
+    let digits = params
+        .iter()
+        .rev()
+        .take_while(|b| b.is_ascii_digit() || **b == b';')
+        .count();
+    params[..params.len() - digits].strip_suffix(b"\x1b[")
+}
+
+/// A klog stamp states the line's level only where it opens the message: at
+/// the start of the line, or after a prefix that ends in `]`, `]:`, `)` or
+/// an outer timestamp's digit, colour escapes aside. Quoted inside the text it
+/// is something the message talks about.
+fn opens_the_message(line: &str, stamp: &str) -> bool {
+    line.match_indices(stamp).any(|(at, _)| {
+        let mut before = &line.as_bytes()[..at];
+        loop {
+            let trimmed = before.trim_ascii_end();
+            if let Some(rest) = without_a_trailing_terminal_escape(trimmed) {
+                before = rest;
+            } else {
+                before = trimmed;
+                break;
+            }
+        }
+        let separated = before.len() < at;
+        match before {
+            [] => true,
+            [.., b']' | b')'] | [.., b']', b':'] => separated,
+            [.., d] => separated && d.is_ascii_digit(),
+        }
     })
 }
 
@@ -383,7 +421,7 @@ fn scan_level_at(window: &[u8], i: usize, b: u8, scan: &mut LevelScan) {
             j += 1;
         }
         let start_ok = start == 0 || window[start - 1].is_ascii_whitespace();
-        let end_ok = j == window.len() || window[j].is_ascii_whitespace();
+        let end_ok = j == window.len() || window[j].is_ascii_whitespace() || window[j] == b':';
         if all_upper && start_ok && end_ok {
             scan.caps_level = word_to_level(&window[start..j]);
         }
@@ -1170,12 +1208,6 @@ fn fmt_count(n: usize) -> String {
     out
 }
 
-fn fmt_pct(value: f64) -> String {
-    let s = format!("{value:.1}%");
-    s.strip_suffix(".0%")
-        .map_or(s.clone(), |head| format!("{head}%"))
-}
-
 fn render_format_line(f: &FormatSniff) -> String {
     let mut parts = Vec::new();
     let mut classes: Vec<(&str, usize)> =
@@ -1221,16 +1253,24 @@ fn render_levels_line(levels: &Levels, total_lines: usize) -> String {
         ("trace", levels.trace),
     ] {
         if count > 0 {
-            let ratio = pct(count, levels.lines_with_level.max(1));
-            parts.push(format!("{name} {} ({})", fmt_count(count), fmt_pct(ratio)));
+            parts.push(format!("{name} {}", fmt_count(count)));
         }
     }
-    let coverage_pct = fmt_pct_whole(pct(levels.lines_with_level, total_lines));
-    format!(
-        "levels:  {} — on {} lines ({coverage_pct})",
-        parts.join(", "),
-        fmt_count(levels.lines_with_level)
-    )
+    let total_lines = total_lines.max(levels.lines_with_level);
+    let mut line = format!(
+        "levels:  {} of {} lines carry a level: {}",
+        fmt_count(levels.lines_with_level),
+        fmt_count(total_lines),
+        parts.join(", ")
+    );
+    let without_a_level = total_lines - levels.lines_with_level;
+    if without_a_level > 0 {
+        line.push_str(&format!(
+            "; the other {} carry none",
+            fmt_count(without_a_level)
+        ));
+    }
+    line
 }
 
 pub fn render_text(b: &Briefing) -> String {
@@ -1447,6 +1487,63 @@ mod tests {
     }
 
     #[test]
+    fn classify_level_caps_word_prefixing_the_message_with_a_colon() {
+        assert_eq!(
+            classify_level("2026/01/02 03:04:05 WARNING: [net] link is closing"),
+            Some(Level::Warn)
+        );
+        assert_eq!(
+            classify_level("ERROR: disk quota reached"),
+            Some(Level::Error)
+        );
+        assert_eq!(
+            classify_level("INFO:root:worker started"),
+            Some(Level::Info)
+        );
+    }
+
+    #[test]
+    fn classify_level_counts_and_negations_of_level_words_are_not_levels() {
+        for line in [
+            "build finished with 0 errors and 0 warnings",
+            "sweep done error_count=0 warn_count=0",
+            "no warnings: config accepted",
+            "summary: 0 ERRORS: none",
+            "url=/api/ERROR: path segment",
+            "an Error: occurred here today",
+        ] {
+            assert_eq!(classify_level(line), None, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_klog_stamp_opens_the_message_after_a_prefix_or_at_the_start() {
+        let stamp = "W0412 08:15:02.120044";
+        for line in [
+            "W0412 08:15:02.120044 7 probe.go:41] slow",
+            "[pod/a/b] W0412 08:15:02.120044 7 probe.go:41] slow",
+            "Apr 12 08:15:02 node kubelet[77]: W0412 08:15:02.120044 7 probe.go:41] slow",
+            "2026-04-12 08:15:02.120 W0412 08:15:02.120044 7 probe.go:41] slow",
+            "\x1b[0;33mW0412 08:15:02.120044 7 probe.go:41] slow",
+            "\x1b[1;36m(Engine pid=9)\x1b[0;0m W0412 08:15:02.120044 7 probe.go:41] slow",
+        ] {
+            assert!(opens_the_message(line, stamp), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_klog_stamp_quoted_inside_the_message_does_not_open_it() {
+        let stamp = "W0412 08:15:02.120044";
+        for line in [
+            "node notes.sh[9]: seen twice: `W0412 08:15:02.120044 7 probe.go:41] slow`",
+            "node notes.sh[9]: the operator said W0412 08:15:02.120044 7 probe.go:41] slow",
+            "node notes.sh[9]: \"W0412 08:15:02.120044 7 probe.go:41] slow\"",
+        ] {
+            assert!(!opens_the_message(line, stamp), "{line}");
+        }
+    }
+
+    #[test]
     fn classify_level_standalone_caps_rejects_mixed_case() {
         assert_eq!(classify_level("an Error occurred here today"), None);
     }
@@ -1483,7 +1580,7 @@ mod tests {
     fn level_from_tokens_klog_letter_in_timestamp_token() {
         let tokens = vec![Token::Timestamp("E0909 13:07:09.181236".to_string())];
         assert_eq!(
-            level_from_tokens(&tokens, "1 pod_workers.go:1301]"),
+            level_from_tokens(&tokens, "E0909 13:07:09.181236 1 pod_workers.go:1301]"),
             Some(Level::Error),
             "the raw line carries no scannable level, so Some proves the token path"
         );
@@ -1498,9 +1595,10 @@ mod tests {
             ('F', Level::Fatal),
         ] {
             let ts = format!("{letter}0920 14:52:55.728948");
+            let line = format!("{ts} 7 probe.go:41] no level word here");
             let tokens = vec![Token::Timestamp(ts)];
             assert_eq!(
-                level_from_tokens(&tokens, "no level here"),
+                level_from_tokens(&tokens, &line),
                 Some(level),
                 "the raw line carries no scannable level, so Some proves the token path"
             );
@@ -1778,8 +1876,26 @@ mod tests {
     fn render_text_levels_line_matches_expected_shape() {
         let out = render_text(&fixture_briefing());
         assert!(out.contains(
-            "levels:  error 2,190 (55.4%), warn 412 (10.4%), info 1,349 (34.1%) — on 3,951 lines (100%)"
+            "levels:  3,951 of 3,951 lines carry a level: error 2,190, warn 412, info 1,349\n"
         ));
+    }
+
+    #[test]
+    fn render_text_levels_line_says_how_many_lines_carry_no_level() {
+        let mut b = fixture_briefing();
+        b.lines = 46_285;
+        b.levels = Levels {
+            warn: 1,
+            lines_with_level: 1,
+            ..Levels::default()
+        };
+        let out = render_text(&b);
+        assert!(
+            out.contains(
+                "levels:  1 of 46,285 lines carry a level: warn 1; the other 46,284 carry none\n"
+            ),
+            "{out}"
+        );
     }
 
     #[test]
@@ -1802,12 +1918,6 @@ mod tests {
         assert_eq!(fmt_count(3951), "3,951");
         assert_eq!(fmt_count(999), "999");
         assert_eq!(fmt_count(1_000_000), "1,000,000");
-    }
-
-    #[test]
-    fn fmt_pct_strips_trailing_zero_decimal() {
-        assert_eq!(fmt_pct(100.0), "100%");
-        assert_eq!(fmt_pct(55.44), "55.4%");
     }
 
     #[test]

@@ -1,7 +1,5 @@
 use crate::run_metadata::{Count, InputCompleteness, InputFacts, RunMetadata};
 use anyhow::Result;
-use rand::prelude::*;
-use rand_chacha::ChaCha8Rng;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{self, Write};
@@ -1449,10 +1447,6 @@ fn widened_over(template: &str, founder: &str, guest: &PatternGroup) -> Option<S
     Some(template.into_text())
 }
 
-fn seed_for_group(normalized: &str) -> u64 {
-    fnv1a(normalized.as_bytes())
-}
-
 fn render_compact_marker(
     count: usize,
     rollup: &GroupRollup,
@@ -1492,6 +1486,7 @@ fn render_compact_marker(
             name: &str,
             entry: &VariationEntry,
             inline_threshold: usize,
+            counted: bool,
         ) {
             out.push_str(name);
             out.push('×');
@@ -1499,7 +1494,7 @@ fn render_compact_marker(
             if entry.capped {
                 out.push('+');
             }
-            if let Some(counts) = &entry.counts {
+            if let Some(counts) = entry.counts.as_ref().filter(|_| counted) {
                 out.push_str(" {");
                 let picked = most_frequent_and_rarest(entry.samples.len(), ROLLUP_K);
                 let shown: Vec<String> = picked
@@ -1516,8 +1511,10 @@ fn render_compact_marker(
                 && !entry.samples.is_empty()
             {
                 out.push_str(" {");
+                let mut sorted: Vec<&String> = entry.samples.iter().collect();
+                sorted.sort_unstable();
                 let truncated: Vec<String> =
-                    entry.samples.iter().map(|s| truncate_sample(s)).collect();
+                    sorted.into_iter().map(|s| truncate_sample(s)).collect();
                 out.push_str(&truncated.join(", "));
                 out.push('}');
             }
@@ -1530,6 +1527,7 @@ fn render_compact_marker(
                 out.push_str(", ");
             }
             first = false;
+            let counted = **name == VARIES;
             let name = name.to_lowercase();
             match &entry.slots {
                 Some(slots) => {
@@ -1537,10 +1535,10 @@ fn render_compact_marker(
                         if i > 0 {
                             out.push_str(", ");
                         }
-                        push_entry(&mut out, &name, slot, inline_threshold);
+                        push_entry(&mut out, &name, slot, inline_threshold, counted);
                     }
                 }
-                None => push_entry(&mut out, &name, entry, inline_threshold),
+                None => push_entry(&mut out, &name, entry, inline_threshold, counted),
             }
         }
     }
@@ -1549,19 +1547,13 @@ fn render_compact_marker(
     out
 }
 
+/// What a type's rollup keeps: a sample-worthy type counts every value, as
+/// a `<VARIES>` slot does, so the report can name its most frequent values;
+/// a count-only type keeps hashes up to the distinct cap.
 #[derive(Debug)]
 enum Accumulator {
-    Values(HashSet<String>),
+    Values(VariesCounts),
     Hashes(HashSet<u64>),
-}
-
-impl Accumulator {
-    fn len(&self) -> usize {
-        match self {
-            Self::Values(s) => s.len(),
-            Self::Hashes(s) => s.len(),
-        }
-    }
 }
 
 fn insert_within_cap<T: Eq + std::hash::Hash>(set: &mut HashSet<T>, value: T, cap: usize) -> bool {
@@ -1572,18 +1564,37 @@ fn insert_within_cap<T: Eq + std::hash::Hash>(set: &mut HashSet<T>, value: T, ca
     true
 }
 
+/// How many distinct values a counted slot holds before it stops admitting
+/// new ones. Under it every value is counted on every line, so the distinct
+/// count is exact and the most frequent values are the true ones; past it the
+/// slot is `capped` and its counts cover a sample of the values only.
+const ROLLUP_COUNT_CAP: usize = 1 << 14;
+
 struct RollupComputer {
     k: usize,
     distinct_cap: usize,
+    count_cap: usize,
 }
 
 impl RollupComputer {
     fn new(k: usize, distinct_cap: usize) -> Self {
-        Self { k, distinct_cap }
+        Self {
+            k,
+            distinct_cap,
+            count_cap: ROLLUP_COUNT_CAP.max(distinct_cap),
+        }
     }
 
     fn with_defaults() -> Self {
         Self::new(ROLLUP_K, ROLLUP_DISTINCT_CAP)
+    }
+
+    #[cfg(test)]
+    fn with_count_cap(count_cap: usize) -> Self {
+        Self {
+            count_cap,
+            ..Self::with_defaults()
+        }
     }
 
     fn accumulate_tokens(&self, lines: &[LogLine], per_type: &mut PerType) {
@@ -1594,30 +1605,29 @@ impl RollupComputer {
                 let name = token_type_name(token);
                 let sample_worthy = is_sample_worthy(token);
 
-                let entry = per_type.entry(name).or_insert_with(|| TypeValues {
-                    values: if sample_worthy {
-                        Accumulator::Values(HashSet::with_capacity(capacity_hint))
-                    } else {
-                        Accumulator::Hashes(HashSet::with_capacity(capacity_hint))
-                    },
-                    capped: false,
-                });
+                let TypeValues { values, capped } =
+                    per_type.entry(name).or_insert_with(|| TypeValues {
+                        values: if sample_worthy {
+                            Accumulator::Values(VariesCounts::default())
+                        } else {
+                            Accumulator::Hashes(HashSet::with_capacity(capacity_hint))
+                        },
+                        capped: false,
+                    });
 
-                if entry.capped {
-                    continue;
-                }
-
-                let kept = match &mut entry.values {
-                    Accumulator::Values(s) => {
-                        insert_within_cap(s, shown_value(&line.original, token), self.distinct_cap)
+                match values {
+                    Accumulator::Values(counts) => {
+                        counts.add(&shown_value(&line.original, token), 1, self.count_cap);
                     }
-                    Accumulator::Hashes(s) => insert_within_cap(
-                        s,
-                        hash_shown_value(&line.original, token),
-                        self.distinct_cap,
-                    ),
-                };
-                entry.capped = !kept;
+                    Accumulator::Hashes(_) if *capped => {}
+                    Accumulator::Hashes(s) => {
+                        *capped = !insert_within_cap(
+                            s,
+                            hash_shown_value(&line.original, token),
+                            self.distinct_cap,
+                        );
+                    }
+                }
             }
         }
     }
@@ -1660,7 +1670,7 @@ impl RollupComputer {
             &template.slots,
             normalized,
             units,
-            |s, value| slot_mut(varies, s).add(value.unwrap_or(ABSENT), count, self.distinct_cap),
+            |s, value| slot_mut(varies, s).add(value.unwrap_or(ABSENT), count, self.count_cap),
         );
     }
 
@@ -1670,42 +1680,23 @@ impl RollupComputer {
         let mut varies = SlotCounts::new();
         let template = group.template();
         self.accumulate_varies(&group.lines, template, &mut varies);
-        self.finalize(per_type, varies, template, group.first().normalized())
+        self.finalize(per_type, varies, template)
     }
 
-    fn finalize(
-        &self,
-        per_type: PerType,
-        varies: SlotCounts,
-        template: &str,
-        seed_key: &str,
-    ) -> GroupRollup {
-        let mut rng = ChaCha8Rng::seed_from_u64(seed_for_group(seed_key));
+    fn finalize(&self, per_type: PerType, varies: SlotCounts, template: &str) -> GroupRollup {
         let mut out: GroupRollup = BTreeMap::new();
         for (name, TypeValues { values, capped }) in per_type {
-            let distinct_count = values.len();
-            let samples = match values {
-                Accumulator::Values(s) => {
-                    let mut distinct: Vec<String> = s.into_iter().collect();
-                    distinct.sort();
-                    let drawn_refs: Vec<&String> =
-                        distinct.choose_multiple(&mut rng, self.k).collect();
-                    let mut drawn: Vec<String> = drawn_refs.into_iter().cloned().collect();
-                    drawn.sort();
-                    drawn
-                }
-                Accumulator::Hashes(_) => Vec::new(),
-            };
-            out.insert(
-                name,
-                VariationEntry {
-                    distinct_count,
-                    samples,
+            let entry = match values {
+                Accumulator::Values(c) => counted_entry(c.counts, c.capped, self.k),
+                Accumulator::Hashes(s) => VariationEntry {
+                    distinct_count: s.len(),
+                    samples: Vec::new(),
                     capped,
                     counts: None,
                     slots: None,
                 },
-            );
+            };
+            out.insert(name, entry);
         }
         if template.contains(VARIES_MARK) {
             let mut slots = varies;
@@ -1719,7 +1710,7 @@ impl RollupComputer {
                 for slot in &slots {
                     capped |= slot.capped;
                     for (value, &n) in &slot.counts {
-                        pooled.add(value, n, self.distinct_cap);
+                        pooled.add(value, n, self.count_cap);
                     }
                 }
                 let mut entry = self.varies_entry(pooled.counts, capped || pooled.capped);
@@ -1739,17 +1730,37 @@ impl RollupComputer {
 
 impl RollupComputer {
     fn varies_entry(&self, counts: HashMap<String, usize>, capped: bool) -> VariationEntry {
-        let distinct_count = counts.len();
-        let mut by_count: Vec<(String, usize)> = counts.into_iter().collect();
-        by_count.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-        let (samples, counts) = by_count.into_iter().unzip();
-        VariationEntry {
-            distinct_count,
-            samples,
-            capped,
-            counts: Some(counts),
-            slots: None,
-        }
+        counted_entry(counts, capped, self.distinct_cap)
+    }
+}
+
+/// A counted slot's entry: the distinct count, and at most `keep` values with
+/// their counts, most frequent first, ties in byte order. A slot with more
+/// values keeps its `keep - 1` most frequent and its rarest, last.
+fn counted_entry(counts: HashMap<String, usize>, capped: bool, keep: usize) -> VariationEntry {
+    let distinct_count = counts.len();
+    let mut by_count: Vec<(String, usize)> = counts.into_iter().collect();
+    let order =
+        |a: &(String, usize), b: &(String, usize)| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0));
+    if by_count.len() > keep {
+        let rarest = (0..by_count.len())
+            .max_by(|&i, &j| order(&by_count[i], &by_count[j]))
+            .expect("more values than kept");
+        let rarest = by_count.swap_remove(rarest);
+        by_count.select_nth_unstable_by(keep - 1, order);
+        by_count.truncate(keep - 1);
+        by_count.sort_unstable_by(order);
+        by_count.push(rarest);
+    } else {
+        by_count.sort_unstable_by(order);
+    }
+    let (samples, counts) = by_count.into_iter().unzip();
+    VariationEntry {
+        distinct_count,
+        samples,
+        capped,
+        counts: Some(counts),
+        slots: None,
     }
 }
 
