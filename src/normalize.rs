@@ -2351,15 +2351,12 @@ mod tests {
                 r#"{"path":"https://example.test/x","status":404}"#,
                 Some("<STATUS_4XX>"),
             ),
-            (
-                r#"HTTP probe failed with status: 404"#,
-                Some("<STATUS_4XX>"),
-            ),
-            (r#"req done http_status=404"#, Some("<STATUS_4XX>")),
+            (r"HTTP probe failed with status: 404", Some("<STATUS_4XX>")),
+            (r"req done http_status=404", Some("<STATUS_4XX>")),
             (r#"{"httpStatus":404,"op":"put"}"#, Some("<STATUS_4XX>")),
             (r#"{"process_exit":{"pid":7},"status":255}"#, None),
             (r#"{"path":"relative","status":255}"#, None),
-            (r#"job finished status=255"#, None),
+            (r"job finished status=255", None),
             (r#"{"responseStatus":{"code":500}}"#, None),
             (
                 r#"{"requestURI":"/readyz","responseStatus":{"code":500}}"#,
