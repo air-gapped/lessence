@@ -550,6 +550,35 @@ fn http_status_anchors<'a>(
     })
 }
 
+/// A status field is an HTTP status only in a record that shows a request:
+/// an HTTP method field, the word HTTP, or a route-shaped path, URI or URL
+/// field. Elsewhere (a process exit, a job result) it is a plain number.
+fn is_http_record(original: &str, has_method: bool) -> bool {
+    has_method || original.contains("HTTP") || field_routes(original, false).next().is_some()
+}
+
+/// The status fields read as HTTP: all of them in an HTTP record, and
+/// elsewhere only those whose own key names HTTP (`http_status`).
+fn http_status_fields(
+    original: &str,
+    record: bool,
+) -> impl Iterator<Item = (std::ops::Range<usize>, &str)> {
+    FIELD_STATUS
+        .captures_iter(original)
+        .filter(move |caps| {
+            record
+                || caps[0]
+                    .as_bytes()
+                    .windows(4)
+                    .any(|w| w.eq_ignore_ascii_case(b"http"))
+        })
+        .map(|caps| {
+            let class = caps.get(1).expect("status class capture");
+            let rest = caps.get(2).expect("remaining status digits");
+            (class.start()..rest.end(), class.as_str())
+        })
+}
+
 static STATUS_OBJECT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?i)"[a-z_]*status[a-z_]*"\s*:\s*\{"#)
         .expect("status object anchor pattern must compile")
@@ -1352,8 +1381,9 @@ fn protect_anchored_spans<'a>(
                 || status_object_codes(original).next().is_some()
         },
     ) {
-        for (span, class) in
-            http_status_anchors(original, &FIELD_STATUS).chain(status_object_codes(original))
+        let record = is_http_record(original, has_method);
+        for (span, class) in http_status_fields(original, record)
+            .chain(status_object_codes(original).filter(|_| record))
         {
             statuses.push(ProtectedStatus {
                 code: original[span.clone()].to_string(),
@@ -2279,7 +2309,7 @@ mod tests {
     }
 
     #[test]
-    fn process_status_class_is_visible_without_claiming_it_is_http() {
+    fn a_process_exit_status_is_a_number_not_a_status_class() {
         let line = Normalizer::new(Config::default())
             .normalize_line(
                 "systemd[1]: worker.service: Main process exited, code=exited, status=127/NOTFOUND"
@@ -2287,11 +2317,11 @@ mod tests {
             )
             .unwrap();
         assert!(
-            line.normalized().contains("status=<STATUS_1XX>"),
+            line.normalized().contains("status=<NUMBER>/NOTFOUND"),
             "{}",
             line.normalized()
         );
-        assert!(!line.normalized().contains("<HTTP_STATUS_"));
+        assert!(!line.normalized().contains("STATUS_"));
         assert!(
             line.tokens
                 .iter()
@@ -2303,6 +2333,45 @@ mod tests {
                 .iter()
                 .any(|t| matches!(t, Token::HttpStatusClass(_)))
         );
+    }
+
+    #[test]
+    fn a_status_field_is_an_http_class_only_where_the_record_shows_http() {
+        let n = Normalizer::new(Config::default());
+        let norm = |text: &str| {
+            n.normalize_line(text.into())
+                .unwrap()
+                .normalized()
+                .to_string()
+        };
+        for (text, class) in [
+            (r#"{"method":"GET","status":404}"#, Some("<STATUS_4XX>")),
+            (r#"{"url":"/api/items","status":404}"#, Some("<STATUS_4XX>")),
+            (
+                r#"{"path":"https://example.test/x","status":404}"#,
+                Some("<STATUS_4XX>"),
+            ),
+            (
+                r#"HTTP probe failed with status: 404"#,
+                Some("<STATUS_4XX>"),
+            ),
+            (r#"req done http_status=404"#, Some("<STATUS_4XX>")),
+            (r#"{"httpStatus":404,"op":"put"}"#, Some("<STATUS_4XX>")),
+            (r#"{"process_exit":{"pid":7},"status":255}"#, None),
+            (r#"{"path":"relative","status":255}"#, None),
+            (r#"job finished status=255"#, None),
+            (r#"{"responseStatus":{"code":500}}"#, None),
+            (
+                r#"{"requestURI":"/readyz","responseStatus":{"code":500}}"#,
+                Some("<STATUS_5XX>"),
+            ),
+        ] {
+            let out = norm(text);
+            match class {
+                Some(class) => assert!(out.contains(class), "{text} -> {out}"),
+                None => assert!(!out.contains("STATUS_"), "{text} -> {out}"),
+            }
+        }
     }
 
     #[test]

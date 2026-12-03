@@ -271,6 +271,7 @@ pub(crate) fn format_from_line(tokens: &[Token], line: &str) -> FormatClass {
 
 pub(crate) fn level_from_tokens(tokens: &[Token], line: &str) -> Option<Level> {
     klog_letter_in_a_timestamp_token(tokens, line)
+        .or_else(|| level_field_of_a_json_record(line))
         .or_else(|| level_field_of_a_module_or_structured_token(tokens))
         .or_else(|| level_word_in_a_bracket_context(tokens))
         .or_else(|| classify_level(line))
@@ -319,6 +320,90 @@ fn opens_the_message(line: &str, stamp: &str) -> bool {
             [.., d] => separated && d.is_ascii_digit(),
         }
     })
+}
+
+/// How many `{` a line may offer as the start of its JSON record: a prefix
+/// such as `[pod/name/container] ` rarely holds a brace of its own.
+const JSON_RECORD_START_ATTEMPTS: usize = 4;
+
+/// The level a JSON record states in its own top-level level field, whether
+/// the record is the whole line or follows a prefix (`[pod/name/container] `,
+/// a timestamp): the record is the object that runs from a `{` to the end
+/// of the line. A level word inside a string value, the message included, is
+/// what the record talks about, not its level.
+fn level_field_of_a_json_record(line: &str) -> Option<Level> {
+    let line = line.trim_end();
+    if !line.ends_with('}') {
+        return None;
+    }
+    line.match_indices('{')
+        .take(JSON_RECORD_START_ATTEMPTS)
+        .find_map(|(at, _)| serde_json::from_str::<JsonRecordLevel>(&line[at..]).ok())
+        .and_then(|record| record.0)
+}
+
+/// Top-level keys that name a record's level, compared without case.
+const JSON_LEVEL_KEYS: [&str; 6] = [
+    "level",
+    "lvl",
+    "severity",
+    "levelname",
+    "log.level",
+    "severitytext",
+];
+
+/// A JSON object read only for its level field; every other value is skipped
+/// without being built.
+struct JsonRecordLevel(Option<Level>);
+
+struct JsonLevelKey(bool);
+
+impl<'de> serde::Deserialize<'de> for JsonLevelKey {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct KeyVisitor;
+        impl serde::de::Visitor<'_> for KeyVisitor {
+            type Value = JsonLevelKey;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("an object key")
+            }
+            fn visit_str<E: serde::de::Error>(self, key: &str) -> Result<JsonLevelKey, E> {
+                Ok(JsonLevelKey(
+                    JSON_LEVEL_KEYS.iter().any(|k| key.eq_ignore_ascii_case(k)),
+                ))
+            }
+        }
+        deserializer.deserialize_str(KeyVisitor)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for JsonRecordLevel {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct RecordVisitor;
+        impl<'de> serde::de::Visitor<'de> for RecordVisitor {
+            type Value = JsonRecordLevel;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a JSON object")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<JsonRecordLevel, A::Error> {
+                let mut level = None;
+                while let Some(JsonLevelKey(is_level)) = map.next_key()? {
+                    if is_level && level.is_none() {
+                        let value: serde_json::Value = map.next_value()?;
+                        level = value
+                            .as_str()
+                            .and_then(|word| word_to_level(word.trim().as_bytes()));
+                    } else {
+                        map.next_value::<serde::de::IgnoredAny>()?;
+                    }
+                }
+                Ok(JsonRecordLevel(level))
+            }
+        }
+        deserializer.deserialize_map(RecordVisitor)
+    }
 }
 
 fn level_field_of_a_module_or_structured_token(tokens: &[Token]) -> Option<Level> {
@@ -2110,6 +2195,61 @@ mod tests {
             "&Event{ObjectMeta:{web-a.17f3  default    0 map[] []}".to_string(),
         )];
         assert_eq!(format_from_line(&tokens, ""), FormatClass::Plain);
+    }
+
+    #[test]
+    fn level_from_tokens_reads_the_level_field_of_a_json_record_behind_a_prefix() {
+        let cases = [
+            (
+                r#"[pod/shop-api-7d9f/api] {"component":"checkout","order":"o-1","took_ms":12,"level":"error","msg":"declined"}"#,
+                Some(Level::Error),
+            ),
+            (
+                r#"[pod/shop-api-7d9f/api] {"severity":"WARN","msg":"slow"}"#,
+                Some(Level::Warn),
+            ),
+            (
+                r#"2026-03-01T10:00:00Z {"Level":"Debug","msg":"tick"}  "#,
+                Some(Level::Debug),
+            ),
+            (
+                r#"[pod/a/b] {"msg":"retry after ERROR from upstream","lvl":"info"}"#,
+                Some(Level::Info),
+            ),
+            (
+                r#"{"component":"gitaly","subcomponent":"gitaly","pid":27,"time":"t","level":"warning"}"#,
+                Some(Level::Warn),
+            ),
+        ];
+        for (line, want) in cases {
+            assert_eq!(level_from_tokens(&[], line), want, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_json_record_level_word_in_a_value_or_nested_field_is_not_its_level() {
+        assert_eq!(
+            level_field_of_a_json_record(
+                r#"[pod/a/b] {"msg":"level error seen","extra":{"level":"error"}}"#
+            ),
+            None
+        );
+        assert_eq!(
+            level_field_of_a_json_record(r#"[pod/a/b] {"level":42,"severity":"error"}"#),
+            Some(Level::Error),
+            "a number is no level word, so the next level field speaks"
+        );
+        assert_eq!(
+            level_field_of_a_json_record(r#"[pod/{x}/b] {"level":"error"}"#),
+            Some(Level::Error),
+            "a brace in the prefix is passed over"
+        );
+        assert_eq!(
+            level_field_of_a_json_record(r#"[pod/a/b] {"level":"error"} trailing"#),
+            None,
+            "the record must run to the end of the line"
+        );
+        assert_eq!(level_field_of_a_json_record("Foo{level=error}"), None);
     }
 
     #[test]

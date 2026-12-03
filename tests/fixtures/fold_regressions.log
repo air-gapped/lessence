@@ -4270,8 +4270,9 @@ method=GET path="/health" status=200 bytes=120
 ##FROM invented query HTTP event
 method=GET path="/health?status=503"
 
-##CASE lessence-a8t.1 template_present=status=<STATUS_1XX>
+##CASE lessence-a8t.1 template_present=status=<NUMBER>/NOTFOUND
 ##WHY Generic status anchors can be process exit codes and must not be labelled HTTP.
+##WHY  an exit status is a plain number, not a status class (lessence-8w8f)
 ##FROM invented systemd exit event
 systemd[1]: worker.service: Main process exited, code=exited, status=127/NOTFOUND
 
@@ -7596,3 +7597,30 @@ no warnings: config 7 accepted
 ##WHY  not the line's own level; only a stamp that opens the message sets it
 ##FROM journal shape of a shell script echoing notes; line invented
 2026-04-12T08:15:02+02:00 lathe triage-notes.sh[4410]: 3. Both replicas print it. relay: `W0412 06:01:19.554210 1 shim.go:88] v1 Widgets is retired; use v2 Widgets` (12 per pass).
+
+##CASE lessence-85zt out_present="levels":{"fatal":0,"error":2,"warn":1,"info":2,"debug":0,"trace":0,"lines_with_level":5}
+##WHY a JSON record behind a pod or container prefix states its level in its own
+##WHY  level field, wherever that field sits, in any case; a level word inside the
+##WHY  message is what the record talks about, not its level
+##FROM kubectl logs --prefix of JSON-logging services; invented lines
+##FLAGS --format json
+[pod/shop-api-7d9f/api] {"component":"checkout","order":"o-48213","took_ms":12,"time":"2026-03-01T10:00:00Z","level":"info","msg":"order placed"}
+[pod/shop-api-7d9f/api] {"component":"checkout","order":"o-48214","took_ms":31,"time":"2026-03-01T10:00:02Z","level":"error","msg":"payment declined"}
+[pod/shop-api-7d9f/api] {"component":"checkout","order":"o-48215","took_ms":9,"time":"2026-03-01T10:00:05Z","level":"ERROR","msg":"stock lookup failed"}
+[pod/shop-worker-2b1c/worker] {"severity":"WARN","time":"2026-03-01T10:00:07Z","queue":"mail","msg":"queue slow"}
+[pod/shop-worker-2b1c/worker] {"msg":"retry after ERROR from upstream","time":"2026-03-01T10:00:09Z","severity":"INFO"}
+
+##CASE lessence-8w8f template_present="status":<NUMBER>
+##WHY a process exit status in a JSON record is a number, not an HTTP status class: no method, path, URL or HTTP word beside it
+##FROM invented process_exit record
+{"process_exit":{"process":{"exec_id":"cGluZTo0MDE=","pid":9401,"uid":0,"binary":"/usr/bin/fetcher"},"status":127,"time":"2031-05-06T07:08:09.100000000Z"}}
+
+##CASE lessence-8w8f template_present=http_status=<STATUS_5XX> holds-on-base
+##WHY a status key that names HTTP keeps its class even with no method or path beside it
+##FROM invented object-gateway request summary
+debug 2031-05-06T07:08:09.100+0000 7f3a 1 ====== req done req=tx0001 op status=0 http_status=503 latency=0.012s ======
+
+##CASE lessence-8w8f template_present=statuscode: <STATUS_5XX> holds-on-base
+##WHY a status in a record that names HTTP keeps its class
+##FROM invented readiness probe event
+Warning Unhealthy pod/web-0 Readiness probe failed: HTTP probe failed with statuscode: 502
