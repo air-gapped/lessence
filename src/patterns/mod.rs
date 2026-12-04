@@ -485,6 +485,8 @@ pub struct LogLine {
     pub hash: u64,
     pub(crate) anchor: u64,
     pub(crate) level: Option<crate::briefing::Level>,
+    /// The line is a JSON object record the key map took (`crate::keymap`).
+    pub(crate) json_record: bool,
     sim_cache: std::sync::OnceLock<SimTokens>,
     word_view: std::sync::OnceLock<Option<Box<str>>>,
     value_marks: std::sync::OnceLock<Box<[u64]>>,
@@ -499,6 +501,7 @@ impl LogLine {
             hash,
             anchor: 0,
             level: None,
+            json_record: false,
             sim_cache: std::sync::OnceLock::new(),
             word_view: std::sync::OnceLock::new(),
             value_marks: std::sync::OnceLock::new(),

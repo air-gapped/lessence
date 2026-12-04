@@ -324,7 +324,7 @@ fn opens_the_message(line: &str, stamp: &str) -> bool {
 
 /// How many `{` a line may offer as the start of its JSON record: a prefix
 /// such as `[pod/name/container] ` rarely holds a brace of its own.
-const JSON_RECORD_START_ATTEMPTS: usize = 4;
+pub(crate) const JSON_RECORD_START_ATTEMPTS: usize = 4;
 
 /// The level a JSON record states in its own top-level level field, whether
 /// the record is the whole line or follows a prefix (`[pod/name/container] `,

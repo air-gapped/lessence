@@ -5579,9 +5579,11 @@ ERROR replica quorum lost on shard
 [pod/cache-node-0/store]  01:11:19.28 INFO  ==> waiting for the primary
 [pod/cache-node-0/store]  01:11:36.46 INFO  ==> found a previous primary
 
-##CASE lessence-xnt5 overview_present=L1 2031-03-04T07:00:55.650Z → 2031-03-04T07:00:55.650Z
+##CASE lessence-xnt5 out_present="first_line":"2031-03-04T07:00:55.650Z" holds-on-base
 ##WHY a line with two clocks names the one its time field holds, not a deadline before it
+##WHY (a JSON record's map line is now its kind in the key map, lessence-qyf5; the group's stamps are read from --format json)
 ##FROM gitlab gitaly shape: a request deadline field before the time field
+##FLAGS --format json
 {"level":"info","msg":"call finished","rpc.deadline":"2031-03-04T07:01:05.009","rpc.start_time":"2031-03-04T07:00:55.649","time":"2031-03-04T07:00:55.650Z"}
 
 ##CASE lessence-xnt5 out_present="duration_seconds":2,
@@ -7624,3 +7626,60 @@ debug 2031-05-06T07:08:09.100+0000 7f3a 1 ====== req done req=tx0001 op status=0
 ##WHY a status in a record that names HTTP keeps its class
 ##FROM invented readiness probe event
 Warning Unhealthy pod/web-0 Readiness probe failed: HTTP probe failed with statuscode: 502
+
+##CASE lessence-qyf5 overview_present=5 of 5 lines are JSON records, of 2 kinds:
+##WHY JSON object records behind a pod prefix go into the key map, one line per set of top-level keys
+##FROM invented order service and mailer records (decision lessence-qyf5)
+[pod/cart-5c8d/api] {"level":"info","msg":"basket saved","basket":"b-1001","items":3}
+[pod/cart-5c8d/api] {"level":"info","msg":"basket saved","basket":"b-1002","items":1}
+[pod/mailer-9a7e/smtp] {"level":"warn","msg":"relay slow","relay":"mx-2","wait_ms":840,"attempt":2}
+[pod/cart-5c8d/api] {"level":"error","msg":"basket lost","basket":"b-1003","items":0}
+[pod/mailer-9a7e/smtp] {"level":"info","msg":"relay ok","relay":"mx-2","wait_ms":12,"attempt":1}
+
+##CASE lessence-qyf5 overview_present=[3x] L1..L4 {"level":"info×2|error×1","msg":"x3","basket":"x3","items":"x3"}
+##WHY a level key shows each value with its count, most frequent first; a message and a many-valued key show how many values they hold
+##FROM invented order service and mailer records (decision lessence-qyf5)
+[pod/cart-5c8d/api] {"level":"info","msg":"basket saved","basket":"b-1001","items":3}
+[pod/cart-5c8d/api] {"level":"info","msg":"basket read","basket":"b-1002","items":1}
+[pod/mailer-9a7e/smtp] {"level":"warn","msg":"relay slow","relay":"mx-2","wait_ms":840,"attempt":2}
+[pod/cart-5c8d/api] {"level":"error","msg":"basket lost","basket":"b-1003","items":0}
+
+##CASE lessence-qyf5 overview_present=[2x] L1..L3 {"level":"info×1|warn×1","msg":"x2","relay":"mx-2","wait_ms":"x2","tls":true,"peer":{"zone":"eu-north-3","port":"x2"}}
+##WHY a key with one short value shows that value, at any depth; nested objects merge key by key
+##FROM invented mailer records (decision lessence-qyf5)
+[pod/mailer-9a7e/smtp] {"level":"warn","msg":"relay slow","relay":"mx-2","wait_ms":840,"tls":true,"peer":{"zone":"eu-north-3","port":25}}
+[pod/mailer-9a7e/smtp] {"level":"info","msg":"relay closed","relay":"mx-2"}
+[pod/mailer-9a7e/smtp] {"level":"info","msg":"relay ok","relay":"mx-2","wait_ms":12,"tls":true,"peer":{"zone":"eu-north-3","port":587}}
+
+##CASE lessence-qyf5 overview_present={"ts":"x6","job":"x6","rows":"x6"}
+##WHY a key whose values differ in every record shows its count of values, not one of them
+##FROM invented batch exporter records (decision lessence-qyf5)
+{"ts":"2031-02-03T04:05:01Z","job":"export-7781","rows":120}
+{"ts":"2031-02-03T04:05:02Z","job":"export-7782","rows":98}
+{"ts":"2031-02-03T04:05:03Z","job":"export-7783","rows":4410}
+{"ts":"2031-02-03T04:05:04Z","job":"export-7784","rows":7}
+{"ts":"2031-02-03T04:05:05Z","job":"export-7785","rows":61}
+{"ts":"2031-02-03T04:05:06Z","job":"export-7786","rows":300}
+
+##CASE lessence-qyf5 overview_present=map: 1 kind of JSON record and 2 events below
+##WHY in a file of plain and JSON lines the JSON records form the key map and the plain lines keep their own map lines
+##FROM invented sidecar output (decision lessence-qyf5)
+2031-02-03 04:05:01 sidecar starting probe loop on port 9102
+{"level":"info","msg":"probe ok","target":"db-1","rtt_ms":3}
+2031-02-03 04:05:03 sidecar starting probe loop on port 9103
+{"level":"info","msg":"probe ok","target":"db-2","rtt_ms":5}
+2031-02-03 04:05:04 sidecar lost lease, stepping down
+
+##CASE lessence-qyf5 overview_present=sidecar lost lease, stepping down holds-on-base
+##WHY a plain line beside JSON records keeps its map line word for word
+##FROM invented sidecar output (decision lessence-qyf5)
+2031-02-03 04:05:01 sidecar starting probe loop on port 9102
+{"level":"info","msg":"probe ok","target":"db-1","rtt_ms":3}
+2031-02-03 04:05:04 sidecar lost lease, stepping down
+
+##CASE lessence-qyf5 overview_present="Failed to release volume" claim= holds-on-base
+##WHY an object a quoted message carries as a key's value is not a JSON record: the line keeps its map line, so its message stays visible
+##FROM invented klog line shape with a trailing object value (decision lessence-qyf5)
+E0303 04:05:06.000001    5120 volumes.go:212] "Failed to release volume" claim={"Name":"data-7","Zone":"z1"}
+E0303 04:05:07.000001    5120 volumes.go:212] "Failed to release volume" claim={"Name":"data-8","Zone":"z1"}
+I0303 04:05:08.000001    5120 volumes.go:212] "Released volume" claim={"Name":"data-9","Zone":"z1"}

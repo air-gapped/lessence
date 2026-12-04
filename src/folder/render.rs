@@ -112,6 +112,9 @@ impl PatternFolder {
     ) -> Result<String> {
         let id = self.next_json_id;
         self.next_json_id += 1;
+        if self.key_map.is_some() && group.lines.iter().all(|line| line.json_record) {
+            self.key_map_groups.insert(id);
+        }
 
         for entry in variation.entries().values() {
             let omitted = entry.distinct_count.saturating_sub(entry.samples.len());

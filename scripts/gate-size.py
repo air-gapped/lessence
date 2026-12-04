@@ -131,7 +131,11 @@ def main(argv):
                 entry[field] = int(counts.group(i + 1)) if counts else None
             if counts is None:
                 errors.append("%s: no locator line in stdout to read the counts from" % name)
-            total = entry["total"] or 0
+            # A key-map kind is a map entry like a group: JSON records are mapped
+            # by kind (lessence-qyf5), so they are counted with the groups.
+            kinds = re.search(r"lines are JSON records, of (\d+) kinds?:", out)
+            entry["kinds"] = int(kinds.group(1)) if kinds else 0
+            total = (entry["total"] or 0) + entry["kinds"]
             for field in ("stdout_bytes", "stdout_tokens"):
                 value = entry[field]
                 entry[field + "_per_group"] = (

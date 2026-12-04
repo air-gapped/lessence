@@ -144,34 +144,64 @@ fn the_report_is_the_same_inventory_format_json_produces_on_every_corpus() {
     });
 }
 
+/// The key map's header: how many lines are JSON records.
+fn key_map_records(stdout: &str) -> usize {
+    stdout
+        .lines()
+        .find_map(|l| l.split_once(" lines are JSON records, of "))
+        .map_or(0, |(head, _)| {
+            head.split_once(" of ")
+                .and_then(|(records, _)| records.parse().ok())
+                .expect("the key map header starts with a count")
+        })
+}
+
 #[test]
-fn the_default_run_prints_every_group_on_every_corpus() {
+fn the_default_run_prints_every_group_the_key_map_does_not_hold_on_every_corpus() {
     crate::common::sweep_corpora(&distilled_corpora(), |corpus| {
         let tmp = disk_backed_tmpdir();
         let run = run_default(tmp.path(), &[corpus.to_str().unwrap()]);
         assert!(run.status.success(), "{}", corpus.display());
-        let total = groups(&records(
-            &std::fs::read_to_string(report_file(tmp.path())).unwrap(),
-        ))
-        .len();
+        let report = records(&std::fs::read_to_string(report_file(tmp.path())).unwrap());
+        let all = groups(&report);
         let stdout = String::from_utf8(run.stdout).unwrap();
-        assert!(
-            stdout.contains(&format!(
-                "groups: {total} total, {total} selected, {total} printed, 0 omitted\n"
-            )),
-            "{}: the locator must count every group as printed",
-            corpus.display()
-        );
-        let printed: std::collections::BTreeSet<&str> = stdout
+        let printed: std::collections::BTreeSet<u64> = stdout
             .lines()
             .filter(|l| l.starts_with('['))
             .filter_map(|l| l.split_once("x] id=").map(|(_, rest)| rest))
-            .filter_map(|rest| rest.split(' ').next())
+            .filter_map(|rest| rest.split(' ').next()?.parse().ok())
             .collect();
+        let shown = printed.len();
+        assert!(
+            stdout.contains(&format!(
+                "groups: {shown} total, {shown} selected, {shown} printed, 0 omitted\n"
+            )),
+            "{}: the locator must count every group the map lists as printed",
+            corpus.display()
+        );
+        let held: Vec<_> = all
+            .iter()
+            .filter(|g| !printed.contains(&g["id"].as_u64().unwrap()))
+            .collect();
+        for g in &held {
+            let first = g["first"]["line"].as_str().unwrap().trim_end();
+            assert!(
+                first.ends_with('}') && first.contains('{'),
+                "{}: group {} is missing from the map but its first line is no JSON record: {first}",
+                corpus.display(),
+                g["id"]
+            );
+        }
+        let held_lines: u64 = held.iter().map(|g| g["count"].as_u64().unwrap()).sum();
+        assert!(
+            held_lines as usize <= key_map_records(&stdout),
+            "{}: groups left out of the map hold {held_lines} lines, more than the key map's records",
+            corpus.display()
+        );
         assert_eq!(
-            printed.len(),
-            total,
-            "{}: groups printed by the default run must equal groups total",
+            shown + held.len(),
+            all.len(),
+            "{}: every group is printed or held by the key map",
             corpus.display()
         );
     });

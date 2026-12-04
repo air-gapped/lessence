@@ -6,6 +6,7 @@ pub mod diff;
 pub mod distill;
 pub mod folder;
 pub mod ingest;
+pub mod keymap;
 pub mod normalize;
 pub mod output;
 pub mod overview;

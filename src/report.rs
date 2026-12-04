@@ -338,6 +338,13 @@ impl Spool {
         self.index = OverviewIndex::Indexing(crate::overview::Index::new(want));
     }
 
+    /// Leaves the groups the key map shows as kinds out of the overview index.
+    pub fn hide_from_overview(&mut self, ids: &ahash::AHashSet<usize>) {
+        if let OverviewIndex::Indexing(index) = &mut self.index {
+            index.hide(ids);
+        }
+    }
+
     pub fn index(&self) -> Option<&crate::overview::Index> {
         match &self.index {
             OverviewIndex::Indexing(index) => Some(index),

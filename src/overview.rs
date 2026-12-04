@@ -4,6 +4,8 @@ use std::collections::{BTreeMap, BinaryHeap, HashSet};
 use std::io::{BufRead, BufReader, Seek, SeekFrom, Write};
 use std::path::Path;
 
+use crate::keymap::KeyMapSection;
+
 pub const RECORD_GUARD: usize = 16 * 1024 * 1024;
 pub const DEFAULT_BYTES: usize = 16384;
 pub const MAX_ENTRIES: usize = 10_000;
@@ -349,6 +351,7 @@ struct Pass1 {
 
 fn scan(
     path: &Path,
+    hidden: &ahash::AHashSet<usize>,
     mut visit: impl FnMut(&[u8], usize, usize, u64, Option<&str>) -> Result<()>,
 ) -> Result<usize> {
     let mut reader = open(path)?;
@@ -372,6 +375,7 @@ fn scan(
         let meta: ValidatedRecordHead = serde_json::from_slice(&buf)
             .map_err(|e| anyhow::anyhow!("parse failed at byte offset {start}: {e}"))?;
         match meta.record_type.as_str() {
+            "group" if hidden.contains(&meta.id) => {}
             "group" => {
                 total += 1;
                 visit(&buf, meta.id, meta.count, start, meta.level.as_deref())?;
@@ -454,9 +458,9 @@ impl Heaps {
     }
 }
 
-fn pass1(path: &Path, want: usize) -> Result<Pass1> {
+fn pass1(path: &Path, want: usize, hidden: &ahash::AHashSet<usize>) -> Result<Pass1> {
     let mut heaps = Heaps::new(want);
-    scan(path, |_, id, count, offset, level| {
+    scan(path, hidden, |_, id, count, offset, level| {
         heaps.push(Entry {
             count,
             id,
@@ -472,6 +476,7 @@ fn pass1(path: &Path, want: usize) -> Result<Pass1> {
 pub struct Index {
     heaps: Heaps,
     saw_summary: bool,
+    hidden: ahash::AHashSet<usize>,
 }
 
 impl Index {
@@ -479,7 +484,13 @@ impl Index {
         Index {
             heaps: Heaps::new(want),
             saw_summary: false,
+            hidden: ahash::AHashSet::new(),
         }
+    }
+
+    /// Groups the key map shows as kinds, which the index leaves out.
+    pub fn hide(&mut self, ids: &ahash::AHashSet<usize>) {
+        self.hidden.clone_from(ids);
     }
 
     pub fn record(&mut self, record: &str, offset: u64) -> Result<()> {
@@ -499,7 +510,7 @@ impl Index {
         }
         if kind == "summary" {
             self.saw_summary = true;
-        } else {
+        } else if !self.hidden.contains(&id) {
             self.heaps.push(Entry {
                 count,
                 id,
@@ -886,14 +897,20 @@ fn recipes(locator: &Locator<'_>) -> String {
     )
 }
 
-fn map_line(locator: &Locator<'_>, total: usize, printed: usize) -> String {
+fn map_line(locator: &Locator<'_>, total: usize, printed: usize, kinds: usize) -> String {
     let events = if printed < total {
         format!("{printed} of {total}")
     } else {
         total.to_string()
     };
+    let kinds = if kinds > 0 {
+        let noun = if kinds == 1 { "kind" } else { "kinds" };
+        format!("{kinds} {noun} of JSON record and ")
+    } else {
+        String::new()
+    };
     format!(
-        "map: {events} events below, every one on its own line (errors and warnings first); if you cut this output with head, the rest is missing — read it all, or read the raw log at the L<n> line numbers; report: {}\n",
+        "map: {kinds}{events} events below, every one on its own line (errors and warnings first); if you cut this output with head, the rest is missing — read it all, or read the raw log at the L<n> line numbers; report: {}\n",
         locator.shown()
     )
 }
@@ -929,7 +946,17 @@ pub fn render(
     briefing: Option<&str>,
     index: Option<Index>,
 ) -> Result<()> {
-    render_planned(out, path, locator, entries, budget, briefing, index, None)
+    render_planned(
+        out,
+        path,
+        locator,
+        entries,
+        budget,
+        briefing,
+        index,
+        None,
+        &KeyMapSection::default(),
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -942,6 +969,7 @@ pub fn render_planned(
     briefing: Option<&str>,
     index: Option<Index>,
     cached: Option<Plan>,
+    key_map: &KeyMapSection,
 ) -> Result<()> {
     let tail = recipes(locator);
     let brief = briefing.unwrap_or("");
@@ -954,7 +982,7 @@ pub fn render_planned(
                 locator.size_bytes
             );
         }
-        return render_all(out, path, locator, brief, &tail);
+        return render_all(out, path, locator, brief, &tail, key_map);
     }
 
     let n = match entries {
@@ -975,9 +1003,11 @@ pub fn render_planned(
             }
             index.heaps.into_pass()
         }
-        None => pass1(path, n)?,
+        None => pass1(path, n, &key_map.hidden_groups)?,
     };
-    let planned = plan(path, locator, n, budget, brief, &tail, &pass, cached)?;
+    let planned = plan(
+        path, locator, n, budget, brief, &tail, &pass, cached, key_map,
+    )?;
     let (selected, fitted) = match planned.planned {
         Planned::OverBudget {
             selected,
@@ -990,9 +1020,12 @@ pub fn render_planned(
         Err(mandatory) => {
             let message = over_budget_message(mandatory, budget);
             let head = locator.render(pass.total, selected, 0, pass.severe_total);
-            out.write_all(with_map(brief, &map_line(locator, pass.total, 0)).as_bytes())?;
+            out.write_all(
+                with_map(brief, &map_line(locator, pass.total, 0, key_map.kinds)).as_bytes(),
+            )?;
             out.write_all(message.as_bytes())?;
             out.write_all(head.as_bytes())?;
+            out.write_all(key_map.text.as_bytes())?;
             out.write_all(head.as_bytes())?;
             out.write_all(tail.as_bytes())?;
             return Ok(());
@@ -1004,8 +1037,15 @@ pub fn render_planned(
         fitted.printed,
         pass.severe_total - fitted.printed_error_warn,
     );
-    out.write_all(with_map(brief, &map_line(locator, pass.total, fitted.printed)).as_bytes())?;
+    out.write_all(
+        with_map(
+            brief,
+            &map_line(locator, pass.total, fitted.printed, key_map.kinds),
+        )
+        .as_bytes(),
+    )?;
     out.write_all(head.as_bytes())?;
+    out.write_all(key_map.text.as_bytes())?;
     out.write_all(fitted.body.as_bytes())?;
     out.write_all(head.as_bytes())?;
     out.write_all(tail.as_bytes())?;
@@ -1042,17 +1082,20 @@ fn plan(
     tail: &str,
     pass: &Pass1,
     cached: Option<Plan>,
+    key_map: &KeyMapSection,
 ) -> Result<Plan> {
     let chosen = select(pass, n.min(pass.total));
     let selected = chosen.len();
     let longest_map = format!("{} of {}", pass.total, pass.total).len()
-        + map_line(locator, pass.total, pass.total).len()
+        + map_line(locator, pass.total, pass.total, key_map.kinds).len()
         - pass.total.to_string().len();
-    let reserved =
-        brief.len() + longest_map + 2 * locator.max_rendered_len(pass.total) + tail.len();
+    let brief_len = brief.len() + key_map.text.len();
+    let reserved = brief_len + longest_map + 2 * locator.max_rendered_len(pass.total) + tail.len();
     let head_zero = locator.render(pass.total, selected, 0, pass.severe_total);
-    let mandatory =
-        brief.len() + map_line(locator, pass.total, 0).len() + 2 * head_zero.len() + tail.len();
+    let mandatory = brief_len
+        + map_line(locator, pass.total, 0, key_map.kinds).len()
+        + 2 * head_zero.len()
+        + tail.len();
     let planned = if mandatory > budget {
         Planned::OverBudget {
             selected,
@@ -1088,6 +1131,7 @@ pub fn plan_overview(
     budget: usize,
     briefing: Option<&str>,
     index: &Index,
+    key_map: &KeyMapSection,
 ) -> Result<Option<Plan>> {
     let Entries::Count(n) = entries else {
         return Ok(None);
@@ -1103,6 +1147,7 @@ pub fn plan_overview(
         &tail,
         &pass,
         None,
+        key_map,
     )
     .map(Some)
 }
@@ -1115,10 +1160,16 @@ pub fn omitted_error_warn(
     briefing: Option<&str>,
     index: &Index,
 ) -> Result<usize> {
-    Ok(
-        plan_overview(read_from, locator, entries, budget, briefing, index)?
-            .map_or(0, |plan| plan.omitted_error_warn()),
-    )
+    Ok(plan_overview(
+        read_from,
+        locator,
+        entries,
+        budget,
+        briefing,
+        index,
+        &KeyMapSection::default(),
+    )?
+    .map_or(0, |plan| plan.omitted_error_warn()))
 }
 
 fn read_at(
@@ -1141,29 +1192,35 @@ fn render_all(
     locator: &Locator<'_>,
     brief: &str,
     tail: &str,
+    key_map: &KeyMapSection,
 ) -> Result<()> {
     let mut lines: Vec<u8> = Vec::new();
     let mut entries: Vec<(Entry, std::ops::Range<usize>)> = Vec::new();
-    let total = scan(path, |bytes, id, count, offset, level| {
-        let record = serde_json::from_slice::<Record>(bytes)
-            .map_err(|e| anyhow::anyhow!("parse failed at byte offset {offset}: {e}"))?;
-        let start = lines.len();
-        write_line(&mut lines, &record)?;
-        entries.push((
-            Entry {
-                count,
-                id,
-                offset,
-                tier: tier(level),
-            },
-            start..lines.len(),
-        ));
-        Ok(())
-    })?;
+    let total = scan(
+        path,
+        &key_map.hidden_groups,
+        |bytes, id, count, offset, level| {
+            let record = serde_json::from_slice::<Record>(bytes)
+                .map_err(|e| anyhow::anyhow!("parse failed at byte offset {offset}: {e}"))?;
+            let start = lines.len();
+            write_line(&mut lines, &record)?;
+            entries.push((
+                Entry {
+                    count,
+                    id,
+                    offset,
+                    tier: tier(level),
+                },
+                start..lines.len(),
+            ));
+            Ok(())
+        },
+    )?;
     entries.sort_unstable_by(|a, b| severe_first(&a.0, &b.0));
     let head = locator.render(total, total, total, 0);
-    out.write_all(with_map(brief, &map_line(locator, total, total)).as_bytes())?;
+    out.write_all(with_map(brief, &map_line(locator, total, total, key_map.kinds)).as_bytes())?;
     out.write_all(head.as_bytes())?;
+    out.write_all(key_map.text.as_bytes())?;
     for (_, range) in &entries {
         out.write_all(&lines[range.clone()])?;
     }
@@ -1243,6 +1300,62 @@ mod tests {
         let mut out = Vec::new();
         render(&mut out, path, &loc, entries, budget, None, None).unwrap();
         String::from_utf8(out).unwrap()
+    }
+
+    fn with_key_map(path: &Path, entries: Entries, index: Option<Index>) -> String {
+        let key_map = KeyMapSection {
+            text: "2 of 5 lines are JSON records, of 1 kind:\n[2x] L1..L4 {\"a\":\"x2\"}\n".into(),
+            kinds: 1,
+            hidden_groups: [1].into_iter().collect(),
+        };
+        let mut out = Vec::new();
+        render_planned(
+            &mut out,
+            path,
+            &locator(path),
+            entries,
+            DEFAULT_BYTES,
+            None,
+            index,
+            None,
+            &key_map,
+        )
+        .unwrap();
+        String::from_utf8(out).unwrap()
+    }
+
+    #[test]
+    fn the_key_map_prints_after_the_head_and_its_groups_leave_the_map_and_the_counts() {
+        let (_d, path) = corpus(&[(0, 1), (1, 2), (2, 2)]);
+        let mut fresh = Index::new(40);
+        fresh.hide(&[1].into_iter().collect());
+        let mut offset = 0u64;
+        for line in std::fs::read_to_string(&path).unwrap().lines() {
+            fresh.record(line, offset).unwrap();
+            offset += line.len() as u64 + 1;
+        }
+        for out in [
+            with_key_map(&path, Entries::All, None),
+            with_key_map(&path, Entries::Count(40), None),
+            with_key_map(&path, Entries::Count(40), Some(fresh)),
+        ] {
+            let lines: Vec<&str> = out.lines().collect();
+            assert!(
+                lines[0].starts_with("map: 1 kind of JSON record and 2 events below, "),
+                "{out}"
+            );
+            assert!(
+                lines[1].contains("groups: 2 total, 2 selected, 2 printed, 0 omitted"),
+                "{out}"
+            );
+            assert_eq!(
+                lines[2], "2 of 5 lines are JSON records, of 1 kind:",
+                "{out}"
+            );
+            assert_eq!(lines[3], r#"[2x] L1..L4 {"a":"x2"}"#, "{out}");
+            assert!(!out.contains("id=1 "), "{out}");
+            assert!(out.contains("id=0 ") && out.contains("id=2 "), "{out}");
+        }
     }
 
     fn index_of(path: &Path, want: usize) -> Index {
@@ -1442,7 +1555,7 @@ mod tests {
     #[test]
     fn selection_takes_half_rarest_and_fills_with_the_most_frequent() {
         let (_d, path) = corpus(&[(0, 100), (1, 1), (2, 50), (3, 2), (4, 70)]);
-        let pass = pass1(&path, 4).unwrap();
+        let pass = pass1(&path, 4, &ahash::AHashSet::new()).unwrap();
         assert_eq!(pass.total, 5, "the summary record is not a group");
         let chosen = select(&pass, 4);
         let mut ids: Vec<usize> = chosen.iter().map(|e| e.id).collect();
@@ -1457,7 +1570,7 @@ mod tests {
     #[test]
     fn ties_are_broken_by_ascending_id_and_the_quotas_still_fill() {
         let (_d, path) = corpus(&[(0, 7), (1, 7), (2, 7), (3, 7)]);
-        let pass = pass1(&path, 3).unwrap();
+        let pass = pass1(&path, 3, &ahash::AHashSet::new()).unwrap();
         let mut ids: Vec<usize> = select(&pass, 3).iter().map(|e| e.id).collect();
         ids.sort_unstable();
         assert_eq!(ids.len(), 3, "all-equal counts must not underfill");
@@ -1467,7 +1580,7 @@ mod tests {
     #[test]
     fn a_tied_population_larger_than_both_heaps_keeps_the_smallest_ids() {
         let (_d, path) = corpus(&[(0, 7), (1, 7), (2, 7), (3, 7), (4, 7)]);
-        let pass = pass1(&path, 2).unwrap();
+        let pass = pass1(&path, 2, &ahash::AHashSet::new()).unwrap();
         assert_eq!(
             pass.frequent.iter().map(|e| e.id).collect::<Vec<_>>(),
             vec![0, 1],
@@ -1485,7 +1598,7 @@ mod tests {
     #[test]
     fn n_at_or_above_the_total_selects_every_group() {
         let (_d, path) = corpus(&[(0, 1), (1, 2), (2, 3)]);
-        let pass = pass1(&path, 40).unwrap();
+        let pass = pass1(&path, 40, &ahash::AHashSet::new()).unwrap();
         assert_eq!(select(&pass, 3).len(), 3);
     }
 
@@ -1499,7 +1612,7 @@ mod tests {
         f.write_all(&vec![b'a'; RECORD_GUARD + 10]).unwrap();
         f.write_all(b"\n").unwrap();
         drop(f);
-        let err = pass1(&path, 40).expect_err("the guard must trip");
+        let err = pass1(&path, 40, &ahash::AHashSet::new()).expect_err("the guard must trip");
         assert_eq!(
             err.to_string(),
             format!("record too large: > 16 MiB at byte offset {offset}")
@@ -1511,7 +1624,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("report.jsonl");
         std::fs::write(&path, "{\"type\":\"group\",\"id\":0,\"co\n").unwrap();
-        let err = pass1(&path, 40).expect_err("a half record must not parse");
+        let err =
+            pass1(&path, 40, &ahash::AHashSet::new()).expect_err("a half record must not parse");
         assert!(
             err.to_string().starts_with("parse failed at byte offset 0"),
             "{err}"
@@ -1530,7 +1644,8 @@ mod tests {
         .unwrap();
         writeln!(f, r#"{{"type":"summary","complete":true}}"#).unwrap();
         drop(f);
-        let err = pass1(&path, 40).expect_err("a damaged record must fail the pass");
+        let err = pass1(&path, 40, &ahash::AHashSet::new())
+            .expect_err("a damaged record must fail the pass");
         assert!(
             err.to_string().contains("parse failed"),
             "a prefix check would count this group and move on: {err}"
@@ -1546,7 +1661,8 @@ mod tests {
             "{\"type\":\"group\",\"id\":0,\"count\":1,\"normalized\":\"x\"}\n",
         )
         .unwrap();
-        let err = pass1(&path, 40).expect_err("no terminal summary is a damaged report");
+        let err = pass1(&path, 40, &ahash::AHashSet::new())
+            .expect_err("no terminal summary is a damaged report");
         assert_eq!(
             err.to_string(),
             "report is damaged: no terminal summary record"
@@ -1558,7 +1674,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("report.jsonl");
         std::fs::write(&path, "").unwrap();
-        assert!(pass1(&path, 40).is_err(), "an empty report is damaged");
+        assert!(
+            pass1(&path, 40, &ahash::AHashSet::new()).is_err(),
+            "an empty report is damaged"
+        );
     }
 
     #[test]
@@ -1704,7 +1823,7 @@ mod tests {
         for index in [None, Some(index_of(&path, 4))] {
             let pass = match index {
                 Some(index) => index.heaps.into_pass(),
-                None => pass1(&path, 4).unwrap(),
+                None => pass1(&path, 4, &ahash::AHashSet::new()).unwrap(),
             };
             let ids: Vec<usize> = select(&pass, 4).iter().map(|e| e.id).collect();
             assert_eq!(
@@ -1822,6 +1941,7 @@ mod tests {
                 DEFAULT_BYTES,
                 briefing,
                 &index_of(&path, 40),
+                &KeyMapSection::default(),
             )
             .unwrap();
             let mut out = Vec::new();
@@ -1834,6 +1954,7 @@ mod tests {
                 None,
                 None,
                 plan,
+                &KeyMapSection::default(),
             )
             .unwrap();
             String::from_utf8(out).unwrap()

@@ -412,6 +412,54 @@ fn format_group_json_at_min_collapse_updates_stats() {
     assert_eq!(f.stats.lines_saved, 2, "5 - 3, as text mode counts");
 }
 
+fn key_map_run(key_map: bool) -> (Vec<String>, crate::keymap::KeyMapSection) {
+    let mut f = PatternFolder::new(Config {
+        key_map,
+        ..json_config()
+    });
+    for line in [
+        r#"{"level":"info","msg":"cache up","n":1}"#,
+        "worker 7 started on queue alpha",
+        r#"{"level":"error","msg":"cache down","n":2}"#,
+    ] {
+        f.process_line(line).unwrap();
+    }
+    let records = f.finish().unwrap();
+    (records, f.key_map_section())
+}
+
+#[test]
+fn the_key_map_section_holds_the_fed_json_records_and_hides_only_their_groups() {
+    let (records, section) = key_map_run(true);
+    assert_eq!(section.kinds, 1);
+    assert_eq!(
+        section.text,
+        "2 of 3 lines are JSON records, of 1 kind:\n\
+         [2x] L1..L3 {\"level\":\"error×1|info×1\",\"msg\":\"x2\",\"n\":\"x2\"}\n"
+    );
+    let ids_where = |json: bool| -> ahash::AHashSet<usize> {
+        records
+            .iter()
+            .map(|r| serde_json::from_str::<serde_json::Value>(r).unwrap())
+            .filter(|r| r["normalized"].as_str().unwrap().starts_with('{') == json)
+            .map(|r| r["id"].as_u64().unwrap() as usize)
+            .collect()
+    };
+    assert!(!ids_where(true).is_empty() && !ids_where(false).is_empty());
+    assert_eq!(
+        section.hidden_groups,
+        ids_where(true),
+        "every group of JSON records is held by the key map, and no group of a plain line"
+    );
+}
+
+#[test]
+fn without_the_key_map_no_section_and_no_group_is_hidden() {
+    let (records, section) = key_map_run(false);
+    assert_eq!(records.len(), 3);
+    assert!(section.text.is_empty() && section.kinds == 0 && section.hidden_groups.is_empty());
+}
+
 #[test]
 fn format_group_json_essence_mode_saves_like_text_mode() {
     let mut f = PatternFolder::new(Config {

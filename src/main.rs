@@ -273,6 +273,7 @@ fn main() -> Result<()> {
         fail_pattern: cli.fail_on_pattern.clone(),
         frame_continuations: cli.frame_continuations,
         explain: cli.explain,
+        key_map: matches!(report_plan, cli::ReportPlan::On(_)),
         group_sink: if distilling {
             GroupSink::RecordDistillMembers {
                 members_per_group: cli.members,
@@ -541,8 +542,12 @@ fn finish_report(
 ) -> Result<()> {
     let mut briefing = None;
     let mut overview_plan = None;
+    let mut key_map = lessence::keymap::KeyMapSection::default();
     let mut complete = || -> Result<lessence::report::Finished> {
-        for output in folder.finish()? {
+        let records = folder.finish()?;
+        key_map = folder.key_map_section();
+        spool.hide_from_overview(&key_map.hidden_groups);
+        for output in records {
             spool.write_record(&output)?;
         }
         if config.stats && !config.stats_json {
@@ -570,6 +575,7 @@ fn finish_report(
                     settings.budget,
                     briefing.as_deref(),
                     index,
+                    &key_map,
                 )
             {
                 folder.set_overview_omitted_error_warn(plan.omitted_error_warn());
@@ -627,6 +633,7 @@ fn finish_report(
         briefing.as_deref(),
         index,
         overview_plan,
+        &key_map,
     );
     if !saved {
         spool.remove();

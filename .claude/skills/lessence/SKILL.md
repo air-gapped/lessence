@@ -153,6 +153,13 @@ many hosts is one event; the hosts are in its `HOST` values.
   members differ in a value or in more than 6 words; its values and counts
   are on the line (`VARIES=2 ["IPv4"|"IPv6"]`). `∅` counts members with
   nothing there.
+- **JSON records get a key map**, not one line each: `[975x] L1..L1627
+  {"proc":{"binary":"x27","flags":"x6"},"level":"info×960|error×15","cluster":"prod"}`
+  is one kind of record (same top-level keys) with every key it uses.
+  `x27` is how many different values the key holds, a single short value is
+  shown as itself, a level key shows its values with counts. Read the values
+  from the raw records with jq: `sed 's/^[^{]*//' app.log | jq -c 'select(.level=="error")'`
+  (the sed drops a prefix such as `[pod/name/container] `).
 - **Counts on the `variation:` line**: `IPV4=287` is exact, `ip>=64` a lower
   bound. The values shown are the most frequent, with how many lines carry
   each: `[218.92.0.188×1079|107.0.200.227×17|…]`. `report-sampled` means the report itself holds only a sample.

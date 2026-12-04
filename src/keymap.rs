@@ -1,0 +1,897 @@
+//! The key map: the default text map of the lines that are JSON object
+//! records (lessence-qyf5, \`docs/decisions/lessence-qyf5.md\`). One line per
+//! kind of record (records with the same top-level keys) with its count, its
+//! first and last line, and every key of that kind merged into one JSON tree
+//! whose values say how many different values each key holds.
+
+use std::borrow::Cow;
+use std::fmt::Write as _;
+use std::hash::{BuildHasher, Hash, Hasher};
+
+/// Keys that name a record's level, compared without case, at any depth.
+const LEVEL_KEYS: [&str; 5] = ["level", "lvl", "severity", "levelname", "severitytext"];
+
+/// A level key with at most this many values shows each value with its count.
+const LEVEL_VALUES_SHOWN: usize = 12;
+
+/// A key with one value shows it when its JSON text is at most this long.
+const SHORT_VALUE_CHARS: usize = 60;
+
+/// Distinct values are counted exactly up to this many per key path; past
+/// it the count prints as a lower bound and the stored hashes are dropped.
+pub const DISTINCT_CAP: usize = 16_384;
+
+/// The JSON object record a line holds, after an optional prefix such as
+/// `[pod/name/container] `: the object that runs from a `{` to the end of the
+/// line. Only a line that ends in `}` is parsed at all. A prefix is metadata
+/// set off by whitespace and holds no quoted text: an object glued to a key
+/// (`nodeConfig={...}`) or after a quoted message is a value the line's
+/// message carries, and the line stays in the map with its message.
+fn json_record_of(line: &str) -> Option<Vec<(Cow<'_, str>, Json<'_>)>> {
+    let line = line.trim_end();
+    if !line.ends_with('}') {
+        return None;
+    }
+    line.match_indices('{')
+        .take(crate::briefing::JSON_RECORD_START_ATTEMPTS)
+        .take_while(|&(at, _)| !line[..at].contains('"'))
+        .filter(|&(at, _)| {
+            line[..at]
+                .chars()
+                .next_back()
+                .is_none_or(char::is_whitespace)
+        })
+        .find_map(|(at, _)| Parser::new(&line[at..]).record())
+}
+
+/// A parsed value whose objects keep their keys in the order the record
+/// wrote them; an array or a scalar is one leaf value.
+enum Json<'a> {
+    Object(Vec<(Cow<'a, str>, Json<'a>)>),
+    Leaf(Scalar<'a>),
+}
+
+/// A leaf as the record wrote it: its JSON text without the whitespace
+/// between tokens, and for a string its decoded text. Numbers keep their
+/// digits as written, so a value shown is a value the log holds.
+struct Scalar<'a> {
+    compact: Cow<'a, str>,
+    string: Option<Cow<'a, str>>,
+}
+
+/// Nesting deeper than this is not read as a record.
+const MAX_DEPTH: usize = 128;
+
+/// A strict JSON (RFC 8259) reader over one candidate record.
+struct Parser<'a> {
+    text: &'a str,
+    at: usize,
+    depth: usize,
+}
+
+impl<'a> Parser<'a> {
+    fn new(text: &'a str) -> Self {
+        Parser {
+            text,
+            at: 0,
+            depth: 0,
+        }
+    }
+
+    fn record(mut self) -> Option<Vec<(Cow<'a, str>, Json<'a>)>> {
+        let Json::Object(pairs) = self.value()? else {
+            return None;
+        };
+        self.skip_ws();
+        (self.at == self.text.len()).then_some(pairs)
+    }
+
+    fn peek(&self) -> Option<u8> {
+        self.text.as_bytes().get(self.at).copied()
+    }
+
+    fn skip_ws(&mut self) {
+        while matches!(self.peek(), Some(b' ' | b'\t' | b'\n' | b'\r')) {
+            self.at += 1;
+        }
+    }
+
+    fn eat(&mut self, byte: u8) -> Option<()> {
+        self.skip_ws();
+        (self.peek()? == byte).then(|| self.at += 1)
+    }
+
+    fn value(&mut self) -> Option<Json<'a>> {
+        self.skip_ws();
+        match self.peek()? {
+            b'{' => self.object(),
+            b'[' => {
+                let start = self.at;
+                self.array()?;
+                Some(Json::Leaf(Scalar {
+                    compact: compact(&self.text[start..self.at]),
+                    string: None,
+                }))
+            }
+            b'"' => {
+                let start = self.at;
+                let decoded = self.string()?;
+                Some(Json::Leaf(Scalar {
+                    compact: Cow::Borrowed(&self.text[start..self.at]),
+                    string: Some(decoded),
+                }))
+            }
+            _ => {
+                let start = self.at;
+                self.literal_or_number()?;
+                Some(Json::Leaf(Scalar {
+                    compact: Cow::Borrowed(&self.text[start..self.at]),
+                    string: None,
+                }))
+            }
+        }
+    }
+
+    fn nest(&mut self) -> Option<()> {
+        self.depth += 1;
+        (self.depth <= MAX_DEPTH).then_some(())
+    }
+
+    fn object(&mut self) -> Option<Json<'a>> {
+        self.nest()?;
+        self.at += 1;
+        let mut pairs = Vec::new();
+        self.skip_ws();
+        if self.peek()? == b'}' {
+            self.at += 1;
+        } else {
+            loop {
+                self.skip_ws();
+                if self.peek()? != b'"' {
+                    return None;
+                }
+                let key = self.string()?;
+                self.eat(b':')?;
+                let value = self.value()?;
+                match pairs.iter_mut().find(|(held, _)| *held == key) {
+                    Some(repeated) => repeated.1 = value,
+                    None => pairs.push((key, value)),
+                }
+                self.skip_ws();
+                match self.peek()? {
+                    b',' => self.at += 1,
+                    b'}' => {
+                        self.at += 1;
+                        break;
+                    }
+                    _ => return None,
+                }
+            }
+        }
+        self.depth -= 1;
+        Some(Json::Object(pairs))
+    }
+
+    fn array(&mut self) -> Option<()> {
+        self.nest()?;
+        self.at += 1;
+        self.skip_ws();
+        if self.peek()? == b']' {
+            self.at += 1;
+        } else {
+            loop {
+                self.value()?;
+                self.skip_ws();
+                match self.peek()? {
+                    b',' => self.at += 1,
+                    b']' => {
+                        self.at += 1;
+                        break;
+                    }
+                    _ => return None,
+                }
+            }
+        }
+        self.depth -= 1;
+        Some(())
+    }
+
+    fn string(&mut self) -> Option<Cow<'a, str>> {
+        self.at += 1;
+        let start = self.at;
+        let bytes = self.text.as_bytes();
+        loop {
+            match *bytes.get(self.at)? {
+                b'"' => {
+                    self.at += 1;
+                    return Some(Cow::Borrowed(&self.text[start..self.at - 1]));
+                }
+                b'\\' => break,
+                b if b < 0x20 => return None,
+                _ => self.at += 1,
+            }
+        }
+        let mut out = self.text[start..self.at].to_string();
+        loop {
+            match *bytes.get(self.at)? {
+                b'"' => {
+                    self.at += 1;
+                    return Some(Cow::Owned(out));
+                }
+                b'\\' => {
+                    self.at += 1;
+                    let escaped = match *bytes.get(self.at)? {
+                        b'"' => '"',
+                        b'\\' => '\\',
+                        b'/' => '/',
+                        b'b' => '\u{8}',
+                        b'f' => '\u{c}',
+                        b'n' => '\n',
+                        b'r' => '\r',
+                        b't' => '\t',
+                        b'u' => {
+                            self.at += 1;
+                            let unit = self.hex4()?;
+                            let code = if (0xD800..0xDC00).contains(&unit) {
+                                if bytes.get(self.at..self.at + 2)? != b"\\u" {
+                                    return None;
+                                }
+                                self.at += 2;
+                                let low = self.hex4()?;
+                                if !(0xDC00..0xE000).contains(&low) {
+                                    return None;
+                                }
+                                0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00)
+                            } else {
+                                unit
+                            };
+                            out.push(char::from_u32(code)?);
+                            continue;
+                        }
+                        _ => return None,
+                    };
+                    out.push(escaped);
+                    self.at += 1;
+                }
+                b if b < 0x20 => return None,
+                _ => {
+                    let ch = self.text[self.at..].chars().next()?;
+                    out.push(ch);
+                    self.at += ch.len_utf8();
+                }
+            }
+        }
+    }
+
+    fn hex4(&mut self) -> Option<u32> {
+        let digits = self.text.get(self.at..self.at + 4)?;
+        if !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        self.at += 4;
+        u32::from_str_radix(digits, 16).ok()
+    }
+
+    fn literal_or_number(&mut self) -> Option<()> {
+        let rest = &self.text.as_bytes()[self.at..];
+        for word in [&b"true"[..], b"false", b"null"] {
+            if rest.starts_with(word) {
+                self.at += word.len();
+                return Some(());
+            }
+        }
+        let digits = |p: &mut Self| {
+            let from = p.at;
+            while p.peek().is_some_and(|b| b.is_ascii_digit()) {
+                p.at += 1;
+            }
+            p.at > from
+        };
+        if self.peek() == Some(b'-') {
+            self.at += 1;
+        }
+        match self.peek()? {
+            b'0' => self.at += 1,
+            b'1'..=b'9' => {
+                digits(self);
+            }
+            _ => return None,
+        }
+        if self.peek() == Some(b'.') {
+            self.at += 1;
+            digits(self).then_some(())?;
+        }
+        if matches!(self.peek(), Some(b'e' | b'E')) {
+            self.at += 1;
+            if matches!(self.peek(), Some(b'+' | b'-')) {
+                self.at += 1;
+            }
+            digits(self).then_some(())?;
+        }
+        Some(())
+    }
+}
+
+/// JSON text with the whitespace between its tokens removed.
+fn compact(text: &str) -> Cow<'_, str> {
+    if !text
+        .bytes()
+        .any(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r'))
+    {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    let (mut in_string, mut escaped) = (false, false);
+    for ch in text.chars() {
+        if in_string {
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+        } else if ch == '"' {
+            in_string = true;
+            out.push(ch);
+        } else if !matches!(ch, ' ' | '\t' | '\n' | '\r') {
+            out.push(ch);
+        }
+    }
+    Cow::Owned(out)
+}
+
+/// The length Python's `json.dumps(v, ensure_ascii=False)` gives, which the
+/// prototype the agents were tested on measured the 60-character rule in:
+/// the compact text with a space after every separator outside strings.
+fn spaced_json_chars(compact: &str) -> usize {
+    let (mut in_string, mut escaped) = (false, false);
+    let mut chars = 0;
+    for ch in compact.chars() {
+        chars += 1;
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+        } else if ch == '"' {
+            in_string = true;
+        } else if ch == ',' || ch == ':' {
+            chars += 1;
+        }
+    }
+    chars
+}
+
+fn json_string(s: &str) -> String {
+    serde_json::to_string(s).expect("a string always serializes")
+}
+
+/// Values a key path held: the first one when it is short enough to show,
+/// the hashes of every distinct value up to the cap, and for a level key the
+/// values with their counts while there are few enough of them.
+#[derive(Debug)]
+struct Leaf {
+    first_if_short: Option<String>,
+    seen_any: bool,
+    distinct: ahash::AHashSet<u64>,
+    capped: bool,
+    level_counts: Option<Vec<LevelCount>>,
+}
+
+#[derive(Debug)]
+struct LevelCount {
+    hash: u64,
+    shown: String,
+    count: usize,
+}
+
+impl Leaf {
+    fn new(key: &str) -> Self {
+        let is_level = LEVEL_KEYS.iter().any(|k| key.eq_ignore_ascii_case(k));
+        Leaf {
+            first_if_short: None,
+            seen_any: false,
+            distinct: ahash::AHashSet::new(),
+            capped: false,
+            level_counts: is_level.then(Vec::new),
+        }
+    }
+
+    fn add(&mut self, value: &Scalar<'_>, hasher: &ahash::RandomState) {
+        let hash = value_hash(value, hasher);
+        if let Some(counts) = &mut self.level_counts {
+            if let Some(held) = counts.iter_mut().find(|c| c.hash == hash) {
+                held.count += 1;
+            } else if counts.len() < LEVEL_VALUES_SHOWN {
+                counts.push(LevelCount {
+                    hash,
+                    shown: value
+                        .string
+                        .as_deref()
+                        .unwrap_or(&value.compact)
+                        .to_string(),
+                    count: 1,
+                });
+            } else {
+                self.level_counts = None;
+            }
+        }
+        if !self.capped {
+            if self.distinct.len() < DISTINCT_CAP || self.distinct.contains(&hash) {
+                self.distinct.insert(hash);
+            } else {
+                self.capped = true;
+                self.distinct = ahash::AHashSet::new();
+            }
+        }
+        if !self.seen_any {
+            self.seen_any = true;
+            let shown = match &value.string {
+                Some(s) => json_string(s),
+                None => value.compact.to_string(),
+            };
+            if spaced_json_chars(&shown) <= SHORT_VALUE_CHARS {
+                self.first_if_short = Some(shown);
+            }
+        }
+    }
+
+    fn render(&self, out: &mut String) {
+        if let Some(counts) = self.level_counts.as_ref().filter(|c| !c.is_empty()) {
+            let mut ranked: Vec<&LevelCount> = counts.iter().collect();
+            ranked.sort_by(|a, b| {
+                b.count
+                    .cmp(&a.count)
+                    .then_with(|| a.shown.as_bytes().cmp(b.shown.as_bytes()))
+            });
+            let joined = ranked
+                .iter()
+                .map(|c| format!("{}×{}", c.shown, c.count))
+                .collect::<Vec<_>>()
+                .join("|");
+            out.push_str(&json_string(&joined));
+            return;
+        }
+        if !self.capped
+            && self.distinct.len() == 1
+            && let Some(shown) = &self.first_if_short
+        {
+            out.push_str(shown);
+            return;
+        }
+        let count = if self.capped {
+            format!("x{DISTINCT_CAP}+")
+        } else {
+            format!("x{}", self.distinct.len())
+        };
+        out.push_str(&json_string(&count));
+    }
+}
+
+fn value_hash(value: &Scalar<'_>, hasher: &ahash::RandomState) -> u64 {
+    let mut h = hasher.build_hasher();
+    if let Some(s) = &value.string {
+        b's'.hash(&mut h);
+        s.hash(&mut h);
+    } else {
+        b'v'.hash(&mut h);
+        value.compact.hash(&mut h);
+    }
+    h.finish()
+}
+
+/// One object of a kind's merged tree: its keys in the order first seen.
+#[derive(Debug, Default)]
+struct Node {
+    keys: Vec<(String, Child)>,
+}
+
+#[derive(Debug)]
+enum Child {
+    Object(Node),
+    Leaf(Leaf),
+}
+
+impl Node {
+    /// Merges one record's object into the tree. A key that is an object in
+    /// one record and a scalar in another stays the object.
+    fn merge(&mut self, pairs: Vec<(Cow<'_, str>, Json<'_>)>, hasher: &ahash::RandomState) {
+        for (key, value) in pairs {
+            let at = if let Some(at) = self.keys.iter().position(|(k, _)| **k == *key) {
+                at
+            } else {
+                let child = match &value {
+                    Json::Object(_) => Child::Object(Node::default()),
+                    Json::Leaf(_) => Child::Leaf(Leaf::new(&key)),
+                };
+                self.keys.push((key.into_owned(), child));
+                self.keys.len() - 1
+            };
+            let child = &mut self.keys[at].1;
+            match (child, value) {
+                (Child::Object(node), Json::Object(pairs)) => node.merge(pairs, hasher),
+                (child @ Child::Leaf(_), Json::Object(pairs)) => {
+                    let mut node = Node::default();
+                    node.merge(pairs, hasher);
+                    *child = Child::Object(node);
+                }
+                (Child::Object(_), Json::Leaf(_)) => {}
+                (Child::Leaf(leaf), Json::Leaf(value)) => leaf.add(&value, hasher),
+            }
+        }
+    }
+
+    fn render(&self, out: &mut String) {
+        out.push('{');
+        for (i, (key, child)) in self.keys.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push_str(&json_string(key));
+            out.push(':');
+            match child {
+                Child::Object(node) => node.render(out),
+                Child::Leaf(leaf) => leaf.render(out),
+            }
+        }
+        out.push('}');
+    }
+}
+
+#[derive(Debug)]
+struct Kind {
+    count: usize,
+    first_line: usize,
+    last_line: usize,
+    tree: Node,
+}
+
+/// Every JSON object record of a run, by kind.
+#[derive(Debug)]
+pub struct KeyMap {
+    kinds: Vec<Kind>,
+    kind_of_keys: ahash::AHashMap<String, usize>,
+    records: usize,
+    hasher: ahash::RandomState,
+}
+
+impl Default for KeyMap {
+    fn default() -> Self {
+        KeyMap {
+            kinds: Vec::new(),
+            kind_of_keys: ahash::AHashMap::new(),
+            records: 0,
+            hasher: ahash::RandomState::with_seeds(
+                0x6c65_7373_656e_6365,
+                0x6b65_796d_6170_0001,
+                0x9e37_79b9_7f4a_7c15,
+                0x2545_f491_4f6c_dd1d,
+            ),
+        }
+    }
+}
+
+impl KeyMap {
+    /// Takes the line into its kind when it is a JSON object record, and says
+    /// whether it was.
+    pub fn observe(&mut self, line: &str, line_no: usize) -> bool {
+        if !line.contains('{') {
+            return false;
+        }
+        let Some(pairs) = json_record_of(line) else {
+            return false;
+        };
+        let mut keys: Vec<&str> = pairs.iter().map(|(k, _)| &**k).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        let mut signature = String::new();
+        for key in keys {
+            let _ = write!(signature, "{}:{key}", key.len());
+        }
+        let at = if let Some(&at) = self.kind_of_keys.get(&signature) {
+            at
+        } else {
+            self.kinds.push(Kind {
+                count: 0,
+                first_line: line_no,
+                last_line: line_no,
+                tree: Node::default(),
+            });
+            self.kind_of_keys.insert(signature, self.kinds.len() - 1);
+            self.kinds.len() - 1
+        };
+        let kind = &mut self.kinds[at];
+        kind.count += 1;
+        kind.last_line = line_no;
+        kind.tree.merge(pairs, &self.hasher);
+        self.records += 1;
+        true
+    }
+
+    pub fn records(&self) -> usize {
+        self.records
+    }
+
+    pub fn kinds(&self) -> usize {
+        self.kinds.len()
+    }
+
+    /// The section the map prints before its other lines: a header, then one
+    /// line per kind, most records first.
+    pub fn render(&self, total_lines: usize) -> String {
+        if self.records == 0 {
+            return String::new();
+        }
+        let noun = if self.kinds.len() == 1 {
+            "kind"
+        } else {
+            "kinds"
+        };
+        let mut out = format!(
+            "{} of {total_lines} lines are JSON records, of {} {noun}:\n",
+            self.records,
+            self.kinds.len()
+        );
+        let mut order: Vec<&Kind> = self.kinds.iter().collect();
+        order.sort_by_key(|kind| std::cmp::Reverse(kind.count));
+        for kind in order {
+            let _ = write!(out, "[{}x] L{}", kind.count, kind.first_line);
+            if kind.last_line != kind.first_line {
+                let _ = write!(out, "..L{}", kind.last_line);
+            }
+            out.push(' ');
+            kind.tree.render(&mut out);
+            out.push('\n');
+        }
+        out
+    }
+}
+
+/// What the default map takes from the key map: the section it prints, how
+/// many kinds that section lists, and the ids of the report's groups whose
+/// every member is a JSON record, which the map no longer lists one by one.
+#[derive(Debug, Default)]
+pub struct KeyMapSection {
+    pub text: String,
+    pub kinds: usize,
+    pub hidden_groups: ahash::AHashSet<usize>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn map_of(lines: &[&str]) -> String {
+        let mut map = KeyMap::default();
+        for (i, line) in lines.iter().enumerate() {
+            map.observe(line, i + 1);
+        }
+        map.render(lines.len())
+    }
+
+    fn kind_lines(lines: &[&str]) -> Vec<String> {
+        map_of(lines).lines().skip(1).map(str::to_string).collect()
+    }
+
+    #[test]
+    fn a_prefixed_record_is_a_record_and_plain_text_is_not() {
+        let mut map = KeyMap::default();
+        assert!(map.observe(r#"[pod/a-1/app] {"level":"info","msg":"up"}"#, 1));
+        assert!(map.observe(r#"{"level":"info","msg":"up"}  "#, 2));
+        assert!(!map.observe("plain text {not json}", 3));
+        assert!(!map.observe(r#"{"level":"info"} trailing"#, 4));
+        assert!(!map.observe(r#"["an","array"]"#, 5));
+        assert!(!map.observe(r#"{"open":"never closed""#, 6));
+        assert_eq!(map.records(), 2);
+        assert_eq!(map.kinds(), 1);
+    }
+
+    #[test]
+    fn a_brace_inside_the_prefix_is_passed_over() {
+        let mut map = KeyMap::default();
+        assert!(map.observe(r#"I1201 {worker} ready: {"msg":"go"}"#, 1));
+    }
+
+    #[test]
+    fn an_object_a_message_carries_is_not_a_record() {
+        let mut map = KeyMap::default();
+        assert!(!map.observe(
+            r#"I1201 sync.go:9] "Failed to stop" sandbox={"id":"a1"}"#,
+            1
+        ));
+        assert!(!map.observe(r#"I1201 sync.go:9] "Failed to stop" {"id":"a1"}"#, 2));
+        assert!(!map.observe(r#"loaded config={"id":"a1"}"#, 3));
+        assert!(!map.observe(r#"[pod/a/b]   "limits": {"cpu":"2"}"#, 4));
+        assert!(map.observe(r#"web-1 app[42]: {"id":"a1"}"#, 5));
+        assert_eq!(map.records(), 1);
+    }
+
+    #[test]
+    fn kinds_are_sets_of_top_level_keys_and_print_most_records_first() {
+        let lines = [
+            r#"{"a":1,"b":2}"#,
+            r#"{"c":1}"#,
+            r#"{"b":3,"a":1}"#,
+            r#"{"c":1}"#,
+            r#"{"c":1}"#,
+        ];
+        let out = map_of(&lines);
+        assert_eq!(
+            out,
+            "5 of 5 lines are JSON records, of 2 kinds:\n\
+             [3x] L2..L5 {\"c\":1}\n\
+             [2x] L1..L3 {\"a\":1,\"b\":\"x2\"}\n"
+        );
+    }
+
+    #[test]
+    fn a_kind_of_one_record_names_one_line() {
+        assert_eq!(kind_lines(&[r#"{"a":1}"#]), vec![r#"[1x] L1 {"a":1}"#]);
+    }
+
+    #[test]
+    fn nested_keys_merge_in_first_seen_order_and_an_object_wins_over_a_scalar() {
+        let lines = [
+            r#"{"k":{"z":1,"y":2},"o":"flat"}"#,
+            r#"{"k":{"x":3,"z":1},"o":{"deep":true}}"#,
+            r#"{"k":{"y":2},"o":"flat again"}"#,
+        ];
+        assert_eq!(
+            kind_lines(&lines),
+            vec![r#"[3x] L1..L3 {"k":{"z":1,"y":2,"x":3},"o":{"deep":true}}"#]
+        );
+    }
+
+    #[test]
+    fn a_level_key_shows_its_values_with_counts_most_frequent_first_ties_in_byte_order() {
+        let lines = [
+            r#"{"Level":"warn"}"#,
+            r#"{"Level":"info"}"#,
+            r#"{"Level":"info"}"#,
+            r#"{"Level":"error"}"#,
+            r#"{"Level":"debug"}"#,
+            r#"{"Level":"debug"}"#,
+        ];
+        assert_eq!(
+            kind_lines(&lines),
+            vec![r#"[6x] L1..L6 {"Level":"debug×2|info×2|error×1|warn×1"}"#]
+        );
+    }
+
+    #[test]
+    fn a_level_key_with_one_value_still_shows_its_count() {
+        assert_eq!(
+            kind_lines(&[r#"{"severity":"INFO"}"#, r#"{"severity":"INFO"}"#]),
+            vec![r#"[2x] L1..L2 {"severity":"INFO×2"}"#]
+        );
+    }
+
+    #[test]
+    fn a_level_key_past_twelve_values_counts_them_like_any_key() {
+        let lines: Vec<String> = (0..13).map(|i| format!(r#"{{"lvl":"l{i}"}}"#)).collect();
+        let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+        assert_eq!(kind_lines(&refs), vec![r#"[13x] L1..L13 {"lvl":"x13"}"#]);
+        let twelve: Vec<&str> = refs[..12].to_vec();
+        assert!(kind_lines(&twelve)[0].contains("l0×1|l1×1|l10×1|l11×1|l2×1"));
+    }
+
+    #[test]
+    fn one_short_value_shows_itself_and_a_long_or_varying_one_its_count() {
+        let long = "v".repeat(59);
+        let lines = [
+            format!(
+                r#"{{"s":"same","n":7,"b":false,"z":null,"arr":[1,2],"long":"{long}","msg":"a"}}"#
+            ),
+            format!(
+                r#"{{"s":"same","n":7,"b":false,"z":null,"arr":[1,2],"long":"{long}","msg":"b"}}"#
+            ),
+        ];
+        let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+        assert_eq!(
+            kind_lines(&refs),
+            vec![
+                r#"[2x] L1..L2 {"s":"same","n":7,"b":false,"z":null,"arr":[1,2],"long":"x1","msg":"x2"}"#
+            ]
+        );
+    }
+
+    #[test]
+    fn the_sixty_character_rule_counts_like_the_prototype() {
+        let at_limit = format!("\"{}\"", "a".repeat(58));
+        assert_eq!(spaced_json_chars(&at_limit), 60);
+        assert_eq!(spaced_json_chars("[1,2,3]"), 9);
+        assert_eq!(spaced_json_chars(r#"{"a":1}"#), 8);
+        assert_eq!(spaced_json_chars(r#"["a,b:c"]"#), 9);
+        let shown = map_of(&[&format!(r#"{{"k":{at_limit}}}"#)]);
+        assert!(shown.contains(&at_limit), "{shown}");
+        let over = format!("\"{}\"", "a".repeat(59));
+        assert!(map_of(&[&format!(r#"{{"k":{over}}}"#)]).contains(r#""k":"x1""#));
+    }
+
+    #[test]
+    fn a_value_shown_is_the_value_as_the_log_wrote_it() {
+        assert_eq!(
+            kind_lines(&[
+                r#"{ "ts" : 1787965945.1462533, "a" : [ 1, "x y" ], "e" : "caf\u00e9\n" }"#
+            ]),
+            vec![r#"[1x] L1 {"ts":1787965945.1462533,"a":[1,"x y"],"e":"café\n"}"#]
+        );
+    }
+
+    #[test]
+    fn only_strict_json_is_a_record() {
+        let mut map = KeyMap::default();
+        for not_json in [
+            r#"{"a":01}"#,
+            r#"{"a":1.}"#,
+            r#"{"a":NaN}"#,
+            r"{'a':1}",
+            r#"{"a":1,}"#,
+            r#"{"a":"\x"}"#,
+            r#"{"a":"\ud800"}"#,
+            "{\"a\":\"tab\there\"}",
+            r#"{"a" 1}"#,
+            r#"{"a":tru}"#,
+        ] {
+            assert!(!map.observe(not_json, 1), "{not_json}");
+        }
+        let deep = format!(
+            "{}{}",
+            "{\"a\":".repeat(MAX_DEPTH + 1),
+            "}".repeat(MAX_DEPTH + 1)
+        );
+        assert!(!map.observe(&deep, 1));
+        assert!(map.observe(r#"{"a":-0.5e+3,"b":"\ud83d\ude00","c":[],"d":{}}"#, 1));
+    }
+
+    #[test]
+    fn a_repeated_key_holds_its_last_value_at_its_first_place_as_jq_reads_it() {
+        assert_eq!(
+            kind_lines(&[
+                r#"{"c":"outer","m":1,"c":"inner"}"#,
+                r#"{"c":"x","m":2,"c":"inner"}"#
+            ]),
+            vec![r#"[2x] L1..L2 {"c":"inner","m":"x2"}"#]
+        );
+    }
+
+    #[test]
+    fn a_number_and_its_string_are_two_values() {
+        assert_eq!(
+            kind_lines(&[r#"{"a":1}"#, r#"{"a":"1"}"#]),
+            vec![r#"[2x] L1..L2 {"a":"x2"}"#]
+        );
+    }
+
+    #[test]
+    fn distinct_values_are_exact_to_the_cap_then_a_lower_bound() {
+        let mut map = KeyMap::default();
+        for i in 0..DISTINCT_CAP {
+            map.observe(&format!(r#"{{"id":{i}}}"#), i + 1);
+        }
+        assert!(
+            map.render(DISTINCT_CAP)
+                .contains(&format!(r#""id":"x{DISTINCT_CAP}""#))
+        );
+        map.observe(r#"{"id":0}"#, DISTINCT_CAP + 1);
+        assert!(
+            map.render(DISTINCT_CAP)
+                .contains(&format!(r#""id":"x{DISTINCT_CAP}""#))
+        );
+        map.observe(&format!(r#"{{"id":{DISTINCT_CAP}}}"#), DISTINCT_CAP + 2);
+        assert!(
+            map.render(DISTINCT_CAP)
+                .contains(&format!(r#""id":"x{DISTINCT_CAP}+""#))
+        );
+    }
+
+    #[test]
+    fn no_records_render_nothing() {
+        assert_eq!(map_of(&["plain", "lines"]), "");
+    }
+}

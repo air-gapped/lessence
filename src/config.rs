@@ -77,6 +77,8 @@ pub struct Config {
     pub frame_continuations: bool,
     pub explain: bool,
     pub group_sink: GroupSink,
+    /// The run prints the default map, where JSON records form a key map.
+    pub key_map: bool,
 }
 
 impl Default for Config {
@@ -118,6 +120,7 @@ impl Default for Config {
             frame_continuations: false,
             explain: false,
             group_sink: GroupSink::Render,
+            key_map: false,
         }
     }
 }

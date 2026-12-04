@@ -404,6 +404,8 @@ pub struct PatternFolder {
     json_omitted_values_lower_bound: usize,
     rollup_computer: RollupComputer,
     distill_groups: Vec<DistillGroup>,
+    key_map: Option<crate::keymap::KeyMap>,
+    key_map_groups: ahash::AHashSet<usize>,
     #[cfg(any(test, feature = "test-hooks"))]
     reports_members: bool,
 }
@@ -1892,6 +1894,7 @@ impl PatternFolder {
             }
             _ => LineDetection::GlobalPool,
         };
+        let key_map = config.key_map.then(crate::keymap::KeyMap::default);
 
         Self {
             config,
@@ -1919,6 +1922,8 @@ impl PatternFolder {
             rollup_computer: RollupComputer::with_defaults(),
             sanitizer,
             distill_groups: Vec::new(),
+            key_map,
+            key_map_groups: ahash::AHashSet::new(),
             #[cfg(any(test, feature = "test-hooks"))]
             reports_members: std::env::var_os("LESSENCE_TEST_MEMBERS").is_some_and(|v| v == "1"),
         }
@@ -2633,6 +2638,10 @@ impl PatternFolder {
         normalized_line.level = self
             .stats
             .record_briefing_line(&normalized_line.tokens, &normalized_line.original);
+        if let Some(key_map) = &mut self.key_map {
+            let line_no = location.map_or(self.position_counter, |l| l.line_no);
+            normalized_line.json_record = key_map.observe(&normalized_line.original, line_no);
+        }
         let epoch = self
             .stats
             .record_span(&normalized_line.tokens, &normalized_line.original);
@@ -2643,6 +2652,18 @@ impl PatternFolder {
 
     pub fn set_overview_omitted_error_warn(&mut self, omitted: usize) {
         self.json_omitted_error_warn = omitted;
+    }
+
+    /// The key map's section of the default map, once `finish` has run.
+    pub fn key_map_section(&mut self) -> crate::keymap::KeyMapSection {
+        let Some(key_map) = &self.key_map else {
+            return crate::keymap::KeyMapSection::default();
+        };
+        crate::keymap::KeyMapSection {
+            text: key_map.render(self.stats.total_lines),
+            kinds: key_map.kinds(),
+            hidden_groups: std::mem::take(&mut self.key_map_groups),
+        }
     }
 
     pub fn get_stats(&self) -> &FoldingStats {
