@@ -12,7 +12,7 @@ lists every call with a cost estimate and spends no tokens.
 Every claude call is isolated per the claude-code-ci-harness method: env -i,
 fresh HOME and empty CLAUDE_CONFIG_DIR, --safe-mode, --setting-sources "",
 --strict-mcp-config with an empty server list, hooks disabled,
---permission-mode dontAsk, and only the tools the arm allows. Credentials:
+--permission-mode auto (VE_PERMISSION_MODE overrides), and only the tools the arm allows. Credentials:
 CLAUDE_CODE_OAUTH_TOKEN from the environment or
 ~/.config/lessence/value-eval.env; never an API key.
 """
@@ -64,6 +64,20 @@ ARMS = {
     "S-clip": {"lessence": True, "skill": True, "wrapper": "lessence-clip",
                "forced": "For your first look at the log run `lessence-clip ./{log}.log` (the lessence "
                          "map with each line clipped at {clip} characters), not plain lessence."},
+    "S-keys": {"lessence": True, "skill": True, "wrapper": "lessence-keys",
+               "forced": "For your first look at the log run `lessence-keys ./{log}.log` (JSON records mapped by "
+                         "their keys and message text, the other lines by lessence), not plain lessence."},
+    "S-fields": {"lessence": True, "skill": True, "wrapper": "lessence-fields",
+                 "forced": "For your first look at the log run `lessence-fields ./{log}.log` (JSON records mapped by "
+                           "their keys, few-valued fields and message text, the other lines by lessence), not plain lessence."},
+    "S-shape": {"lessence": True, "skill": True, "wrapper": "lessence-shape",
+                "forced": "For your first look at the log run `lessence-shape ./{log}.log` (each JSON record shown as JSON "
+                          "with its values replaced by their kind, level and message kept, the other lines by lessence), not plain lessence."},
+    "S-shape-bare": {"lessence": True, "skill": True, "wrapper": "lessence-shape-bare",
+                     "forced": "For your first look at the log run `lessence-shape-bare ./{log}.log` (each JSON record shown as JSON "
+                               "with its values replaced by their kind, level and message kept, the other lines by lessence), not plain lessence."},
+    "S-keymap": {"lessence": True, "skill": True, "wrapper": "lessence-keymap",
+                 "forced": "For your first look at the log run `lessence-keymap ./{log}.log`, not plain lessence."},
     "S-stream": {"lessence": True, "skill": True,
                  "forced": "For your first look at the log run `lessence --no-report -q ./{log}.log` "
                            "(the folded lines in log order), not the default map."},
@@ -137,7 +151,7 @@ def claude_args(model, effort, tools, cfg, system_prompt_file=None):
             "--setting-sources", "",
             "--strict-mcp-config", "--mcp-config", str(cfg / "mcp.json"),
             "--settings", str(cfg / "settings.json"),
-            "--permission-mode", "dontAsk",
+            "--permission-mode", os.environ.get("VE_PERMISSION_MODE", "auto"),
             "--tools", ",".join(sorted({t.split("(")[0] for t in tools})),
             "--allowed-tools", *tools, "--disallowed-tools", "mcp__*", "--no-chrome"]
     if effort:
@@ -221,7 +235,7 @@ def from_transcript(path):
 RAW_TOOLS = {"grep", "egrep", "rg", "sed", "awk", "head", "tail"}
 PIPE_SINKS = {"head", "tail", "grep", "egrep", "rg"}
 CUT_SINKS = {"head", "tail", "cut"}
-LESSENCE_PROGS = {"lessence", "lessence-page", "lessence-clip"}
+LESSENCE_PROGS = {"lessence", "lessence-page", "lessence-clip", "lessence-keys", "lessence-fields", "lessence-shape", "lessence-shape-bare", "lessence-keymap"}
 USAGE_KEYS = ["input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]
 
 
@@ -469,6 +483,11 @@ def plan(logs, arms, release, lessence_bin, scratch, runs, tdir):
 WRAPPERS = {  # eval material: each runs the binary under test and reshapes its output
     "lessence-page": ("page.py", '"{real}" --format json "$@" | python3 -I "{bd}/page.py"'),
     "lessence-clip": ("clip.py", '"{real}" "$@" 2>&1 | python3 -I "{bd}/clip.py" ' + str(CLIP_CHARS)),
+    "lessence-keys": ("fields.py", 'python3 -I "{bd}/fields.py" keys "{real}" "$@" 2>&1'),
+    "lessence-fields": ("fields.py", 'python3 -I "{bd}/fields.py" fields "{real}" "$@" 2>&1'),
+    "lessence-shape": ("skeleton.py", 'python3 -I "{bd}/skeleton.py" "{real}" "$@" 2>&1'),
+    "lessence-keymap": ("keymap.py", 'python3 -I "{bd}/keymap.py" "{real}" "$@" 2>&1'),
+    "lessence-shape-bare": ("skeleton.py", 'python3 -I "{bd}/skeleton.py" "{real}" "$1" --bare 2>&1'),
 }
 
 
