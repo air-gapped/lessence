@@ -1,6 +1,23 @@
 # lessence — Complete Flag Reference
 
-Sections: Analysis Modes · Output Control · The saved report · Pattern Control · Security and Limits · Record framing · Diagnosing the fold · Reading a template · CI Integration (exit codes) · Performance · Other · Every flag, from the binary.
+Sections: Other jobs · Analysis Modes · Output Control · The saved report · Pattern Control · Security and Limits · Record framing · Diagnosing the fold · Reading a template · CI Integration (exit codes) · Performance · Other · Every flag, from the binary.
+
+## Other jobs
+
+| Job | Command |
+|---|---|
+| Orientation only, as JSON | `lessence --preflight app.log` |
+| All groups as JSONL for jq | `lessence --format json app.log` |
+| Why two lines split or folded | `lessence --explain app.log` |
+| Compare two periods or pods | `lessence --essence --no-report` on each, then `diff` |
+| Mask hosts and IPs before sharing | `lessence --sanitize host:pseudonym,ip app.log` |
+
+The JSON briefing (`--preflight`, or the `--format json` summary) holds the
+time span, the busiest stretch, the top templates and the token classes. A
+class's `occurrences/distinct` with low distinct (`uuids 1,285/101`) is a
+facet to group by; distinct near occurrences is a per-request id to grep.
+journalctl: one event from many hosts is one event; the hosts are in its
+`HOST` values.
 
 ## Analysis Modes
 

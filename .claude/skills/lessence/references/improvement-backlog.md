@@ -13,13 +13,26 @@ Phase 0/6 for how this file is consumed.
   absent: a third `--skill` topic. The binary prints only SKILL.md and
   flags.md, so a new reference file would not ship; needs a decision to add a
   topic in `src/skill.rs` or to grow flags.md further.
-- **"No recon pass needed" is stated in `when_to_use` and in the intro**
-  (Dim 6) — not cut: the 2026-06-10 choice eval measured the skill with that
-  paragraph in place; absent: a choice-eval rerun to show the cut is free.
+- **The 2026-12-06 trim is not checked by the choice eval** (behaviour, not
+  triggering): absent: a choice-eval rerun on the new description and body.
 - **Opus residual: grep-first on half-known-keyword security triage** —
   choice eval 2026-06-10 (ssh-intrusion scenario): opus still runs
   `grep Accepted` before lessence in 2/3 runs. Defensible; revisit only if
   real sessions show it matters. (carried 2026-11-10)
+
+## Resolved this pass (2026-12-06, trim then improve)
+
+- Trim: description + when_to_use 1,248 → 568 characters. Guard set of 12
+  trigger-evals queries (7 should, 5 should-not), Sonnet 5.5, 3 runs each:
+  12/12 before and after. A 444-character step-3 cut lost "wall of text"
+  (0/3) and was dropped. Neighbour skills scored ≤0.06 similarity, so no
+  sibling queries were added.
+- Improve: SKILL.md 10,265 → 7,731 bytes. The five secondary jobs
+  (--preflight, --format json, --explain, compare, --sanitize), the JSON
+  briefing token hint and the journalctl HOST note moved to flags.md
+  "Other jobs"; briefing and time-stamp detail now point to reading.md;
+  workflow prose tightened. "No recon pass" moved from when_to_use to the
+  body intro. Comparators 3/3 for the new text, low confidence, slight margin.
 
 ## Resolved this pass (2026-11-10)
 
