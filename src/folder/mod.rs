@@ -2682,8 +2682,7 @@ mod template;
 mod timeline;
 mod words;
 
-#[cfg(test)]
-use census::MAX_EVENT_WORDS;
+pub(crate) use census::MAX_EVENT_WORDS;
 use census::{Census, within_plain_word_allowance};
 use members::{Membership, Recording};
 

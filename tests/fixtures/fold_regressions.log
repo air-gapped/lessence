@@ -7636,23 +7636,23 @@ Warning Unhealthy pod/web-0 Readiness probe failed: HTTP probe failed with statu
 [pod/cart-5c8d/api] {"level":"error","msg":"basket lost","basket":"b-1003","items":0}
 [pod/mailer-9a7e/smtp] {"level":"info","msg":"relay ok","relay":"mx-2","wait_ms":12,"attempt":1}
 
-##CASE lessence-qyf5 overview_present=[3x] L1..L4 {"level":"info×2|error×1","msg":"x3","basket":"x3","items":"x3"}
-##WHY a level key shows each value with its count, most frequent first; a message and a many-valued key show how many values they hold
+##CASE lessence-qyf5 overview_present=[3x] L1..L4 {"level":"info×2|error×1","msg":"basket lost×1|basket read×1|basket saved×1","basket":"b-1001×1|b-1002×1|b-1003×1","items":"0×1|1×1|3×1"}
+##WHY a key with few values shows each with its count, most frequent first, the level and the message like any other key
 ##FROM invented order service and mailer records (decision lessence-qyf5)
 [pod/cart-5c8d/api] {"level":"info","msg":"basket saved","basket":"b-1001","items":3}
 [pod/cart-5c8d/api] {"level":"info","msg":"basket read","basket":"b-1002","items":1}
 [pod/mailer-9a7e/smtp] {"level":"warn","msg":"relay slow","relay":"mx-2","wait_ms":840,"attempt":2}
 [pod/cart-5c8d/api] {"level":"error","msg":"basket lost","basket":"b-1003","items":0}
 
-##CASE lessence-qyf5 overview_present=[2x] L1..L3 {"level":"info×1|warn×1","msg":"x2","relay":"mx-2","wait_ms":"x2","tls":true,"peer":{"zone":"eu-north-3","port":"x2"}}
-##WHY a key with one short value shows that value, at any depth; nested objects merge key by key
+##CASE lessence-qyf5 overview_present=[2x] L1..L3 {"level":"info×1|warn×1","msg":"relay ok×1|relay slow×1","relay":"mx-2","wait_ms":"12×1|840×1","tls":true,"peer":{"zone":"eu-north-3","port":"25×1|587×1"}}
+##WHY a key whose one value every record carries shows that value, at any depth; nested objects merge key by key
 ##FROM invented mailer records (decision lessence-qyf5)
 [pod/mailer-9a7e/smtp] {"level":"warn","msg":"relay slow","relay":"mx-2","wait_ms":840,"tls":true,"peer":{"zone":"eu-north-3","port":25}}
 [pod/mailer-9a7e/smtp] {"level":"info","msg":"relay closed","relay":"mx-2"}
 [pod/mailer-9a7e/smtp] {"level":"info","msg":"relay ok","relay":"mx-2","wait_ms":12,"tls":true,"peer":{"zone":"eu-north-3","port":587}}
 
-##CASE lessence-qyf5 overview_present={"ts":"x6","job":"x6","rows":"x6"}
-##WHY a key whose values differ in every record shows its count of values, not one of them
+##CASE lessence-qyf5 overview_present={"ts":"7 values","job":"7 values","rows":"7 values"}
+##WHY a key with more values than the slot cutoff shows how many it holds, not one of them
 ##FROM invented batch exporter records (decision lessence-qyf5)
 {"ts":"2031-02-03T04:05:01Z","job":"export-7781","rows":120}
 {"ts":"2031-02-03T04:05:02Z","job":"export-7782","rows":98}
@@ -7660,6 +7660,7 @@ Warning Unhealthy pod/web-0 Readiness probe failed: HTTP probe failed with statu
 {"ts":"2031-02-03T04:05:04Z","job":"export-7784","rows":7}
 {"ts":"2031-02-03T04:05:05Z","job":"export-7785","rows":61}
 {"ts":"2031-02-03T04:05:06Z","job":"export-7786","rows":300}
+{"ts":"2031-02-03T04:05:07Z","job":"export-7787","rows":5}
 
 ##CASE lessence-qyf5 overview_present=map: 1 kind of JSON record and 2 events below
 ##WHY in a file of plain and JSON lines the JSON records form the key map and the plain lines keep their own map lines
@@ -7683,3 +7684,19 @@ Warning Unhealthy pod/web-0 Readiness probe failed: HTTP probe failed with statu
 E0303 04:05:06.000001    5120 volumes.go:212] "Failed to release volume" claim={"Name":"data-7","Zone":"z1"}
 E0303 04:05:07.000001    5120 volumes.go:212] "Failed to release volume" claim={"Name":"data-8","Zone":"z1"}
 I0303 04:05:08.000001    5120 volumes.go:212] "Released volume" claim={"Name":"data-9","Zone":"z1"}
+
+##CASE lessence-qyf5 overview_present="status":"0×10|127×1|255×1"
+##WHY a rare value a few records carry shows with its count beside the common one, never folded into a count of values
+##FROM invented process exit records: two of twelve exits fail (decision lessence-qyf5, 2026-12-05)
+{"exit":{"binary":"/usr/bin/fetch-ab","status":0},"node":"n-4"}
+{"exit":{"binary":"/usr/bin/fetch-ab","status":0},"node":"n-4"}
+{"exit":{"binary":"/usr/bin/fetch-ab","status":0},"node":"n-4"}
+{"exit":{"binary":"/usr/bin/fetch-ab","status":127},"node":"n-4"}
+{"exit":{"binary":"/usr/bin/fetch-ab","status":0},"node":"n-4"}
+{"exit":{"binary":"/usr/bin/fetch-ab","status":0},"node":"n-4"}
+{"exit":{"binary":"/usr/bin/fetch-ab","status":0},"node":"n-4"}
+{"exit":{"binary":"/usr/bin/fetch-ab","status":0},"node":"n-4"}
+{"exit":{"binary":"/usr/bin/fetch-ab","status":255},"node":"n-4"}
+{"exit":{"binary":"/usr/bin/fetch-ab","status":0},"node":"n-4"}
+{"exit":{"binary":"/usr/bin/fetch-ab","status":0},"node":"n-4"}
+{"exit":{"binary":"/usr/bin/fetch-ab","status":0},"node":"n-4"}

@@ -1,6 +1,6 @@
 ---
 status: in force
-owner_decided: JSON record lines get a key map, not one map line per distinct record; the rule is per line, every other line keeps today's map (2026-12-04); a key with one short value shows the value, a level key shows its values with counts, the message shows only its count of values (2026-12-04)
+owner_decided: JSON record lines get a key map, not one map line per distinct record; the rule is per line, every other line keeps today's map (2026-12-04); every key, the message and the level included, shows its values with counts when it holds 6 or fewer, and how many values it holds when more (2026-12-05)
 open: how to group records whose keys depend on their message (GitLab: 143 kinds); the cap on counting distinct values
 evidence: scripts/value-eval.py scripts/value-eval/keymap.py
 ---
@@ -25,9 +25,23 @@ values it would need are easier to get from the records with a query.
 2. The key map has one line per kind of record (records with the same
    top-level keys): its count, then every key of that kind merged into one
    JSON tree. Each value says how many different values the key holds
-   (`"binary":"x27"`). A key with one value of at most 60 characters shows
-   that value. A level key shows its values with counts
-   (`"level":"info×1336|error×21"`). A message key shows only its count.
+   (`"binary":"x27"`).
+3. Replaced on 2026-12-05 (below): the rule for what each key shows.
+
+## Decided by the owner (2026-12-05)
+
+Every key, the message and the level included, follows one rule. A value
+every record of the kind carries is shown bare. Otherwise a key with 6 or
+fewer different values (the limit at which a slot of the text map splits)
+shows each with its count, `"status":"255×4|127×2"`; a key with more shows
+how many it holds, `"binary":"27 values"`.
+
+The earlier rule hid rare values: on Tetragon `"status":"x2"` hid the exit
+codes 127 and 255 of 6 of 975 exits, and all three lessence runs in the
+full-bank eval left them out of their answer; on etcd `"msg":"x1"` hid the
+text of 8 warnings. A message shown only as a count was proposed in the
+prototype to keep the map small, and accepted with the key map on
+2026-12-04; it is the rule that hid the etcd warning.
 
 ```
 1573 of 1629 lines are JSON records, of 2 kinds:

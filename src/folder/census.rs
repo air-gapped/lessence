@@ -16,7 +16,7 @@ use crate::patterns::LogLine;
 /// recurring words name different events, many name values of one event.
 /// Dev knob: the hidden `LESSENCE_DEV_EVENT_WORDS` overrides it, read once,
 /// so a cutoff sweep needs no rebuild.
-pub(super) const MAX_EVENT_WORDS: usize = 6;
+pub(crate) const MAX_EVENT_WORDS: usize = 6;
 
 fn max_event_words() -> usize {
     static CUTOFF: std::sync::OnceLock<usize> = std::sync::OnceLock::new();

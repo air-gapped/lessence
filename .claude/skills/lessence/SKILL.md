@@ -154,10 +154,11 @@ many hosts is one event; the hosts are in its `HOST` values.
   are on the line (`VARIES=2 ["IPv4"|"IPv6"]`). `∅` counts members with
   nothing there.
 - **JSON records get a key map**, not one line each: `[975x] L1..L1627
-  {"proc":{"binary":"x27","flags":"x6"},"level":"info×960|error×15","cluster":"prod"}`
-  is one kind of record (same top-level keys) with every key it uses.
-  `x27` is how many different values the key holds, a single short value is
-  shown as itself, a level key shows its values with counts. Read the values
+  {"proc":{"binary":"27 values","status":"255×4|127×2"},"level":"info×960|error×15","cluster":"prod"}`
+  is one kind of record (same top-level keys) with every key it uses. A key
+  with 6 or fewer different values shows each with how many records carry it
+  (rare values are signal); a key with more says how many values it holds; a
+  value every record carries is shown bare. Read the values
   from the raw records with jq: `sed 's/^[^{]*//' app.log | jq -c 'select(.level=="error")'`
   (the sed drops a prefix such as `[pod/name/container] `).
 - **Counts on the `variation:` line**: `IPV4=287` is exact, `ip>=64` a lower

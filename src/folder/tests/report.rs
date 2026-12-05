@@ -435,7 +435,7 @@ fn the_key_map_section_holds_the_fed_json_records_and_hides_only_their_groups() 
     assert_eq!(
         section.text,
         "2 of 3 lines are JSON records, of 1 kind:\n\
-         [2x] L1..L3 {\"level\":\"error×1|info×1\",\"msg\":\"x2\",\"n\":\"x2\"}\n"
+         [2x] L1..L3 {\"level\":\"error×1|info×1\",\"msg\":\"cache down×1|cache up×1\",\"n\":\"1×1|2×1\"}\n"
     );
     let ids_where = |json: bool| -> ahash::AHashSet<usize> {
         records

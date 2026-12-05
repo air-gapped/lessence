@@ -54,10 +54,10 @@
       "selected": 0,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 2857,
-      "stdout_bytes_per_group": 357.12,
-      "stdout_tokens": 926,
-      "stdout_tokens_per_group": 115.75,
+      "stdout_bytes": 5613,
+      "stdout_bytes_per_group": 701.62,
+      "stdout_tokens": 2006,
+      "stdout_tokens_per_group": 250.75,
       "total": 0
     },
     "argocd_server_production": {
@@ -69,10 +69,10 @@
       "selected": 1,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 1890,
-      "stdout_bytes_per_group": 630.0,
-      "stdout_tokens": 632,
-      "stdout_tokens_per_group": 210.67,
+      "stdout_bytes": 1895,
+      "stdout_bytes_per_group": 631.67,
+      "stdout_tokens": 628,
+      "stdout_tokens_per_group": 209.33,
       "total": 1
     },
     "cilium_full": {
@@ -99,10 +99,10 @@
       "selected": 13,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 3759,
-      "stdout_bytes_per_group": 268.5,
-      "stdout_tokens": 1280,
-      "stdout_tokens_per_group": 91.43,
+      "stdout_bytes": 3756,
+      "stdout_bytes_per_group": 268.29,
+      "stdout_tokens": 1278,
+      "stdout_tokens_per_group": 91.29,
       "total": 13
     },
     "epyc_7days_journalctl": {
@@ -114,10 +114,10 @@
       "selected": 2777,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 731456,
-      "stdout_bytes_per_group": 263.21,
-      "stdout_tokens": 267435,
-      "stdout_tokens_per_group": 96.23,
+      "stdout_bytes": 732197,
+      "stdout_bytes_per_group": 263.47,
+      "stdout_tokens": 267748,
+      "stdout_tokens_per_group": 96.35,
       "total": 2777
     },
     "harbor_postgres_primary": {
@@ -129,10 +129,10 @@
       "selected": 87,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 16432,
-      "stdout_bytes_per_group": 186.73,
-      "stdout_tokens": 5362,
-      "stdout_tokens_per_group": 60.93,
+      "stdout_bytes": 16588,
+      "stdout_bytes_per_group": 188.5,
+      "stdout_tokens": 5403,
+      "stdout_tokens_per_group": 61.4,
       "total": 87
     },
     "harbor_postgres_replica": {
@@ -174,10 +174,10 @@
       "selected": 1690,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 574351,
-      "stdout_bytes_per_group": 339.25,
-      "stdout_tokens": 209764,
-      "stdout_tokens_per_group": 123.9,
+      "stdout_bytes": 577785,
+      "stdout_bytes_per_group": 341.28,
+      "stdout_tokens": 210850,
+      "stdout_tokens_per_group": 124.54,
       "total": 1690
     },
     "host_fedora_user_journal": {
@@ -189,10 +189,10 @@
       "selected": 1390,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 453888,
-      "stdout_bytes_per_group": 325.83,
-      "stdout_tokens": 163995,
-      "stdout_tokens_per_group": 117.73,
+      "stdout_bytes": 457322,
+      "stdout_bytes_per_group": 328.3,
+      "stdout_tokens": 165098,
+      "stdout_tokens_per_group": 118.52,
       "total": 1390
     },
     "host_pi_dmesg": {
@@ -234,10 +234,10 @@
       "selected": 573,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 219729,
-      "stdout_bytes_per_group": 378.84,
-      "stdout_tokens": 83321,
-      "stdout_tokens_per_group": 143.66,
+      "stdout_bytes": 221357,
+      "stdout_bytes_per_group": 381.65,
+      "stdout_tokens": 84019,
+      "stdout_tokens_per_group": 144.86,
       "total": 573
     },
     "k8s_apiserver_audit": {
@@ -249,10 +249,10 @@
       "selected": 1,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 16853,
-      "stdout_bytes_per_group": 3370.6,
-      "stdout_tokens": 4901,
-      "stdout_tokens_per_group": 980.2,
+      "stdout_bytes": 51528,
+      "stdout_bytes_per_group": 10305.6,
+      "stdout_tokens": 18182,
+      "stdout_tokens_per_group": 3636.4,
       "total": 1
     },
     "k8s_argocd_aux": {
@@ -264,10 +264,10 @@
       "selected": 0,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 3062,
-      "stdout_bytes_per_group": 306.2,
-      "stdout_tokens": 996,
-      "stdout_tokens_per_group": 99.6,
+      "stdout_bytes": 5469,
+      "stdout_bytes_per_group": 546.9,
+      "stdout_tokens": 1921,
+      "stdout_tokens_per_group": 192.1,
       "total": 0
     },
     "k8s_cert_manager": {
@@ -354,10 +354,10 @@
       "selected": 1,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 5782,
-      "stdout_bytes_per_group": 262.82,
-      "stdout_tokens": 1888,
-      "stdout_tokens_per_group": 85.82,
+      "stdout_bytes": 9091,
+      "stdout_bytes_per_group": 413.23,
+      "stdout_tokens": 3428,
+      "stdout_tokens_per_group": 155.82,
       "total": 1
     },
     "k8s_events_all": {
@@ -384,10 +384,10 @@
       "selected": 148,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 209982,
-      "stdout_bytes_per_group": 798.41,
-      "stdout_tokens": 64917,
-      "stdout_tokens_per_group": 246.83,
+      "stdout_bytes": 292605,
+      "stdout_bytes_per_group": 1112.57,
+      "stdout_tokens": 106347,
+      "stdout_tokens_per_group": 404.36,
       "total": 148
     },
     "k8s_gpu_operator": {
@@ -399,10 +399,10 @@
       "selected": 185,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 77086,
-      "stdout_bytes_per_group": 356.88,
-      "stdout_tokens": 25962,
-      "stdout_tokens_per_group": 120.19,
+      "stdout_bytes": 79966,
+      "stdout_bytes_per_group": 370.21,
+      "stdout_tokens": 27003,
+      "stdout_tokens_per_group": 125.01,
       "total": 185
     },
     "k8s_grafana": {
@@ -414,10 +414,10 @@
       "selected": 47,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 14144,
-      "stdout_bytes_per_group": 294.67,
-      "stdout_tokens": 5219,
-      "stdout_tokens_per_group": 108.73,
+      "stdout_bytes": 15856,
+      "stdout_bytes_per_group": 330.33,
+      "stdout_tokens": 5738,
+      "stdout_tokens_per_group": 119.54,
       "total": 47
     },
     "k8s_harbor": {
@@ -459,10 +459,10 @@
       "selected": 4,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 64264,
-      "stdout_bytes_per_group": 4016.5,
-      "stdout_tokens": 18794,
-      "stdout_tokens_per_group": 1174.62,
+      "stdout_bytes": 75397,
+      "stdout_bytes_per_group": 4712.31,
+      "stdout_tokens": 24129,
+      "stdout_tokens_per_group": 1508.06,
       "total": 4
     },
     "k8s_keda": {
@@ -474,10 +474,10 @@
       "selected": 13,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 5711,
-      "stdout_bytes_per_group": 285.55,
-      "stdout_tokens": 1958,
-      "stdout_tokens_per_group": 97.9,
+      "stdout_bytes": 6753,
+      "stdout_bytes_per_group": 337.65,
+      "stdout_tokens": 2254,
+      "stdout_tokens_per_group": 112.7,
       "total": 13
     },
     "k8s_keycloak": {
@@ -489,10 +489,10 @@
       "selected": 281,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 104046,
-      "stdout_bytes_per_group": 368.96,
-      "stdout_tokens": 36839,
-      "stdout_tokens_per_group": 130.63,
+      "stdout_bytes": 104619,
+      "stdout_bytes_per_group": 370.99,
+      "stdout_tokens": 36992,
+      "stdout_tokens_per_group": 131.18,
       "total": 281
     },
     "k8s_kube_state_metrics": {
@@ -519,10 +519,10 @@
       "selected": 18,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 8390,
-      "stdout_bytes_per_group": 419.5,
-      "stdout_tokens": 2992,
-      "stdout_tokens_per_group": 149.6,
+      "stdout_bytes": 8999,
+      "stdout_bytes_per_group": 449.95,
+      "stdout_tokens": 3172,
+      "stdout_tokens_per_group": 158.6,
       "total": 18
     },
     "k8s_metrics_server": {
@@ -564,10 +564,10 @@
       "selected": 100,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 50329,
-      "stdout_bytes_per_group": 493.42,
-      "stdout_tokens": 18910,
-      "stdout_tokens_per_group": 185.39,
+      "stdout_bytes": 50599,
+      "stdout_bytes_per_group": 496.07,
+      "stdout_tokens": 19085,
+      "stdout_tokens_per_group": 187.11,
       "total": 100
     },
     "k8s_openebs": {
@@ -579,10 +579,10 @@
       "selected": 89,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 53617,
-      "stdout_bytes_per_group": 576.53,
-      "stdout_tokens": 18055,
-      "stdout_tokens_per_group": 194.14,
+      "stdout_bytes": 53784,
+      "stdout_bytes_per_group": 578.32,
+      "stdout_tokens": 18140,
+      "stdout_tokens_per_group": 195.05,
       "total": 89
     },
     "k8s_postgres_operator": {
@@ -594,10 +594,10 @@
       "selected": 8,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 5250,
-      "stdout_bytes_per_group": 477.27,
-      "stdout_tokens": 1645,
-      "stdout_tokens_per_group": 149.55,
+      "stdout_bytes": 5933,
+      "stdout_bytes_per_group": 539.36,
+      "stdout_tokens": 1904,
+      "stdout_tokens_per_group": 173.09,
       "total": 8
     },
     "k8s_redis_sentinel": {
@@ -624,10 +624,10 @@
       "selected": 687,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 371852,
-      "stdout_bytes_per_group": 522.26,
-      "stdout_tokens": 151908,
-      "stdout_tokens_per_group": 213.35,
+      "stdout_bytes": 373976,
+      "stdout_bytes_per_group": 525.25,
+      "stdout_tokens": 152767,
+      "stdout_tokens_per_group": 214.56,
       "total": 687
     },
     "k8s_scheduler": {
@@ -654,10 +654,10 @@
       "selected": 15,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 79996,
-      "stdout_bytes_per_group": 4705.65,
-      "stdout_tokens": 23637,
-      "stdout_tokens_per_group": 1390.41,
+      "stdout_bytes": 92122,
+      "stdout_bytes_per_group": 5418.94,
+      "stdout_tokens": 29377,
+      "stdout_tokens_per_group": 1728.06,
       "total": 15
     },
     "k8s_tetragon_cred_ns": {
@@ -669,10 +669,10 @@
       "selected": 0,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 66296,
-      "stdout_bytes_per_group": 22098.67,
-      "stdout_tokens": 19819,
-      "stdout_tokens_per_group": 6606.33,
+      "stdout_bytes": 100487,
+      "stdout_bytes_per_group": 33495.67,
+      "stdout_tokens": 31788,
+      "stdout_tokens_per_group": 10596.0,
       "total": 0
     },
     "k8s_traefik": {
@@ -684,10 +684,10 @@
       "selected": 7,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 8175,
-      "stdout_bytes_per_group": 743.18,
-      "stdout_tokens": 2617,
-      "stdout_tokens_per_group": 237.91,
+      "stdout_bytes": 10327,
+      "stdout_bytes_per_group": 938.82,
+      "stdout_tokens": 3395,
+      "stdout_tokens_per_group": 308.64,
       "total": 7
     },
     "k8s_vllm": {
@@ -699,10 +699,10 @@
       "selected": 11,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 12914,
-      "stdout_bytes_per_group": 391.33,
-      "stdout_tokens": 4695,
-      "stdout_tokens_per_group": 142.27,
+      "stdout_bytes": 27459,
+      "stdout_bytes_per_group": 832.09,
+      "stdout_tokens": 10350,
+      "stdout_tokens_per_group": 313.64,
       "total": 11
     },
     "kubectl_events": {
@@ -774,10 +774,10 @@
       "selected": 20,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 7021,
-      "stdout_bytes_per_group": 334.33,
-      "stdout_tokens": 2278,
-      "stdout_tokens_per_group": 108.48,
+      "stdout_bytes": 7279,
+      "stdout_bytes_per_group": 346.62,
+      "stdout_tokens": 2438,
+      "stdout_tokens_per_group": 116.1,
       "total": 20
     },
     "nas_dmesg": {
@@ -864,10 +864,10 @@
       "selected": 21,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 7136,
-      "stdout_bytes_per_group": 324.36,
-      "stdout_tokens": 2339,
-      "stdout_tokens_per_group": 106.32,
+      "stdout_bytes": 7301,
+      "stdout_bytes_per_group": 331.86,
+      "stdout_tokens": 2440,
+      "stdout_tokens_per_group": 110.91,
       "total": 21
     },
     "security_attacks": {
@@ -879,10 +879,10 @@
       "selected": 35,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 10290,
-      "stdout_bytes_per_group": 285.83,
-      "stdout_tokens": 3523,
-      "stdout_tokens_per_group": 97.86,
+      "stdout_bytes": 10538,
+      "stdout_bytes_per_group": 292.72,
+      "stdout_tokens": 3654,
+      "stdout_tokens_per_group": 101.5,
       "total": 35
     },
     "synthetic": {
@@ -939,10 +939,10 @@
       "selected": 162,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 59125,
-      "stdout_bytes_per_group": 339.8,
-      "stdout_tokens": 21494,
-      "stdout_tokens_per_group": 123.53,
+      "stdout_bytes": 59979,
+      "stdout_bytes_per_group": 344.71,
+      "stdout_tokens": 21945,
+      "stdout_tokens_per_group": 126.12,
       "total": 162
     },
     "usw_dmesg": {
@@ -999,8 +999,8 @@
       "selected": 1,
       "stderr_bytes": 0,
       "stderr_tokens": 0,
-      "stdout_bytes": 1649,
-      "stdout_bytes_per_group": 824.5,
+      "stdout_bytes": 1661,
+      "stdout_bytes_per_group": 830.5,
       "stdout_tokens": 537,
       "stdout_tokens_per_group": 268.5,
       "total": 1
