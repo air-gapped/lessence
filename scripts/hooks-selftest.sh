@@ -4,6 +4,12 @@
 #
 #   scripts/hooks-selftest.sh
 set -euo pipefail
+# Run from a git hook, GIT_DIR names the real repository, and the scratch repositories'
+# git -C commands below would act on it (from a worktree it is an absolute path).
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
+# Every mktemp below lands in one directory, removed however the run ends.
+TMPDIR=$(mktemp -d); export TMPDIR
+trap 'rm -rf "$TMPDIR"' EXIT
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
