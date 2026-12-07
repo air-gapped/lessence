@@ -55,7 +55,7 @@ def log_lines(log):
 def taker(r):
     """The template of the printed line that takes the plant in the whole log, or None."""
     lines = log_lines(r['log']); orig = first = r['planted'].replace(r['now'], r['was'], 1)
-    with tempfile.NamedTemporaryFile('w', suffix='.log', delete=False, dir=os.environ.get('TMPDIR')) as f:
+    with tempfile.NamedTemporaryFile('w', suffix='.log', delete=False) as f:
         done = False
         for l in lines:
             f.write(l + '\n')

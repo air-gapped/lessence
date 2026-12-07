@@ -6,7 +6,7 @@ values the key holds ("x27"); a key with one short value shows that value; a
 level key shows its values with counts. Lines that are not JSON records go
 through lessence, with every JSON line replaced by one marker line so line
 numbers stay the raw log's."""
-import collections, json, re, subprocess, sys, tempfile
+import collections, json, os, re, subprocess, sys, tempfile
 
 real, path = sys.argv[1], sys.argv[2]
 START = re.compile(r"^[^{]*(\{.*)$")
@@ -50,4 +50,7 @@ sys.stdout.flush()
 if len(plain) > n:
     with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False) as t:
         t.write("\n".join(plain) + "\n")
-    subprocess.run([real, t.name] + sys.argv[3:])
+    try:
+        subprocess.run([real, t.name] + sys.argv[3:])
+    finally:
+        os.unlink(t.name)

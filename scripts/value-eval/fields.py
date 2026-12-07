@@ -6,7 +6,7 @@ field that holds 2..6 different values in the log, a 3-digit status field
 read as its class (2xx, 5xx). Lines that are not JSON records go through
 lessence unchanged, with every JSON line replaced by one marker line so the
 line numbers stay the raw log's."""
-import collections, json, re, subprocess, sys, tempfile
+import collections, json, os, re, subprocess, sys, tempfile
 
 mode, real, path = sys.argv[1], sys.argv[2], sys.argv[3]
 PREFIX = re.compile(r'^(\[[^\]]*\] )?(\{.*)$')
@@ -70,4 +70,7 @@ print("--- the other lines, folded by lessence (JSON records appear as one marke
 sys.stdout.flush()
 with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False) as t:
     t.write("\n".join(plain) + "\n")
-subprocess.run([real, t.name] + sys.argv[4:])
+try:
+    subprocess.run([real, t.name] + sys.argv[4:])
+finally:
+    os.unlink(t.name)

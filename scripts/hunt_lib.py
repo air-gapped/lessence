@@ -59,8 +59,8 @@ def invent(lines, extra=()):
             words += [lab for lab in m.group(1).split('.')[:-1] if len(lab) >= 3 and lab.lower() not in ('www', 'api')]
     with tempfile.NamedTemporaryFile('w', suffix='.log', delete=False) as f: f.write('\n'.join(lines) + '\n')
     with tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False) as v: v.write('\n'.join(words) + '\n')
-    r = subprocess.run([BIN, '--anonymize', '--anonymize-words', v.name, '--seed', str(SEED), f.name], capture_output=True, text=True)
-    os.unlink(f.name); os.unlink(v.name)
+    try: r = subprocess.run([BIN, '--anonymize', '--anonymize-words', v.name, '--seed', str(SEED), f.name], capture_output=True, text=True)
+    finally: os.unlink(f.name); os.unlink(v.name)
     return r.stdout.splitlines() if r.returncode == 0 else None
 
 QUESTION = ('Do the words that differ name a different happening (a different action, outcome, state or kind of message), '

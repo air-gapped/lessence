@@ -173,7 +173,7 @@ def same_template(plants):
     kind (HTTP 200 -> 100 is another status class, a date can stop reading as one); such a plant
     tests the detector, not the fold, so it is left out. Each plant follows its original line, so
     it starts a group of its own exactly when its template changed."""
-    with tempfile.NamedTemporaryFile('w', suffix='.log', delete=False, dir=os.environ.get('TMPDIR')) as f:
+    with tempfile.NamedTemporaryFile('w', suffix='.log', delete=False) as f:
         for g, p in plants: f.write(g['first']['line'] + '\n' + p['line'] + '\n')
     try: firsts = {g['first']['line'] for g in run(f.name, '--threshold', '100')}
     finally: os.unlink(f.name)
@@ -223,7 +223,7 @@ def one_round(path, name, plants, recheck=True):
     if lines and lines[-1] == '': lines.pop()
     after = collections.defaultdict(list)
     for g, p in plants: after[g['first']['line_no']].append(p['line'])
-    with tempfile.NamedTemporaryFile('w', suffix='.log', delete=False, dir=os.environ.get('TMPDIR')) as f:
+    with tempfile.NamedTemporaryFile('w', suffix='.log', delete=False) as f:
         for i, l in enumerate(lines, 1):
             f.write(l + '\n')
             for extra in after.get(i, ()): f.write(extra + '\n')

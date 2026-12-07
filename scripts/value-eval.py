@@ -505,7 +505,7 @@ def stage(call):
             w.chmod(0o755)
 
 
-def score_log(log, model, answers, scratch, token):
+def score_log(log, model, answers, scratch, token, tdir):
     """Blind scoring in shuffled batches of SETS_PER_SCORER; the set-letter to
     arm map stays in this process, never on disk. answers: (arm, run, text, transcript)."""
     order = answers[:]
@@ -523,7 +523,7 @@ def score_log(log, model, answers, scratch, token):
             (wd / f"calls-{letter}.md").write_text(call_summary(tpath, log))
         call = {"id": f"{log}/{model}/score{n}", "model": SCORER["model"], "effort": SCORER["effort"],
                 "tools": SCORER_TOOLS, "workdir": str(wd),
-                "transcript": str(Path(scratch) / "transcripts" / f"{log}-{model}-score{n}.ndjson"),
+                "transcript": str(Path(tdir) / f"{log}-{model}-score{n}.ndjson"),
                 "prompt": SCORER_PROMPT.format(log=log)}
         res = run_claude(call, token)
         blocks = re.findall(r"```json\s*(\{.*?\})\s*```", res["text"], re.S)
@@ -616,9 +616,10 @@ def main():
     if not logs or missing:
         die(f"bank incomplete: logs={logs} missing key or original={missing}")
 
+    # the work dirs hold copies of the logs and go when the run ends (script_limits); transcripts stay
     scratch = tempfile.mkdtemp(prefix="lessence-value-eval-")
-    tdir = Path(a.reuse_transcripts).expanduser().resolve() if a.reuse_transcripts else Path(scratch) / "transcripts"
-    tdir.mkdir(parents=True, exist_ok=True)
+    tdir = (Path(a.reuse_transcripts).expanduser().resolve() if a.reuse_transcripts
+            else ENV_PARENT.parent / "runs" / time.strftime("%Y-%m-%dT%H%M%SZ", time.gmtime()) / "transcripts")
     calls = plan(logs, arms, a.release, a.lessence, scratch, a.runs, tdir)
     reused = {c["id"]: r for c in calls if a.reuse_transcripts and (r := from_transcript(c["transcript"]))}
     solver_models = sorted({c["model"] for c in calls})
@@ -643,6 +644,7 @@ def main():
         shutil.rmtree(scratch)
         return 0
 
+    tdir.mkdir(parents=True, exist_ok=True)
     if not Path(a.lessence).is_file():
         die(f"lessence binary not found: {a.lessence} (build it, or pass --lessence)")
     token = oauth_token()
@@ -663,7 +665,7 @@ def main():
             decisive = decisive_lines(log)
             mine = [(c["arm"], c["run"], r["text"], c["transcript"]) for c, r in answers.values()
                     if c["log"] == log and c["model"] == m]
-            verdicts, by_set, errs = score_log(log, m, mine, scratch, token)
+            verdicts, by_set, errs = score_log(log, m, mine, scratch, token, tdir)
             key_errors += [f"{log}: {e}" for e in errs]
             for sid, (arm, run) in by_set.items():
                 v = verdicts[sid]

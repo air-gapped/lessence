@@ -6,7 +6,7 @@ by lessence. Records with the same result are one line, with count and first
 and last line. Lines that are not JSON records go through lessence as they
 are; JSON lines are replaced there by one marker line so line numbers stay
 the raw log's."""
-import collections, json, re, subprocess, sys, tempfile
+import collections, json, os, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 real, path = sys.argv[1], sys.argv[2]
@@ -74,4 +74,7 @@ print("--- the other lines, folded by lessence (JSON records appear as one marke
 sys.stdout.flush()
 with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False) as t:
     t.write("\n".join(plain) + "\n")
-subprocess.run([real, t.name] + sys.argv[3:])
+try:
+    subprocess.run([real, t.name] + sys.argv[3:])
+finally:
+    os.unlink(t.name)
