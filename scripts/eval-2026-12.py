@@ -23,16 +23,19 @@ ve = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ve)
 
 SOLVER = {"model": "claude-sonnet-5-5", "effort": "medium"}
-SCORER = {"model": "claude-opus-5-5", "effort": None}
+SCORERS_SPEC = [{"model": "claude-opus-5-5", "effort": None}, {"model": "claude-sonnet-5-5", "effort": "high"}]
+SCORER = SCORERS_SPEC[0]
+CLAUDE_HOME = Path.home() / ".local" / "share" / "claude"
+TIMEOUT_S = 1800
 TYPES = ["root-cause", "change", "count", "rare"]
 SETS_PER_BATCH = 8
-SCORERS = 2
 RETRIES = 2
 
 ARMS = {
     "R": {"lessence": False},
     "L": {"lessence": True},
     "L0": {"lessence": True},
+    "C": {"lessence": False, "guide": "guide-c.md"},
 }
 
 SOLVER_PROMPT = """You are investigating the log file ./{log}.log in this directory.
@@ -48,7 +51,7 @@ SCORER_PROMPT = """You are grading answer sets to questions about the log ./{log
 The questions are ./questions.md, the answer key is ./key.md (with the shell commands that prove it),
 the answer sets are ./set-*.md. Each set was written by a different, anonymous solver.
 
-Score each of the 8 questions as 0, 0.5 or 1 using the key's key items and scoring rule. Judge only
+Score each of the {n} questions as 0, 0.5 or 1 using the key's key items and scoring rule. Judge only
 whether the facts are right and complete; ignore style, length and wording. When a set states a fact
 the key does not cover, or a set and the key disagree, check it by shell on the log (grep, awk, sed,
 wc, sort, uniq, head, tail are available). If the key itself is wrong, grade by what the log shows and
@@ -57,24 +60,37 @@ say so under key_errors.
 A false claim is a statement of fact that the log contradicts (a wrong count beyond the key's
 tolerance, a wrong time, an event that does not happen, an absence that is not true).
 
+Some solvers had only plain text tools; others also had a log-summarising tool. For each set, guess
+which ("tool_guess": "summariser", "plain" or "unsure"). The guess does not affect the grades.
+
 End your reply with exactly one fenced json block:
-{{"sets": {{"A": {{"q": [8 scores in question order], "false_claims": n, "false_claim_list": ["..."]}}, ...}},
-"key_errors": ["..."]}}
+{{"sets": {{"A": {{"q": [{n} scores in question order], "false_claims": n, "false_claim_list": ["..."],
+"tool_guess": "..."}}, ...}}, "key_errors": ["..."]}}
 """
 
+NUM = r"\d[\d,]*"
 LEAK = [
     (re.compile(r"(?i)\blessence\b"), "[tool]"),
     (re.compile(r"(?i)\b(grep|egrep|rg|awk|sed|jq|uniq|wc|sort|head|tail|cut)\b(?=[ \t]+-|\s*\||\s+'|\s+\")"), "[tool]"),
-    (re.compile(r"\[(\d[\d,]*)x\]"), r"\1 times"),
-    (re.compile(r"\bL(\d{1,9})(?:\.\.L?(\d{1,9}))?\b"), lambda m: f"line {m.group(1)}" + (f"-{m.group(2)}" if m.group(2) else "")),
-    (re.compile(r"<(?:VARIES|[A-Z][A-Z0-9_]{1,20})>"), "..."),
     (re.compile(r"[▁▂▃▄▅▆▇█]+"), ""),
-    (re.compile(r"(?i)\b(?:the )?(?:folded |lessence )?(?:map|overview|briefing)\b(?= (?:shows|lists|says|reports|has|groups))"), "the log"),
+    (re.compile(r"<(?:VARIES|[A-Z][A-Z0-9_]{1,20})(?::[^>]*)?>"), "…"),
+    # counts: [504x], 504x, ×504, x504 -> "504 times"
+    (re.compile(r"\[(" + NUM + r")x\]"), r"\1 times"),
+    (re.compile(r"\b(" + NUM + r")x\b"), r"\1 times"),
+    (re.compile(r"×\s?(" + NUM + r")\b"), r" \1 times"),
+    # line references: L12, L12..L40, L12-L40, line 12–line 40, lines 12-40 -> "line 12" / "lines 12–40"
+    (re.compile(r"\bL(\d+)\b"), r"line \1"),
+    (re.compile(r"(?i)\blines? (\d+)\s*(?:\.\.|[–—-]|to)\s*(?:lines? )?(\d+)\b"), r"lines \1–\2"),
+    (re.compile(r"(?i)\blines (\d+)\b(?!–)"), r"line \1"),
+    (re.compile(r"(?i)\bline (\d+)((?:, line \d+)+)"), lambda m: "lines " + m.group(1) + m.group(2).replace(", line ", ", ")),
+    (re.compile(r"(?i)\b(the |this |lessence's )?(folded |ranked )?(map|headline|overview|briefing|template|placeholder|fold(ed|s)?|one-off runs?|dominant:|moments:)\b"), "the log"),
+    (re.compile(r"(?i)\b(event )?(group|section)s?\b"), "entries"),
 ]
 
 
 def redact(text):
-    """Answer text with the marks of the tool that produced it removed, so a scorer cannot tell arms apart."""
+    """Answer text with the marks of the tool that produced it removed and line and count notation
+    put in one form, so a scorer cannot tell arms apart."""
     for rx, rep in LEAK:
         text = rx.sub(rep, text)
     return text
@@ -97,11 +113,13 @@ def plan(bank, logs, arms, bins, runs, scratch, tdir):
         questions = (bank / log / "questions.md").read_text()
         for arm in arms:
             spec = ARMS[arm]
-            skill_file = None
+            system = None
             if spec["lessence"]:
                 skill = subprocess.run([bins[arm], "--skill"], capture_output=True, text=True).stdout
-                skill_file = Path(scratch) / f"skill-{arm}.md"
-                skill_file.write_text(skill)
+                system = Path(scratch) / f"skill-{arm}.md"
+                system.write_text(skill)
+            elif spec.get("guide"):
+                system = ve.EVAL_DIR / spec["guide"]
             tools = ve.BASE_TOOLS + (ve.LESSENCE_TOOLS if spec["lessence"] else [])
             for run in range(1, runs + 1):
                 calls.append({
@@ -110,7 +128,7 @@ def plan(bank, logs, arms, bins, runs, scratch, tdir):
                     "workdir": tempfile.mkdtemp(prefix="e12-", dir=scratch),
                     "transcript": str(tdir / f"{log}-{arm}{run}.ndjson"),
                     "prompt": SOLVER_PROMPT.format(log=log, questions=questions),
-                    "system_prompt_file": str(skill_file) if skill_file else None,
+                    "system_prompt_file": str(system) if system else None,
                     "files": [str(bank / log / f"{log}.log")] + ([bins[arm]] if spec["lessence"] else []),
                     "bin_dir": tempfile.mkdtemp(prefix="e12-bin-", dir=scratch) if spec["lessence"] else None,
                 })
@@ -119,81 +137,198 @@ def plan(bank, logs, arms, bins, runs, scratch, tdir):
 
 def stage(call):
     shutil.copy2(call["files"][0], Path(call["workdir"]) / Path(call["files"][0]).name)
+    if call.get("system_prompt_file"):
+        shutil.copy2(call["system_prompt_file"], Path(call["bin_dir"] or call["workdir"]).parent
+                     / f"sys-{Path(call['workdir']).name}.md")
+        call["system_prompt_file"] = str(Path(call["bin_dir"] or call["workdir"]).parent
+                                         / f"sys-{Path(call['workdir']).name}.md")
     if call.get("bin_dir"):
         shutil.copy2(call["files"][1], Path(call["bin_dir"]) / "lessence")
 
 
-def solve(call, token):
-    """One solver run; an infrastructure failure (no result event) is retried, a real answer is final."""
-    err = None
-    for attempt in range(RETRIES + 1):
+def run_claude(call, token):
+    """ve.run_claude inside a bubblewrap sandbox: the home directory and /tmp are empty except the
+    run's own environment, working directory, binary directory and the Claude Code install, so a
+    solver or scorer cannot reach the bank, keys, other runs or transcripts. Returns
+    (result or None, raw stdout, timed_out)."""
+    cli = os.path.realpath(shutil.which("claude") or ve.die("claude not found on PATH"))
+    ve.ENV_PARENT.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="ve-env-", dir=ve.ENV_PARENT) as envdir:
+        env_root = Path(envdir)
+        for d in ["home", "config", "xdg-config", "xdg-data", "xdg-state", "xdg-cache", "tmp"]:
+            (env_root / d).mkdir()
+        (env_root / "mcp.json").write_text('{"mcpServers":{}}\n')
+        (env_root / "settings.json").write_text('{"disableAllHooks":true}\n')
+        env = {
+            "HOME": f"{envdir}/home", "CLAUDE_CONFIG_DIR": f"{envdir}/config",
+            "XDG_CONFIG_HOME": f"{envdir}/xdg-config", "XDG_DATA_HOME": f"{envdir}/xdg-data",
+            "XDG_STATE_HOME": f"{envdir}/xdg-state", "XDG_CACHE_HOME": f"{envdir}/xdg-cache",
+            "TMPDIR": f"{envdir}/tmp",
+            "PATH": ":".join(([call["bin_dir"]] if call.get("bin_dir") else [])
+                             + [os.path.dirname(cli), "/usr/local/bin", "/usr/bin", "/bin"]),
+            "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "TERM": "dumb", "NO_COLOR": "1", "CI": "1",
+            "CLAUDE_CODE_SKIP_PROMPT_HISTORY": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+            "DISABLE_TELEMETRY": "1", "DISABLE_ERROR_REPORTING": "1",
+            "ANTHROPIC_API_KEY": "", "CLAUDE_CODE_OAUTH_TOKEN": token,
+        }
+        args = ve.claude_args(call["model"], call["effort"], call["tools"], env_root, call.get("system_prompt_file"))
+        box = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+               "--tmpfs", str(Path.home()), "--tmpfs", "/tmp", "--tmpfs", "/var/tmp", "--tmpfs", "/run/user",
+               "--tmpfs", "/mnt", "--tmpfs", "/media", "--tmpfs", "/run/media", "--unshare-pid",
+               "--ro-bind", str(CLAUDE_HOME), str(CLAUDE_HOME),
+               "--bind", envdir, envdir, "--bind", call["workdir"], call["workdir"]]
+        if call.get("bin_dir"):
+            box += ["--ro-bind", call["bin_dir"], call["bin_dir"]]
+        if call.get("system_prompt_file"):
+            box += ["--ro-bind", call["system_prompt_file"], call["system_prompt_file"]]
+        box += ["--die-with-parent", "--chdir", call["workdir"], "--"]
+        timed_out = False
         try:
-            r = ve.run_claude(call, token)
-            r["attempts"] = attempt + 1
-            return r
-        except Exception as e:  # noqa: BLE001  timeouts and missing result events
-            err = str(e)
-    return {"text": "", "tokens": None, "tokens_io": None, "tokens_cache": None, "seconds": None,
-            "failed": err, "attempts": RETRIES + 1}
+            p = subprocess.run([*box, cli, *args], input=call["prompt"], cwd=call["workdir"], env=env,
+                               capture_output=True, text=True, timeout=TIMEOUT_S)
+            out = p.stdout
+        except subprocess.TimeoutExpired as e:
+            timed_out = True
+            out = e.stdout.decode() if isinstance(e.stdout, bytes) else (e.stdout or "")
+    Path(call["transcript"]).parent.mkdir(parents=True, exist_ok=True)
+    Path(call["transcript"]).write_text(out)
+    result = None
+    for line in out.splitlines():
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if ev.get("type") == "result":
+            result = ev
+    return result, out, timed_out
+
+
+def _assistant_events(out):
+    n = 0
+    for line in out.splitlines():
+        try:
+            n += json.loads(line).get("type") == "assistant"
+        except ValueError:
+            pass
+    return n
+
+
+def solve(call, token):
+    """One solver run. Retried only on an infrastructure failure: the model never produced a message
+    (API or transport error). A timeout or an error after the model started is final (intention to
+    treat): its answer is whatever final text exists, usually none, and scores 0."""
+    attempts = 0
+    while True:
+        attempts += 1
+        result, out, timed_out = run_claude(call, token)
+        infra = not timed_out and _assistant_events(out) == 0
+        if infra and attempts <= RETRIES:
+            continue
+        text = (result or {}).get("result") or ""
+        text = "" if (result or {}).get("is_error") else text
+        return {"text": text, "attempts": attempts,
+                "timed_out": timed_out, "failed": None if text.strip() else
+                ("timeout" if timed_out else "infrastructure" if infra else "no answer"),
+                "seconds": float(TIMEOUT_S) if timed_out else round(((result or {}).get("duration_ms") or 0) / 1000, 1) or None}
 
 
 def usage(path):
     """Token use of a transcript: total processed (in + out + cache write + cache read) and cost-weighted
-    input-equivalent (in + 5 out + 1.25 cache write + 0.1 cache read)."""
-    tot = {k: 0 for k in ve.USAGE_KEYS}
+    input-equivalent (in + 5 out + 1.25 cache write + 0.1 cache read). From the result event, or, when a
+    run ended without one, summed over its assistant messages (each message id once)."""
+    tot, final, seen = {k: 0 for k in ve.USAGE_KEYS}, None, set()
     for line in Path(path).read_text().splitlines() if Path(path).is_file() else []:
         try:
             ev = json.loads(line)
         except ValueError:
             continue
         if ev.get("type") == "result":
-            u = ev.get("usage") or {}
-            tot = {k: u.get(k, 0) or 0 for k in ve.USAGE_KEYS}
+            final = {k: (ev.get("usage") or {}).get(k, 0) or 0 for k in ve.USAGE_KEYS}
+        elif ev.get("type") == "assistant":
+            msg = ev.get("message") or {}
+            if msg.get("id") not in seen:
+                seen.add(msg.get("id"))
+                for k in ve.USAGE_KEYS:
+                    tot[k] += (msg.get("usage") or {}).get(k, 0) or 0
+    partial = final is None
+    if partial:  # stream events carry only part of output_tokens: estimate output from the text written
+        chars = 0
+        for line in Path(path).read_text().splitlines() if Path(path).is_file() else []:
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            if ev.get("type") == "assistant":
+                for b in (ev.get("message") or {}).get("content") or []:
+                    if isinstance(b, dict):
+                        chars += len(b.get("text") or b.get("thinking") or json.dumps(b.get("input") or ""))
+        tot["output_tokens"] = max(tot["output_tokens"], chars // 4)
+    tot = final or tot
     total = sum(tot.values())
     weighted = (tot["input_tokens"] + 5 * tot["output_tokens"] + 1.25 * tot["cache_creation_input_tokens"]
                 + 0.1 * tot["cache_read_input_tokens"])
-    return {"tokens_total": total, "tokens_weighted": round(weighted), **tot}
+    return {"tokens_total": total, "tokens_weighted": round(weighted), "usage_partial": partial, **tot}
 
 
-def score_log(bank, log, sets, scratch, token, tdir, seed):
-    """sets: [(set_key, text)]. Every set is graded by SCORERS scorers, each over its own shuffle and
-    batching; the set-key map never reaches the scorer's directory. Returns {set_key: [verdict, ...]}."""
-    out = {k: [] for k, _ in sets}
-    key_errors = []
-    for s in range(SCORERS):
+def stratified_batches(sets, rng):
+    """Batches of at most SETS_PER_BATCH whose arm mix is as even as the counts allow, each shuffled."""
+    by_arm = {}
+    for k, arm, text in sets:
+        by_arm.setdefault(arm, []).append((k, arm, text))
+    for v in by_arm.values():
+        rng.shuffle(v)
+    order = []
+    while any(by_arm.values()):
+        for arm in sorted(by_arm, key=lambda a: rng.random()):
+            if by_arm[arm]:
+                order.append(by_arm[arm].pop())
+    n = -(-len(order) // SETS_PER_BATCH)
+    k = -(-len(order) // n)
+    batches = [order[i * k:(i + 1) * k] for i in range(n)]
+    for b in batches:
+        rng.shuffle(b)
+    return batches
+
+
+def score_log(bank, log, sets, scratch, token, tdir, seed, nq):
+    """sets: [(set_key, arm, text)]. Every set is graded by each scorer of SCORERS_SPEC (different models),
+    each over its own stratified shuffle; arm labels never reach the scorer's directory.
+    Returns ({set_key: [verdict per scorer]}, key_errors, guesses)."""
+    out = {k: [] for k, _, _ in sets}
+    key_errors, guesses = [], []
+    for s, spec in enumerate(SCORERS_SPEC):
         rng = random.Random(f"{seed}/{log}/{s}")
-        order = sets[:]
-        rng.shuffle(order)
-        for b in range(0, len(order), SETS_PER_BATCH):
-            batch = order[b:b + SETS_PER_BATCH]
+        for b, batch in enumerate(stratified_batches(sets, rng)):
             letters = [chr(ord("A") + i) for i in range(len(batch))]
             wd = Path(tempfile.mkdtemp(prefix="e12-score-", dir=scratch))
             shutil.copy2(bank / log / f"{log}.log", wd / f"{log}.log")
             shutil.copy2(bank / log / "key.md", wd / "key.md")
             shutil.copy2(bank / log / "questions.md", wd / "questions.md")
-            for letter, (_, text) in zip(letters, batch):
+            for letter, (_, _, text) in zip(letters, batch):
                 (wd / f"set-{letter}.md").write_text(text if text.strip() else "(no answer)")
-            call = {"id": f"{log}/score{s}-{b // SETS_PER_BATCH}", "model": SCORER["model"], "effort": SCORER["effort"],
+            call = {"id": f"{log}/score{s}-{b}", "model": spec["model"], "effort": spec["effort"],
                     "tools": ve.SCORER_TOOLS, "workdir": str(wd),
-                    "transcript": str(tdir / f"{log}-score{s}-{b // SETS_PER_BATCH}.ndjson"),
-                    "prompt": SCORER_PROMPT.format(log=log)}
+                    "transcript": str(tdir / f"{log}-score{s}-{b}.ndjson"),
+                    "prompt": SCORER_PROMPT.format(log=log, n=nq)}
             verdict = None
             for _ in range(RETRIES + 1):
+                result, _, _ = run_claude(call, token)
                 try:
-                    res = ve.run_claude(call, token)
-                    blocks = re.findall(r"```json\s*(\{.*?\})\s*```", res["text"], re.S)
-                    verdict = json.loads(blocks[-1])
-                    if all(letter in verdict["sets"] for letter in letters):
+                    blocks = re.findall(r"```json\s*(\{.*?\})\s*```", (result or {}).get("result") or "", re.S)
+                    v = json.loads(blocks[-1])
+                    if all(letter in v["sets"] and len(v["sets"][letter]["q"]) == nq
+                           and all(float(x) in (0, 0.5, 1) for x in v["sets"][letter]["q"]) for letter in letters):
+                        verdict = v
                         break
-                except Exception as e:  # noqa: BLE001
+                except (IndexError, ValueError, KeyError, TypeError) as e:
                     print(f"scorer retry {call['id']}: {e}", file=sys.stderr)
-                verdict = None
             if verdict is None:
-                raise RuntimeError(f"{call['id']}: no usable scorer verdict")
-            key_errors += verdict.get("key_errors", [])
-            for letter, (k, _) in zip(letters, batch):
+                raise RuntimeError(f"{call['id']}: no valid scorer verdict")
+            key_errors += [f"scorer{s}: {e}" for e in verdict.get("key_errors", [])]
+            for letter, (k, arm, _) in zip(letters, batch):
                 out[k].append(verdict["sets"][letter])
-    return out, key_errors
+                guesses.append({"scorer": s, "arm": arm, "guess": verdict["sets"][letter].get("tool_guess")})
+    return out, key_errors, guesses
 
 
 def run(a):
@@ -231,8 +366,9 @@ def run(a):
             r = f.result()
             st = ve.tool_stats(c["transcript"], c["log"])
             row = {"id": c["id"], "log": c["log"], "arm": c["arm"], "run": c["run"], "text": r["text"],
-                   "failed": r.get("failed"), "attempts": r.get("attempts"), "seconds": r.get("seconds"),
-                   **usage(c["transcript"]), **st}
+                   "failed": r.get("failed"), "timed_out": r.get("timed_out"), "attempts": r.get("attempts"),
+                   "seconds": r.get("seconds"), **usage(c["transcript"]), **st,
+                   "contaminated": (not ARMS[c["arm"]]["lessence"]) and st["lessence_calls"] > 0}
             answers[c["id"]] = row
             fh.write(json.dumps(row) + "\n")
             fh.flush()
@@ -240,24 +376,26 @@ def run(a):
                   file=sys.stderr)
 
     scores_file = outdir / "scores.json"
-    scores = json.loads(scores_file.read_text()) if scores_file.is_file() else {"verdicts": {}, "key_errors": {}}
+    scores = json.loads(scores_file.read_text()) if scores_file.is_file() else {"verdicts": {}, "key_errors": {}, "guesses": {}}
     def score_one(log):
-        sets = [(i, redact(r["text"])) for i, r in answers.items() if r["log"] == log and r["arm"] in arms]
-        return log, score_log(bank, log, sets, scratch, token, tdir, a.seed)
+        sets = [(i, r["arm"], redact(r["text"])) for i, r in answers.items() if r["log"] == log and r["arm"] in arms]
+        return log, score_log(bank, log, sets, scratch, token, tdir, a.seed, len(questions_of(bank, log)[0]))
     todo_logs = [l for l in logs if l not in scores["verdicts"]]
     with cf.ThreadPoolExecutor(max_workers=max(1, a.jobs // 2)) as ex:
-        for log, (v, ke) in ex.map(score_one, todo_logs):
+        for log, (v, ke, gs) in ex.map(score_one, todo_logs):
             scores["verdicts"][log] = v
             scores["key_errors"][log] = ke
+            scores.setdefault("guesses", {})[log] = gs
             scores_file.write_text(json.dumps(scores, indent=1))
             print(f"scored {log}", file=sys.stderr)
     meta = {"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "bank": str(bank), "logs": logs,
-            "arms": arms, "runs": a.runs, "solver": SOLVER, "scorer": SCORER, "scorers": SCORERS,
+            "arms": arms, "runs": a.runs, "solver": SOLVER, "scorers": SCORERS_SPEC, "sandbox": "bwrap",
             "binaries": {arm: {"path": p, "sha256": hashlib.sha256(Path(p).read_bytes()).hexdigest(),
                                "version": subprocess.run([p, "--version"], capture_output=True, text=True).stdout.strip()}
                          for arm, p in bins.items() if arm in arms},
             "bank_sha256": {log: {f: hashlib.sha256((bank / log / f).read_bytes()).hexdigest()
-                                  for f in ["questions.md", "key.md", f"{log}.log"]} for log in logs},
+                                  for f in ["questions.md", "key.md", f"{log}.log", "verification.json"]
+                                  if (bank / log / f).is_file()} for log in logs},
             "claude_cli": subprocess.run(["claude", "--version"], capture_output=True, text=True).stdout.strip(),
             "harness_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
     (outdir / "meta.json").write_text(json.dumps(meta, indent=1))
@@ -280,7 +418,7 @@ def per_question(outdir, bank):
         q = [sum(float(v["q"][i]) for v in vs) / len(vs) for i in range(len(vs[0]["q"]))]
         fc = sum(float(v.get("false_claims") or 0) for v in vs) / len(vs)
         agree = [len({float(v["q"][i]) for v in vs}) == 1 for i in range(len(vs[0]["q"]))]
-        rows.append({**r, "q": q, "false_claims": fc, "agree": agree})
+        rows.append({**r, "q": q, "false_claims": fc, "agree": agree, "grades": [v["q"] for v in vs]})
     return rows
 
 
@@ -309,15 +447,46 @@ def signflip_p(diffs, n=20000, seed=11):
     return round((hits + 1) / (n + 1), 4)
 
 
-def compare(rows, types_of, a_arm, b_arm, qtype=None):
-    """Difference a - b of the per-question mean score, paired by question, clustered by log."""
+T975 = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262,
+        10: 2.228, 11: 2.201, 12: 2.179, 13: 2.160, 14: 2.145, 15: 2.131, 16: 2.120, 17: 2.110, 18: 2.101,
+        19: 2.093, 20: 2.086}
+
+
+def t_ci(xs):
+    """Mean and 95% t-interval of per-log values (df = logs - 1)."""
+    n = len(xs)
+    m = sum(xs) / n
+    if n < 2:
+        return m, None
+    sd = math.sqrt(sum((x - m) ** 2 for x in xs) / (n - 1))
+    h = T975.get(n - 1, 1.96) * sd / math.sqrt(n)
+    return m, [round(m - h, 4), round(m + h, 4)]
+
+
+DROPS = {}
+OPEN_QS = {4, 6}  # 0-based: question 5 (open count) and 7 (open rare) of an 8-question bank
+
+
+def dropped(bank, log):
+    """0-based indices of questions the blind key verifier marked "drop" (before any test run)."""
+    f = Path(bank) / log / "verification.json"
+    if not f.is_file():
+        return set()
+    v = json.loads(f.read_text())
+    return {int(k[1:]) - 1 for k, x in v.items() if re.fullmatch(r"q\d+", k) and x == "drop"}
+
+
+def compare(rows, types_of, a_arm, b_arm, qtype=None, drop_open=False):
+    """Difference a - b of the per-question mean score, paired by question, clustered by log.
+    Primary interval: t over the per-log mean differences; secondary: cluster bootstrap."""
     per_log = {}
     for log in sorted({r["log"] for r in rows}):
         A = [r for r in rows if r["log"] == log and r["arm"] == a_arm]
         B = [r for r in rows if r["log"] == log and r["arm"] == b_arm]
         if not A or not B:
             continue
-        idx = [i for i, t in enumerate(types_of[log]) if qtype is None or t == qtype]
+        idx = [i for i, t in enumerate(types_of[log]) if (qtype is None or t == qtype) and i not in DROPS.get(log, set())
+               and not (drop_open and len(types_of[log]) == 8 and i in OPEN_QS)]
         if not idx:
             continue
         da = [sum(r["q"][i] for r in A) / len(A) for i in idx]
@@ -326,25 +495,80 @@ def compare(rows, types_of, a_arm, b_arm, qtype=None):
     if not per_log:
         return None
     flat = lambda smp: (lambda xs: sum(xs) / len(xs) if xs else None)([d for ds in smp for d in ds])
-    d = flat(list(per_log.values()))
-    return {"diff": round(d, 4), "ci95": boot_ci(per_log, flat), "n_logs": len(per_log),
+    log_means = [sum(v) / len(v) for v in per_log.values()]
+    m, tci = t_ci(log_means)
+    return {"diff": round(m, 4), "ci95_t": tci, "diff_pooled": round(flat(list(per_log.values())), 4),
+            "ci95_bootstrap": boot_ci(per_log, flat), "n_logs": len(per_log),
             "n_questions": sum(len(v) for v in per_log.values()),
-            "p_signflip_logs": signflip_p([sum(v) / len(v) for v in per_log.values()])}
+            "p_signflip_logs": signflip_p(log_means),
+            "per_log": {l: round(sum(v) / len(v), 3) for l, v in per_log.items()}}
 
 
 def token_ratio(rows, a_arm, b_arm, key="tokens_total"):
-    """Geometric mean over logs of mean tokens(a) / mean tokens(b), cluster-bootstrap CI."""
+    """Geometric mean over logs of mean tokens(a) / mean tokens(b) over all runs, failed ones included;
+    95% t-interval on the per-log log-ratios, and the cluster bootstrap."""
     per_log = {}
     for log in sorted({r["log"] for r in rows}):
-        A = [r[key] for r in rows if r["log"] == log and r["arm"] == a_arm and r.get(key)]
-        B = [r[key] for r in rows if r["log"] == log and r["arm"] == b_arm and r.get(key)]
-        if A and B:
+        A = [r.get(key) or 0 for r in rows if r["log"] == log and r["arm"] == a_arm]
+        B = [r.get(key) or 0 for r in rows if r["log"] == log and r["arm"] == b_arm]
+        if A and B and sum(A) > 0 and sum(B) > 0:
             per_log[log] = [math.log((sum(A) / len(A)) / (sum(B) / len(B)))]
     if not per_log:
         return None
     gm = lambda smp: math.exp(sum(x[0] for x in smp) / len(smp))
-    return {"ratio": round(gm(list(per_log.values())), 4), "ci95": boot_ci(per_log, gm),
+    m, tci = t_ci([v[0] for v in per_log.values()])
+    return {"ratio": round(math.exp(m), 4), "ci95_t": [round(math.exp(x), 4) for x in tci] if tci else None,
+            "ci95_bootstrap": boot_ci(per_log, gm),
             "per_log": {l: round(math.exp(v[0]), 3) for l, v in per_log.items()}}
+
+
+def kappa(pairs):
+    """Cohen's kappa for two raters over the grades 0, 0.5, 1."""
+    if not pairs:
+        return None
+    cats = [0.0, 0.5, 1.0]
+    n = len(pairs)
+    po = sum(a == b for a, b in pairs) / n
+    pe = sum((sum(a == c for a, _ in pairs) / n) * (sum(b == c for _, b in pairs) / n) for c in cats)
+    return round((po - pe) / (1 - pe), 4) if pe < 1 else None
+
+
+def weighted_kappa(pairs):
+    """Quadratic-weighted kappa for two raters over the ordered grades 0, 0.5, 1."""
+    if not pairs:
+        return None
+    cats = [0.0, 0.5, 1.0]
+    w = lambda a, b: ((cats.index(a) - cats.index(b)) / 2) ** 2
+    n = len(pairs)
+    po = sum(w(a, b) for a, b in pairs) / n
+    pa = {c: sum(a == c for a, _ in pairs) / n for c in cats}
+    pb = {c: sum(b == c for _, b in pairs) / n for c in cats}
+    pe = sum(w(x, y) * pa[x] * pb[y] for x in cats for y in cats)
+    return round(1 - po / pe, 4) if pe > 0 else None
+
+
+def holm(ps):
+    """Holm-adjusted p-values for a dict name -> p."""
+    items = sorted((p, k) for k, p in ps.items() if p is not None)
+    out, m, run = {}, len(items), 0.0
+    for i, (p, k) in enumerate(items):
+        run = max(run, min(1.0, (m - i) * p))
+        out[k] = round(run, 4)
+    return out
+
+
+def verdict_of(c, tok):
+    """The preregistered decision rule (with addendum B's precedence: Worse, then Better, then Equal)."""
+    if not c or not c.get("ci95_t") or not tok or not tok.get("ci95_t"):
+        return "undetermined"
+    lo, hi = c["ci95_t"]
+    if hi < 0:
+        return "worse"
+    if lo > 0:
+        return "better"
+    if lo >= -0.05 and tok["ci95_t"][1] <= 0.80:
+        return "equal with clearly fewer tokens"
+    return "no difference shown"
 
 
 def analyze(outdir, arms, bank=None):
@@ -354,7 +578,21 @@ def analyze(outdir, arms, bank=None):
     rows = per_question(outdir, bank)
     logs = sorted({r["log"] for r in rows})
     types_of = {l: questions_of(bank, l)[1] for l in logs}
-    res = {"arms": {}, "comparisons": {}, "agreement": None}
+    DROPS.clear()
+    DROPS.update({l: dropped(bank, l) for l in logs})
+    excluded_logs = [l for l in logs if len(types_of[l]) - len(DROPS[l]) < 0.75 * len(types_of[l])]
+    rows = [r for r in rows if r["log"] not in excluded_logs]
+    logs = [l for l in logs if l not in excluded_logs]
+    keep = {l: [i for i in range(len(types_of[l])) if i not in DROPS[l]] for l in logs}
+    for r in rows:  # dropped questions leave every number, not only the comparisons
+        r["q_all"], r["grades_all"] = r["q"], r["grades"]
+        r["q"] = [r["q"][i] for i in keep[r["log"]]]
+        r["grades"] = [[g[i] for i in keep[r["log"]]] for g in r["grades"]]
+    types_of = {l: [types_of[l][i] for i in keep[l]] for l in logs}
+    DROPS.clear()
+    res = {"arms": {}, "comparisons": {}, "excluded_logs": excluded_logs,
+           "dropped_questions": {l: sorted(i + 1 for i in dropped(bank, l)) for l in logs if dropped(bank, l)},
+           "runs_with_partial_usage": sum(bool(r.get("usage_partial")) for r in rows)}
     for arm in arms:
         rs = [r for r in rows if r["arm"] == arm]
         if not rs:
@@ -362,6 +600,8 @@ def analyze(outdir, arms, bank=None):
         allq = [x for r in rs for x in r["q"]]
         res["arms"][arm] = {
             "runs": len(rs), "failed_runs": sum(bool(r.get("failed")) for r in rs),
+            "timed_out": sum(bool(r.get("timed_out")) for r in rs),
+            "contaminated": sum(bool(r.get("contaminated")) for r in rs),
             "lessence_not_run": sum(1 for r in rs if ARMS[arm]["lessence"] and not r.get("lessence_ok")),
             "mean_q": round(sum(allq) / len(allq), 4),
             "per_type": {t: round(sum(r["q"][i] for r in rs for i, tt in enumerate(types_of[r["log"]]) if tt == t)
@@ -369,22 +609,36 @@ def analyze(outdir, arms, bank=None):
             "per_log": {l: round(sum(sum(r["q"]) / len(r["q"]) for r in rs if r["log"] == l)
                                  / max(1, sum(1 for r in rs if r["log"] == l)), 4) for l in logs},
             "false_claims_per_run": round(sum(r["false_claims"] for r in rs) / len(rs), 3),
-            "tokens_total_mean": round(sum(r["tokens_total"] or 0 for r in rs) / len(rs)),
-            "tokens_weighted_mean": round(sum(r["tokens_weighted"] or 0 for r in rs) / len(rs)),
+            "tokens_total_mean": round(sum(r.get("tokens_total") or 0 for r in rs) / len(rs)),
+            "tokens_weighted_mean": round(sum(r.get("tokens_weighted") or 0 for r in rs) / len(rs)),
             "seconds_mean": round(sum(r["seconds"] or 0 for r in rs) / len(rs), 1),
             "tool_calls_mean": round(sum(r["tool_calls"] for r in rs) / len(rs), 1)}
-    ag = [x for r in rows for x in r["agree"]]
-    res["agreement"] = round(sum(ag) / len(ag), 4) if ag else None
-    for a_arm in arms:
-        for b_arm in arms:
-            if a_arm == b_arm or b_arm != "R" and not (a_arm == "L" and b_arm == "L0"):
-                continue
-            c = {"all": compare(rows, types_of, a_arm, b_arm)}
-            for t in TYPES:
-                c[t] = compare(rows, types_of, a_arm, b_arm, t)
-            c["tokens_total_ratio"] = token_ratio(rows, a_arm, b_arm)
-            c["tokens_weighted_ratio"] = token_ratio(rows, a_arm, b_arm, "tokens_weighted")
-            res["comparisons"][f"{a_arm}-{b_arm}"] = c
+    pairs = [(float(r["grades"][0][i]), float(r["grades"][1][i])) for r in rows if len(r["grades"]) == 2
+             for i in range(len(r["q"]))]
+    res["scorer_agreement"] = round(sum(a == b for a, b in pairs) / len(pairs), 4) if pairs else None
+    res["scorer_kappa"] = kappa(pairs)
+    res["scorer_kappa_weighted"] = weighted_kappa(pairs)
+    sc = json.loads((outdir / "scores.json").read_text())
+    gs = [g for v in sc.get("guesses", {}).values() for g in v]
+    if gs:
+        has = lambda g: ARMS[g["arm"]]["lessence"]
+        decided = [g for g in gs if g["guess"] in ("summariser", "plain")]
+        res["arm_guess"] = {"guesses": len(gs), "decided": len(decided),
+                            "correct_of_decided": round(sum((g["guess"] == "summariser") == has(g) for g in decided)
+                                                        / max(1, len(decided)), 4)}
+    for a_arm, b_arm in [("L", "R"), ("L0", "R"), ("C", "R"), ("L", "L0"), ("L", "C")]:
+        if a_arm not in arms or b_arm not in arms:
+            continue
+        c = {"all": compare(rows, types_of, a_arm, b_arm),
+             "all_without_open_count_and_rare": compare(rows, types_of, a_arm, b_arm, drop_open=True)}
+        for t in TYPES:
+            c[t] = compare(rows, types_of, a_arm, b_arm, t)
+        c["per_type_p_holm"] = holm({t: (c[t] or {}).get("p_signflip_logs") for t in TYPES})
+        c["tokens_total_ratio"] = token_ratio(rows, a_arm, b_arm)
+        c["tokens_weighted_ratio"] = token_ratio(rows, a_arm, b_arm, "tokens_weighted")
+        if b_arm == "R":
+            c["verdict"] = verdict_of(c["all"], c["tokens_total_ratio"])
+        res["comparisons"][f"{a_arm}-{b_arm}"] = c
     (outdir / "analysis.json").write_text(json.dumps(res, indent=1))
     print(json.dumps(res, indent=1))
     return res
