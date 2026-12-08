@@ -36,6 +36,7 @@ ARMS = {
     "L": {"lessence": True},
     "L0": {"lessence": True},
     "C": {"lessence": False, "guide": "guide-c.md"},
+    "P": {"lessence": True},  # lessence+ (2026-12-09 study): its own binary and skill
 }
 
 CAP_PROMPT = """
@@ -837,7 +838,7 @@ def analyze(outdir, arms, bank=None):
         for name, sel in (("capped", lambda g: g.get("set") in capped_ids), ("not_capped", lambda g: g.get("set") not in capped_ids)):
             d = [g for g in decided if sel(g)]
             res["arm_guess"][name] = {"decided": len(d), "correct": round(sum((g["guess"] == "summariser") == has(g) for g in d) / max(1, len(d)), 4)}
-    for a_arm, b_arm in [("L", "R"), ("L0", "R"), ("C", "R"), ("L", "L0"), ("L", "C")]:
+    for a_arm, b_arm in [("L", "R"), ("L0", "R"), ("C", "R"), ("L", "L0"), ("L", "C"), ("P", "R"), ("P", "L")]:
         if a_arm not in arms or b_arm not in arms:
             continue
         c = {"all": compare(rows, types_of, a_arm, b_arm),
@@ -857,6 +858,23 @@ def analyze(outdir, arms, bank=None):
                                   else "fail: not shown that L is more accurate than both R and C")
         else:
             res["cap_verdict"] = "undetermined"
+    if "P" in arms:  # the 2026-12-09 study's bar: lessence+ above R and above L, both lower bounds above 0
+        pr, pl = (res["comparisons"].get(k, {}).get("all") for k in ("P-R", "P-L"))
+        res.pop("cap_verdict", None)
+        if pr and pl and pr.get("ci95_t") and pl.get("ci95_t"):
+            res["plus_verdict"] = ("pass: lessence+ more accurate than R and than L"
+                                   if pr["ci95_t"][0] > 0 and pl["ci95_t"][0] > 0
+                                   else "fail: not shown that lessence+ is more accurate than both R and L")
+        else:
+            res["plus_verdict"] = "undetermined"
+        strata_file = Path(bank) / "strata.json" if bank else None
+        if strata_file and strata_file.is_file():  # preregistered secondary analysis H2
+            strata = json.loads(strata_file.read_text())
+            res["strata"] = {}
+            for name, logs_in in strata.items():
+                sub = [r for r in rows if r["log"] in logs_in]
+                res["strata"][name] = {"logs": logs_in, **{f"{a}-{b}": compare(sub, types_of, a, b)
+                                                           for a, b in (("P", "R"), ("P", "L"), ("L", "R"))}}
     (outdir / "analysis.json").write_text(json.dumps(res, indent=1))
     print(json.dumps(res, indent=1))
     return res
