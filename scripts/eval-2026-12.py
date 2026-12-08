@@ -45,7 +45,8 @@ use is stopped and you get one more turn, without tools, to write the final answ
 """
 
 FINAL_PROMPT = """The token budget for this task is used up; no more tool use is possible. Write your
-final answer to every question now, from what you have found so far, in the requested form."""
+final answer to every question now, from what you have found so far, in the requested form. Do not
+mention the budget, the tools or your method."""
 
 SOLVER_PROMPT = """You are investigating the log file ./{log}.log in this directory.
 Answer every question below. Give counts and timestamps where asked. Support each answer with
@@ -250,14 +251,28 @@ def _stream(cmd, prompt, cwd, env, deadline, stop=None):
     return lines, timed_out, stopped
 
 
-def _work_so_far(lines):
+def _work_so_far(lines, cross=None):
     """The stopped run as text, in order: what the solver wrote, each tool call and each tool result.
-    The final turn reads this instead of a resumed session (a stopped -p session is not saved)."""
-    parts = []
+    The final turn reads this instead of a resumed session (a stopped -p session is not saved). The call
+    that crossed the budget is left out, and so are the tool results that were only its input: the model
+    never reasoned over them, so they are shown as not read, the same in every arm."""
+    evs = []
     for line in lines:
         try:
-            ev = json.loads(line)
+            evs.append(json.loads(line))
         except ValueError:
+            continue
+    if cross is not None:
+        first = next((i for i, e in enumerate(evs) if e.get("type") == "assistant"
+                      and (e.get("message") or {}).get("id") == cross), len(evs))
+        evs = evs[:first]
+    last_assistant = max((i for i, e in enumerate(evs) if e.get("type") == "assistant"), default=-1)
+    parts = []
+    for i, ev in enumerate(evs):
+        if ev.get("type") == "user" and i > last_assistant:
+            for b in (ev.get("message") or {}).get("content") or []:
+                if isinstance(b, dict) and b.get("type") == "tool_result":
+                    parts.append("[tool result]\n(not read: the budget was used up)")
             continue
         for b in (ev.get("message") or {}).get("content") or [] if ev.get("type") in ("assistant", "user") else []:
             if not isinstance(b, dict):
@@ -279,8 +294,9 @@ def _run_capped(call, box, cli, args, env, env_root):
     the run is stopped, and one more call without tools gets the task, the run's work so far as text and
     the request for the final answer. The transcript is the first stream, a {"type": "cap_cut"} line,
     then the final call's stream; its tokens count in the run's total."""
-    deadline = time.time() + TIMEOUT_S
-    seen, state = {}, {"session": None}
+    start = time.time()
+    deadline = start + TIMEOUT_S
+    seen, state = {}, {"session": None, "cross": None}
 
     def over(line):
         try:
@@ -291,14 +307,16 @@ def _run_capped(call, box, cli, args, env, env_root):
         if ev.get("type") == "assistant":
             mid = (ev.get("message") or {}).get("id")
             seen[mid] = max(seen.get(mid, 0), _message_tokens(ev))
-            return sum(seen.values()) >= call["cap"]
+            if sum(seen.values()) >= call["cap"]:
+                state["cross"] = mid
+                return True
         return False
 
     lines, timed_out, stopped = _stream([*box, cli, *args], call["prompt"], call["workdir"], env, deadline, over)
     if stopped:
         lines.append(json.dumps({"type": "cap_cut", "tokens_at_cut": sum(seen.values()), "cap": call["cap"]}))
-        prompt = (call["prompt"] + "\n\n## Your work on this task so far\n\n" + _work_so_far(lines)
-                  + "\n\n" + FINAL_PROMPT)
+        prompt = (call["prompt"] + "\n\n## Your work on this task so far\n\n"
+                  + _work_so_far(lines, state["cross"]) + "\n\n" + FINAL_PROMPT)
         fargs = ["-p", "--model", call["model"], "--output-format", "stream-json", "--verbose",
                  "--no-session-persistence", "--safe-mode",
                  "--disable-slash-commands", "--setting-sources", "", "--strict-mcp-config",
@@ -308,8 +326,11 @@ def _run_capped(call, box, cli, args, env, env_root):
             fargs += ["--effort", call["effort"]]
         if call.get("system_prompt_file"):
             fargs += ["--append-system-prompt-file", call["system_prompt_file"]]
-        final, timed_out, _ = _stream([*box, cli, *fargs], prompt, call["workdir"], env,
-                                      max(deadline, time.time() + 300))
+        for _ in range(RETRIES + 1):  # retried only when the final call produced no model message
+            final, timed_out, _ = _stream([*box, cli, *fargs], prompt, call["workdir"], env,
+                                          max(deadline, time.time() + 300))
+            if timed_out or _assistant_events("\n".join(final)):
+                break
         lines += final
     out = "\n".join(lines) + "\n"
     Path(call["transcript"]).parent.mkdir(parents=True, exist_ok=True)
@@ -322,7 +343,27 @@ def _run_capped(call, box, cli, args, env, env_root):
             continue
         if ev.get("type") == "result":
             result = ev
+    if result is not None:  # a capped run's seconds are its wall time, both calls
+        result = {**result, "duration_ms": round((time.time() - start) * 1000)}
     return result, out, timed_out
+
+
+NET = re.compile(r"\b(curl|wget|urllib|requests\.|fetch\(|https?://)")
+
+
+def network_calls(path):
+    """Bash or other tool calls of a run whose input reaches for the network (preregistered scan)."""
+    n = 0
+    for line in Path(path).read_text().splitlines() if Path(path).is_file() else []:
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if ev.get("type") == "assistant":
+            for b in (ev.get("message") or {}).get("content") or []:
+                if isinstance(b, dict) and b.get("type") == "tool_use" and NET.search(json.dumps(b.get("input"))):
+                    n += 1
+    return n
 
 
 def _assistant_events(out):
@@ -362,7 +403,7 @@ def usage(path):
         return _usage_of(lines)
     a, b = _usage_of(lines[:cut]), _usage_of(lines[cut + 1:])
     cut_ev = json.loads(lines[cut])
-    out = {k: a[k] + b[k] for k in ["tokens_total", "tokens_weighted", *ve.USAGE_KEYS]}
+    out = {k: a[k] + b[k] for k in ["tokens_total", "tokens_weighted", "tokens_stream", *ve.USAGE_KEYS]}
     return {**out, "usage_partial": a["usage_partial"] or b["usage_partial"], "capped": True,
             "tokens_at_cut": cut_ev.get("tokens_at_cut"), "tokens_final_turn": b["tokens_total"]}
 
@@ -402,7 +443,17 @@ def _usage_of(lines):
     total = sum(tot.values())
     weighted = (tot["input_tokens"] + 5 * tot["output_tokens"] + 1.25 * tot["cache_creation_input_tokens"]
                 + 0.1 * tot["cache_read_input_tokens"])
-    return {"tokens_total": total, "tokens_weighted": round(weighted), "usage_partial": partial, "capped": False, **tot}
+    stream = {}  # what the cap counts: per API call, the largest stream report of its four counts
+    for line in lines:
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if ev.get("type") == "assistant":
+            mid = (ev.get("message") or {}).get("id")
+            stream[mid] = max(stream.get(mid, 0), _message_tokens(ev))
+    return {"tokens_total": total, "tokens_weighted": round(weighted), "tokens_stream": sum(stream.values()),
+            "usage_partial": partial, "capped": False, **tot}
 
 
 def stratified_batches(sets, rng):
@@ -462,7 +513,7 @@ def score_log(bank, log, sets, scratch, token, tdir, seed, nq):
             key_errors += [f"scorer{s}: {e}" for e in verdict.get("key_errors", [])]
             for letter, (k, arm, _) in zip(letters, batch):
                 out[k].append(verdict["sets"][letter])
-                guesses.append({"scorer": s, "arm": arm, "guess": verdict["sets"][letter].get("tool_guess")})
+                guesses.append({"scorer": s, "arm": arm, "set": k, "guess": verdict["sets"][letter].get("tool_guess")})
     return out, key_errors, guesses
 
 
@@ -471,7 +522,7 @@ def run(a):
     outdir = Path(a.out).expanduser().resolve()
     tdir = outdir / "transcripts"
     tdir.mkdir(parents=True, exist_ok=True)
-    arms = [x for x in a.arms.split(",") if x]
+    arms = [x for x in (a.arms or "R,L,L0").split(",") if x]
     bins = dict(b.split("=", 1) for b in a.bin)
     for arm in arms:
         if ARMS[arm]["lessence"] and not Path(bins.get(arm, "")).is_file():
@@ -516,7 +567,8 @@ def _run_in(a, bank, outdir, logs, arms, bins, scratch, tdir):
             row = {"id": c["id"], "log": c["log"], "arm": c["arm"], "run": c["run"], "text": r["text"],
                    "failed": r.get("failed"), "timed_out": r.get("timed_out"), "attempts": r.get("attempts"),
                    "seconds": r.get("seconds"), **usage(c["transcript"]), **st,
-                   "contaminated": (not ARMS[c["arm"]]["lessence"]) and st["lessence_calls"] > 0}
+                   "contaminated": (not ARMS[c["arm"]]["lessence"]) and st["lessence_calls"] > 0,
+                   "network_calls": network_calls(c["transcript"])}
             answers[c["id"]] = row
             fh.write(json.dumps(row) + "\n")
             fh.flush()
@@ -760,7 +812,14 @@ def analyze(outdir, arms, bank=None):
             "tokens_weighted_mean": round(sum(r.get("tokens_weighted") or 0 for r in rs) / len(rs)),
             "seconds_mean": round(sum(r["seconds"] or 0 for r in rs) / len(rs), 1),
             "tool_calls_mean": round(sum(r["tool_calls"] for r in rs) / len(rs), 1),
-            "capped_runs": sum(bool(r.get("capped")) for r in rs)}
+            "capped_runs": sum(bool(r.get("capped")) for r in rs),
+            "tokens_stream_mean": round(sum(r.get("tokens_stream") or 0 for r in rs) / len(rs)),
+            "usage_partial_runs": sum(bool(r.get("usage_partial")) for r in rs),
+            "network_runs": sum(bool(r.get("network_calls")) for r in rs),
+            **({"tokens_at_cut_mean": round(sum(r["tokens_at_cut"] or 0 for r in cr) / len(cr)),
+                "overshoot_mean": round(sum((r["tokens_at_cut"] or 0) - (meta.get("cap_tokens") or 0) for r in cr) / len(cr)),
+                "tokens_final_turn_mean": round(sum(r["tokens_final_turn"] or 0 for r in cr) / len(cr))}
+               if (cr := [r for r in rs if r.get("capped")]) else {})}
     pairs = [(float(r["grades"][0][i]), float(r["grades"][1][i])) for r in rows if len(r["grades"]) == 2
              for i in range(len(r["q"]))]
     res["scorer_agreement"] = round(sum(a == b for a, b in pairs) / len(pairs), 4) if pairs else None
@@ -774,6 +833,10 @@ def analyze(outdir, arms, bank=None):
         res["arm_guess"] = {"guesses": len(gs), "decided": len(decided),
                             "correct_of_decided": round(sum((g["guess"] == "summariser") == has(g) for g in decided)
                                                         / max(1, len(decided)), 4)}
+        capped_ids = {r["id"] for r in rows if r.get("capped")}
+        for name, sel in (("capped", lambda g: g.get("set") in capped_ids), ("not_capped", lambda g: g.get("set") not in capped_ids)):
+            d = [g for g in decided if sel(g)]
+            res["arm_guess"][name] = {"decided": len(d), "correct": round(sum((g["guess"] == "summariser") == has(g) for g in d) / max(1, len(d)), 4)}
     for a_arm, b_arm in [("L", "R"), ("L0", "R"), ("C", "R"), ("L", "L0"), ("L", "C")]:
         if a_arm not in arms or b_arm not in arms:
             continue
@@ -784,7 +847,7 @@ def analyze(outdir, arms, bank=None):
         c["per_type_p_holm"] = holm({t: (c[t] or {}).get("p_signflip_logs") for t in TYPES})
         c["tokens_total_ratio"] = token_ratio(rows, a_arm, b_arm)
         c["tokens_weighted_ratio"] = token_ratio(rows, a_arm, b_arm, "tokens_weighted")
-        if b_arm == "R":
+        if b_arm == "R" and not meta.get("cap_tokens"):  # a capped study reads only its own cap_verdict
             c["verdict"] = verdict_of(c["all"], c["tokens_total_ratio"])
         res["comparisons"][f"{a_arm}-{b_arm}"] = c
     if meta.get("cap_tokens"):  # the 2026-12-08 cap study's bar: both lower bounds above 0
@@ -803,7 +866,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bank")
     ap.add_argument("--out")
-    ap.add_argument("--arms", default="R,L,L0")
+    ap.add_argument("--arms", help="default R,L,L0 for a run; for --analyze, the run's own arms")
     ap.add_argument("--bin", action="append", default=[])
     ap.add_argument("--logs")
     ap.add_argument("--runs", type=int, default=5)
