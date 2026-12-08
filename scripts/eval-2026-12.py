@@ -90,6 +90,8 @@ LEAK = [
     (re.compile(r"\b(" + NUM + r")x\b"), r"\1 times"),
     (re.compile(r"×\s?(" + NUM + r")\b"), r" \1 times"),
     # line references: L12, L12..L40, L12-L40, line 12–line 40, lines 12-40 -> "line 12" / "lines 12–40"
+    (re.compile(r"\bL(\d+)\|\s?"), r"line \1: "),  # lessence+ quotes raw lines as L123| text
+    (re.compile(r"\[… cut at \d+ of \d+ characters\]"), "…"),
     (re.compile(r"\bL(\d+)\b"), r"line \1"),
     (re.compile(r"(?i)\blines? (\d+)\s*(?:\.\.|[–—-]|to)\s*(?:lines? )?(\d+)\b"), r"lines \1–\2"),
     (re.compile(r"(?i)\blines (\d+)\b(?!–)"), r"line \1"),
@@ -165,12 +167,16 @@ def _message_tokens(ev):
     return sum(u.get(k, 0) or 0 for k in ve.USAGE_KEYS)
 
 
+CLAUDE_VERSION = "2.1.339"  # pinned: the user's install auto-updates, a run must not span two versions
+CLAUDE_CLI = str(Path.home() / ".local/share/claude/versions" / CLAUDE_VERSION)
+
+
 def run_claude(call, token):
     """ve.run_claude inside a bubblewrap sandbox: the home directory and /tmp are empty except the
     run's own environment, working directory, binary directory and the Claude Code install, so a
     solver or scorer cannot reach the bank, keys, other runs or transcripts. Returns
     (result or None, raw stdout, timed_out)."""
-    cli = os.path.realpath(shutil.which("claude") or ve.die("claude not found on PATH"))
+    cli = CLAUDE_CLI
     ve.ENV_PARENT.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="ve-env-", dir=ve.ENV_PARENT) as envdir:
         env_root = Path(envdir)
@@ -182,7 +188,7 @@ def run_claude(call, token):
             "HOME": f"{envdir}/home", "CLAUDE_CONFIG_DIR": f"{envdir}/config",
             "XDG_CONFIG_HOME": f"{envdir}/xdg-config", "XDG_DATA_HOME": f"{envdir}/xdg-data",
             "XDG_STATE_HOME": f"{envdir}/xdg-state", "XDG_CACHE_HOME": f"{envdir}/xdg-cache",
-            "TMPDIR": f"{envdir}/tmp",
+            "TMPDIR": f"{envdir}/tmp", "DISABLE_AUTOUPDATER": "1",
             "PATH": ":".join(([call["bin_dir"]] if call.get("bin_dir") else [])
                              + [os.path.dirname(cli), "/usr/local/bin", "/usr/bin", "/bin"]),
             "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "TERM": "dumb", "NO_COLOR": "1", "CI": "1",
@@ -524,6 +530,9 @@ def run(a):
     tdir = outdir / "transcripts"
     tdir.mkdir(parents=True, exist_ok=True)
     arms = [x for x in (a.arms or "R,L,L0").split(",") if x]
+    got = subprocess.run([CLAUDE_CLI, "--version"], capture_output=True, text=True).stdout
+    if not got.startswith(CLAUDE_VERSION) and not a.analyze:
+        ve.die(f"Claude Code {CLAUDE_VERSION} expected at {CLAUDE_CLI}, found {got.strip()!r}")
     bins = dict(b.split("=", 1) for b in a.bin)
     for arm in arms:
         if ARMS[arm]["lessence"] and not Path(bins.get(arm, "")).is_file():
@@ -597,7 +606,9 @@ def _run_in(a, bank, outdir, logs, arms, bins, scratch, tdir):
             "bank_sha256": {log: {f: hashlib.sha256((bank / log / f).read_bytes()).hexdigest()
                                   for f in ["questions.md", "key.md", f"{log}.log", "verification.json"]
                                   if (bank / log / f).is_file()} for log in logs},
-            "claude_cli": subprocess.run(["claude", "--version"], capture_output=True, text=True).stdout.strip(),
+            "claude_cli": subprocess.run([CLAUDE_CLI, "--version"], capture_output=True, text=True).stdout.strip(),
+            "strata_sha256": (hashlib.sha256((bank / "strata.json").read_bytes()).hexdigest()
+                              if (bank / "strata.json").is_file() else None),
             "harness_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
     (outdir / "meta.json").write_text(json.dumps(meta, indent=1))
     analyze(outdir, arms, bank)
@@ -868,7 +879,9 @@ def analyze(outdir, arms, bank=None):
         else:
             res["plus_verdict"] = "undetermined"
         strata_file = Path(bank) / "strata.json" if bank else None
-        if strata_file and strata_file.is_file():  # preregistered secondary analysis H2
+        if not (strata_file and strata_file.is_file()):
+            res["strata"] = "missing"
+        else:  # preregistered secondary analysis H2
             strata = json.loads(strata_file.read_text())
             res["strata"] = {}
             for name, logs_in in strata.items():

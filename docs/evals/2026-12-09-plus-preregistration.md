@@ -141,3 +141,33 @@ H2, whose "small" stratum now has 4 logs (df = 3). The primary analysis and the 
 
 Deviation: three agents ran at once for about two minutes (two writers and the worker cutting
 lessence+'s CPU cost) against a pacing cap of two; no effect on the test.
+
+## Addendum C: method review and fixes (2026-12-08, before the test run)
+
+A fresh agent with no stake read this plan, the inherited budget plan and its results, the harness
+diff, the lessence+ diff and both binaries (on December dev logs only), and checked the bank in
+aggregate (all 49 hashes matched). It found 2 blockers and 3 should-fix items. Where a fix changes
+sections 1–9, this addendum takes precedence.
+
+| # | Finding | Severity | Fix |
+|---|---|---|---|
+| 1 | lessence+ counted its budget in characters, but the solver's shell tool (Claude Code 2.1.339) cuts output at about 30,000 bytes; multi-byte marks pushed a 29,919-character output to 30,102 bytes, and in the dev smoke run the solver got a 2 KB preview instead of the map | blocker | **Section 3.1 changes from 30,000 characters to 28,000 UTF-8 bytes** (a margin for a short command before it), counted in bytes at every step of the budget; the 300-character cut of a raw line stays in characters. This changes the unit of the budget to the one the specification's own reason names ("the cut of a common agent shell tool"); it is made after the logs were fetched but before any test run, and the builder has seen only byte counts of L's output on the test logs |
+| 2 | lessence+'s skill claimed the output is read whole, which was false under #1 | blocker | The skill states the byte budget and tells the agent to run lessence in its own shell call. Dev smoke rerun (ci_pytorch and ci_rust, arms L and P, 1 run each): P's map arrived whole (27,757 and 27,796 bytes, no saved-output marker) |
+| 3 | The harness resolved the user's auto-updating Claude Code on every call | should-fix | Pinned to 2.1.339 by path, checked at the start of a run, auto-update off in the sandbox |
+| 4 | lessence+'s quote marks (`L123|`, `[… cut at N of M characters]`) passed `redact()` and could tell scorers the arm | should-fix | Both are put in neutral form; the scorers' arm guess is reported per arm |
+| 5 | The strata analysis was skipped silently if `strata.json` was missing | should-fix | Reported as "missing"; `strata.json`'s sha256 goes into `meta.json` |
+| 6 | Strata were measured in bytes, the plan says characters | note | The strata are defined in UTF-8 bytes of L's output against 28,000; no log changes stratum (smallest "large" 38,325, largest "small" 27,194) |
+| 7 | The "small" stratum is 3 lab logs and Proxifier (df = 3) | note | Declared with the H2 result |
+| 8 | lessence+'s skill is about 400 characters longer than L's, re-read on every call | note | Part of the estimand (the build as specified) |
+| 9 | The first dev smoke run came before the review | note | Dev data only; rerun after the fixes as above |
+
+| Frozen item | Value |
+|---|---|
+| lessence+ (arm P) | commit 57b5a4d on plus/evidence-first; binary sha256 `6a5d54abfa313a29e84f6081f783100ee4bd00768447c5918e537aaf031a6933`, reports `lessence 0.9.0 (57b5a4d4a)`; `make gate` PASS (0 goldens changed, perf −0.04%), `make ci` green. Replaces addendum B's 011541f |
+| L (arm L) | unchanged: 3d20f2d, sha256 `7c84264e…5097` |
+| Harness | `scripts/eval-2026-12.py` as committed with this addendum |
+| Bank | unchanged: list sha256 `b68180ba…41e2` |
+
+Exact commands, one test run: `python3 scripts/eval-2026-12.py --bank <bank> --out <out> --arms R,L,P
+--bin L=<lessence-L> --bin P=<lessence-P> --runs 5 --jobs 3 --cap-tokens 120000 --seed 2026-12-09`, then
+`python3 scripts/eval-2026-12.py --analyze <out>`.
