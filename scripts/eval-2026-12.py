@@ -38,6 +38,15 @@ ARMS = {
     "C": {"lessence": False, "guide": "guide-c.md"},
 }
 
+CAP_PROMPT = """
+Token budget: {cap:,} tokens for this whole task, counting every input token (including the context
+re-read on each turn), every cached token and every output token. When the budget is used up, your tool
+use is stopped and you get one more turn, without tools, to write the final answer from what you found.
+"""
+
+FINAL_PROMPT = """The token budget for this task is used up; no more tool use is possible. Write your
+final answer to every question now, from what you have found so far, in the requested form."""
+
 SOLVER_PROMPT = """You are investigating the log file ./{log}.log in this directory.
 Answer every question below. Give counts and timestamps where asked. Support each answer with
 log line numbers or short quotes from the log. Only state what the log supports.
@@ -107,7 +116,7 @@ def questions_of(bank, log):
     return qs, types
 
 
-def plan(bank, logs, arms, bins, runs, scratch, tdir):
+def plan(bank, logs, arms, bins, runs, scratch, tdir, cap=None):
     calls = []
     for log in logs:
         questions = (bank / log / "questions.md").read_text()
@@ -127,7 +136,9 @@ def plan(bank, logs, arms, bins, runs, scratch, tdir):
                     "model": SOLVER["model"], "effort": SOLVER["effort"], "tools": tools,
                     "workdir": tempfile.mkdtemp(prefix="e12-", dir=scratch),
                     "transcript": str(tdir / f"{log}-{arm}{run}.ndjson"),
-                    "prompt": SOLVER_PROMPT.format(log=log, questions=questions),
+                    "prompt": SOLVER_PROMPT.format(log=log, questions=questions)
+                              + (CAP_PROMPT.format(cap=cap) if cap else ""),
+                    "cap": cap,
                     "system_prompt_file": str(system) if system else None,
                     "files": [str(bank / log / f"{log}.log")] + ([bins[arm]] if spec["lessence"] else []),
                     "bin_dir": tempfile.mkdtemp(prefix="e12-bin-", dir=scratch) if spec["lessence"] else None,
@@ -144,6 +155,12 @@ def stage(call):
                                          / f"sys-{Path(call['workdir']).name}.md")
     if call.get("bin_dir"):
         shutil.copy2(call["files"][1], Path(call["bin_dir"]) / "lessence")
+
+
+def _message_tokens(ev):
+    """Tokens one assistant stream event reports for its API call (input + output + cache write + read)."""
+    u = (ev.get("message") or {}).get("usage") or {}
+    return sum(u.get(k, 0) or 0 for k in ve.USAGE_KEYS)
 
 
 def run_claude(call, token):
@@ -182,6 +199,8 @@ def run_claude(call, token):
         if call.get("system_prompt_file"):
             box += ["--ro-bind", call["system_prompt_file"], call["system_prompt_file"]]
         box += ["--die-with-parent", "--chdir", call["workdir"], "--"]
+        if call.get("cap"):
+            return _run_capped(call, box, cli, args, env, env_root)
         timed_out = False
         try:
             p = subprocess.run([*box, cli, *args], input=call["prompt"], cwd=call["workdir"], env=env,
@@ -194,6 +213,109 @@ def run_claude(call, token):
     Path(call["transcript"]).write_text(out)
     result = None
     for line in out.splitlines():
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if ev.get("type") == "result":
+            result = ev
+    return result, out, timed_out
+
+
+def _stream(cmd, prompt, cwd, env, deadline, stop=None):
+    """Run cmd, feeding prompt on stdin, and collect its stream-json stdout line by line. stop(line) -> True
+    ends the process (SIGTERM to its process group, SIGKILL 10 s later). Returns (lines, timed_out, stopped)."""
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                         cwd=cwd, env=env, text=True, start_new_session=True)
+    p.stdin.write(prompt)
+    p.stdin.close()
+    lines, timed_out, stopped = [], False, False
+    timer = __import__("threading").Timer(max(1.0, deadline - time.time()), lambda: os.killpg(p.pid, signal.SIGKILL))
+    timer.start()
+    try:
+        for line in p.stdout:
+            lines.append(line.rstrip("\n"))
+            if stop and stop(line):
+                stopped = True
+                os.killpg(p.pid, signal.SIGTERM)
+                try:
+                    p.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    os.killpg(p.pid, signal.SIGKILL)
+                break
+        p.wait()
+    finally:
+        timed_out = not timer.is_alive() and not stopped and p.returncode == -signal.SIGKILL
+        timer.cancel()
+    return lines, timed_out, stopped
+
+
+def _work_so_far(lines):
+    """The stopped run as text, in order: what the solver wrote, each tool call and each tool result.
+    The final turn reads this instead of a resumed session (a stopped -p session is not saved)."""
+    parts = []
+    for line in lines:
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        for b in (ev.get("message") or {}).get("content") or [] if ev.get("type") in ("assistant", "user") else []:
+            if not isinstance(b, dict):
+                continue
+            if b.get("type") == "text" and b.get("text", "").strip():
+                parts.append("[you wrote]\n" + b["text"])
+            elif b.get("type") == "tool_use":
+                parts.append(f"[you called {b.get('name')}]\n" + json.dumps(b.get("input"), ensure_ascii=False))
+            elif b.get("type") == "tool_result":
+                c = b.get("content")
+                c = "".join(x.get("text", "") for x in c if isinstance(x, dict)) if isinstance(c, list) else str(c or "")
+                parts.append("[tool result]\n" + c)
+    return "\n\n".join(parts) if parts else "(nothing yet)"
+
+
+def _run_capped(call, box, cli, args, env, env_root):
+    """A solver run under a hard token budget. Tokens are summed per API call from the stream (each
+    message id once, its largest report). At the first call that brings the sum to call["cap"] or more,
+    the run is stopped, and one more call without tools gets the task, the run's work so far as text and
+    the request for the final answer. The transcript is the first stream, a {"type": "cap_cut"} line,
+    then the final call's stream; its tokens count in the run's total."""
+    deadline = time.time() + TIMEOUT_S
+    seen, state = {}, {"session": None}
+
+    def over(line):
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            return False
+        state["session"] = state["session"] or ev.get("session_id")
+        if ev.get("type") == "assistant":
+            mid = (ev.get("message") or {}).get("id")
+            seen[mid] = max(seen.get(mid, 0), _message_tokens(ev))
+            return sum(seen.values()) >= call["cap"]
+        return False
+
+    lines, timed_out, stopped = _stream([*box, cli, *args], call["prompt"], call["workdir"], env, deadline, over)
+    if stopped:
+        lines.append(json.dumps({"type": "cap_cut", "tokens_at_cut": sum(seen.values()), "cap": call["cap"]}))
+        prompt = (call["prompt"] + "\n\n## Your work on this task so far\n\n" + _work_so_far(lines)
+                  + "\n\n" + FINAL_PROMPT)
+        fargs = ["-p", "--model", call["model"], "--output-format", "stream-json", "--verbose",
+                 "--no-session-persistence", "--safe-mode",
+                 "--disable-slash-commands", "--setting-sources", "", "--strict-mcp-config",
+                 "--mcp-config", str(env_root / "mcp.json"), "--settings", str(env_root / "settings.json"),
+                 "--permission-mode", "auto", "--tools", "", "--no-chrome"]
+        if call["effort"]:
+            fargs += ["--effort", call["effort"]]
+        if call.get("system_prompt_file"):
+            fargs += ["--append-system-prompt-file", call["system_prompt_file"]]
+        final, timed_out, _ = _stream([*box, cli, *fargs], prompt, call["workdir"], env,
+                                      max(deadline, time.time() + 300))
+        lines += final
+    out = "\n".join(lines) + "\n"
+    Path(call["transcript"]).parent.mkdir(parents=True, exist_ok=True)
+    Path(call["transcript"]).write_text(out)
+    result = None
+    for line in lines:
         try:
             ev = json.loads(line)
         except ValueError:
@@ -233,11 +355,24 @@ def solve(call, token):
 
 
 def usage(path):
+    """Token use of a run; a capped run (a cap_cut line) is the sum of its two segments."""
+    lines = Path(path).read_text().splitlines() if Path(path).is_file() else []
+    cut = next((i for i, l in enumerate(lines) if '"type": "cap_cut"' in l or '"type":"cap_cut"' in l), None)
+    if cut is None:
+        return _usage_of(lines)
+    a, b = _usage_of(lines[:cut]), _usage_of(lines[cut + 1:])
+    cut_ev = json.loads(lines[cut])
+    out = {k: a[k] + b[k] for k in ["tokens_total", "tokens_weighted", *ve.USAGE_KEYS]}
+    return {**out, "usage_partial": a["usage_partial"] or b["usage_partial"], "capped": True,
+            "tokens_at_cut": cut_ev.get("tokens_at_cut"), "tokens_final_turn": b["tokens_total"]}
+
+
+def _usage_of(lines):
     """Token use of a transcript: total processed (in + out + cache write + cache read) and cost-weighted
     input-equivalent (in + 5 out + 1.25 cache write + 0.1 cache read). From the result event, or, when a
     run ended without one, summed over its assistant messages (each message id once)."""
     tot, final, seen = {k: 0 for k in ve.USAGE_KEYS}, None, set()
-    for line in Path(path).read_text().splitlines() if Path(path).is_file() else []:
+    for line in lines:
         try:
             ev = json.loads(line)
         except ValueError:
@@ -253,7 +388,7 @@ def usage(path):
     partial = final is None
     if partial:  # stream events carry only part of output_tokens: estimate output from the text written
         chars = 0
-        for line in Path(path).read_text().splitlines() if Path(path).is_file() else []:
+        for line in lines:
             try:
                 ev = json.loads(line)
             except ValueError:
@@ -267,7 +402,7 @@ def usage(path):
     total = sum(tot.values())
     weighted = (tot["input_tokens"] + 5 * tot["output_tokens"] + 1.25 * tot["cache_creation_input_tokens"]
                 + 0.1 * tot["cache_read_input_tokens"])
-    return {"tokens_total": total, "tokens_weighted": round(weighted), "usage_partial": partial, **tot}
+    return {"tokens_total": total, "tokens_weighted": round(weighted), "usage_partial": partial, "capped": False, **tot}
 
 
 def stratified_batches(sets, rng):
@@ -362,7 +497,7 @@ def run(a):
 
 def _run_in(a, bank, outdir, logs, arms, bins, scratch, tdir):
     token = ve.oauth_token()
-    calls = plan(bank, logs, arms, bins, a.runs, scratch, tdir)
+    calls = plan(bank, logs, arms, bins, a.runs, scratch, tdir, a.cap_tokens)
     answers = {}
     done_file = outdir / "solves.jsonl"
     if done_file.is_file():
@@ -402,7 +537,7 @@ def _run_in(a, bank, outdir, logs, arms, bins, scratch, tdir):
             scores_file.write_text(json.dumps(scores, indent=1))
             print(f"scored {log}", file=sys.stderr)
     meta = {"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "bank": str(bank), "logs": logs,
-            "arms": arms, "runs": a.runs, "solver": SOLVER, "scorers": SCORERS_SPEC, "sandbox": "bwrap",
+            "arms": arms, "runs": a.runs, "cap_tokens": a.cap_tokens, "solver": SOLVER, "scorers": SCORERS_SPEC, "sandbox": "bwrap",
             "binaries": {arm: {"path": p, "sha256": hashlib.sha256(Path(p).read_bytes()).hexdigest(),
                                "version": subprocess.run([p, "--version"], capture_output=True, text=True).stdout.strip()}
                          for arm, p in bins.items() if arm in arms},
@@ -624,7 +759,8 @@ def analyze(outdir, arms, bank=None):
             "tokens_total_mean": round(sum(r.get("tokens_total") or 0 for r in rs) / len(rs)),
             "tokens_weighted_mean": round(sum(r.get("tokens_weighted") or 0 for r in rs) / len(rs)),
             "seconds_mean": round(sum(r["seconds"] or 0 for r in rs) / len(rs), 1),
-            "tool_calls_mean": round(sum(r["tool_calls"] for r in rs) / len(rs), 1)}
+            "tool_calls_mean": round(sum(r["tool_calls"] for r in rs) / len(rs), 1),
+            "capped_runs": sum(bool(r.get("capped")) for r in rs)}
     pairs = [(float(r["grades"][0][i]), float(r["grades"][1][i])) for r in rows if len(r["grades"]) == 2
              for i in range(len(r["q"]))]
     res["scorer_agreement"] = round(sum(a == b for a, b in pairs) / len(pairs), 4) if pairs else None
@@ -651,6 +787,13 @@ def analyze(outdir, arms, bank=None):
         if b_arm == "R":
             c["verdict"] = verdict_of(c["all"], c["tokens_total_ratio"])
         res["comparisons"][f"{a_arm}-{b_arm}"] = c
+    if meta.get("cap_tokens"):  # the 2026-12-08 cap study's bar: both lower bounds above 0
+        lr, lc = (res["comparisons"].get(k, {}).get("all") for k in ("L-R", "L-C"))
+        if lr and lc and lr.get("ci95_t") and lc.get("ci95_t"):
+            res["cap_verdict"] = ("pass: L more accurate than R and than C" if lr["ci95_t"][0] > 0 and lc["ci95_t"][0] > 0
+                                  else "fail: not shown that L is more accurate than both R and C")
+        else:
+            res["cap_verdict"] = "undetermined"
     (outdir / "analysis.json").write_text(json.dumps(res, indent=1))
     print(json.dumps(res, indent=1))
     return res
@@ -668,6 +811,7 @@ def main():
     ap.add_argument("--seed", default="2026-12-07")
     ap.add_argument("--legacy", action="store_true", help="accept 4-question dev banks (Q1 count, Q2 root-cause, Q3 rare, Q4 change)")
     ap.add_argument("--analyze", metavar="OUT_DIR")
+    ap.add_argument("--cap-tokens", type=int, help="hard token budget per solver run (2026-12-08 cap study)")
     a = ap.parse_args()
     if a.analyze:
         meta = json.loads((Path(a.analyze) / "meta.json").read_text())
