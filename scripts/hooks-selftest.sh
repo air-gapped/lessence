@@ -4,15 +4,33 @@
 #
 #   scripts/hooks-selftest.sh
 set -euo pipefail
-# Run from a git hook, GIT_DIR names the real repository, and the scratch repositories'
-# git -C commands below would act on it (from a worktree it is an absolute path).
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
-# Every mktemp below lands in one directory, removed however the run ends.
-TMPDIR=$(mktemp -d); export TMPDIR
-trap 'rm -rf "$TMPDIR"' EXIT
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
+
+# The scratch repositories below are the selftest's own. Run from a pre-push hook in a
+# worktree, the inherited GIT_DIR made "git -C <scratch> init" re-initialise the real
+# repository and set core.bare=true in its shared config (2026-12-07). So no git setting
+# of the caller reaches them, as in gate-selftest.sh, HOME and every mktemp go to one
+# scratch directory removed at exit, and the run fails if the real config changed.
+real_config="$(git rev-parse --path-format=absolute --git-common-dir)/config"
+real_config_before=$(cat "$real_config")
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars 2>/dev/null)
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+scratch=$(mktemp -d)
+export TMPDIR="$scratch" HOME="$scratch"
+finish() {
+    local rc=$?
+    rm -rf "$scratch"
+    if [ "$(cat "$real_config")" != "$real_config_before" ]; then
+        echo "hooks selftest: FAIL the real repository's config changed during the run:" >&2
+        diff <(printf '%s\n' "$real_config_before") "$real_config" >&2 || true
+        exit 1
+    fi
+    exit "$rc"
+}
+trap finish EXIT
 cases=0
 
 edit_case() { # name expect(deny|allow) json
