@@ -142,3 +142,36 @@ whatever they are.
   scratch folder and deleted them; the builder did not open them.
 - Looks so far: 1 fetch (10 logs), 10 bank writings, 10 verifications, 1 builder check of tags,
   verifier marks, line counts and hashes (no content read).
+
+## Addendum B: method review and fixes (2026-12-08, before the test run)
+
+A fresh agent with no stake read this file, the December preregistration and its reviews, the harness
+diff and a dev smoke test, and checked the bank in aggregate (all 40 hashes matched). It found 1 blocker
+and 7 should-fix items. Where a fix changes sections 1–9, this addendum takes precedence.
+
+| # | Finding | Severity | Fix |
+|---|---|---|---|
+| 1 | `--analyze` without `--arms` fell back to R, L, L0, dropping C, so the verdict could not be computed | blocker | `--analyze` now reads the run's own arms; the exact commands are below |
+| 2 | The final call got the tool results that were only input to the call that crossed the budget, never reasoned over; larger for R (a big read) than L | should-fix | The crossing call and those results are left out; the final call sees them marked "not read: the budget was used up", the same in every arm |
+| 3 | A stopped run's final call was not retried on an infrastructure failure | should-fix | Retried up to twice when it produces no model message |
+| 4 | Final answers mentioned the budget, which hints at the arm (R is stopped more often) | should-fix | The final prompt asks not to mention the budget, tools or method; the scorers' arm guess is reported for stopped and unstopped runs apart |
+| 5 | Two token counts: the cap counts stream-reported usage (output is under-reported there); totals come from the result event, about 3% higher | should-fix | Declared: **the cap is enforced on stream-reported usage**. Every run also reports `tokens_stream`, counted the way the cap counts; `usage_partial` runs are reported |
+| 6 | Tokens at the cut and in the final call were promised but not reported | should-fix | Reported per arm, with the overshoot over the budget |
+| 7 | A stopped run's seconds were only its final call's | should-fix | Wall time over both calls |
+| 8 | The sandbox has network access (the API needs it); a solver could fetch public answers (e.g. Loghub templates) | should-fix | Every tool call is scanned for curl, wget, urllib, requests, fetch( and http(s)://; network runs are counted per arm and reported; they count (intention to treat) |
+| 9 | A run cut in the call that would have written its answer loses that call's thinking | note | Declared |
+| 10 | L's skill (5.1 KB) and C's guide (1.1 KB) are re-read on every call and charged to the budget | note | Declared, part of the estimand (lessence as shipped); it works against L |
+| 11 | The rule (both lower bounds of two-sided 95% intervals above 0) is an intersection-union test; power is low (half-width about 0.04–0.09 with 10 logs) | note | Kept; the half-width is reported with the verdict |
+| 12 | `analysis.json` still printed the December verdict | note | Removed for a capped study; only `cap_verdict` |
+| 13 | 5 logs share 1–3 tokens between questions and keys | note | A blind agent checked every question: 2 reworded as needles (lab_fluent_bit q2, loghub_healthapp q4), recorded in their `verification.json` |
+| 14 | The capped path had not run with C or at 120k | note | Dev smoke test (December dev log ci_pytorch, 1 run per arm at 120k): all three arms stopped at the budget (at the cut: R 121,132, L 137,939, C 121,873 tokens) and wrote final answers; `--analyze` reported all three arms |
+
+- Harness after the fixes: commit 1e21a7b, `scripts/eval-2026-12.py` sha256 `f937b0e2…c699`. Frozen
+  binary unchanged (`b0e364f7…68af`).
+- Bank after the rewordings: hash list of the 40 files sha256
+  `ebf287d7179dc2300b83e35de04e645a69ed20f62d2c49c8f00503c50689392e` (replaces addendum A's list).
+- Exact commands, one test run:
+  `python3 scripts/eval-2026-12.py --bank <bank> --out <out> --arms R,L,C --bin L=<frozen lessence-L> --runs 5 --jobs 3 --cap-tokens 120000 --seed 2026-12-08`, then `python3 scripts/eval-2026-12.py --analyze <out>`.
+- Looks before the run: 1 fetch, 10 bank writings, 10 verifications, 10 leak checks, 1 method review
+  (bank in aggregate), 2 builder checks of tags, marks, counts and hashes. The test run and its analysis
+  will be the next looks.
