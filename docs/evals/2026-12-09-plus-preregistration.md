@@ -122,3 +122,22 @@ L's output size on each candidate, in bytes (the builder's only look at them):
 quota of at least 5 "small" logs cannot be met. The 12 logs are the first 4 per kind in fetch order
 (the rule without the quota), giving 8 "large" and 4 "small". This affects only the secondary analysis
 H2, whose "small" stratum now has 4 logs (df = 3). The primary analysis and the bar are unchanged.
+
+## Addendum B: lessence+ build and the bank (2026-12-08, before the method review and the test run)
+
+| Item | Value |
+|---|---|
+| lessence+ (arm P) | commit 011541f on branch plus/evidence-first (from 3d20f2d); binary sha256 `4e31f3da8484887ae537a9f7036cb7e3a23da932b6d6f6c1668257fe023b69dc`, reports `lessence 0.9.0 (011541f9a)` |
+| Full map flag | `--overview all` (existing; prints the full map as L does) |
+| Gate on lessence+ | PASS against 3d20f2d: 0 goldens changed, perf slower by 0.36% on kubelet, RSS within limits; the output-size baseline re-blessed on the branch because each quoted event now carries its raw lines (by design, section 3) |
+| make ci on lessence+ | green |
+| L (arm L) | unchanged from section 2 |
+| Bank | 12 logs, 8 questions each, all type tags as the brief requires; hash list of every log, `questions.md`, `key.md`, `verification.json` and `strata.json` (49 files): sha256 `b68180baf1fc12b7448ec94abf26b95df3309b53a3a95f25052e79cfcde741e2`. Private; only hashes are published |
+| Writers | 6 agents, 2 logs each, from the raw log without lessence |
+| Verifiers | 2 blind agents re-proved all 96 keys by shell: 90 ok, 6 fixed, 0 dropped |
+| Leak check | 1 blind agent: 2 questions reworded (one needle, one that gave away another question's answer), recorded in `verification.json` |
+| lessence use by fetcher, writers, verifiers, leak checker | 0 calls in their 10 transcripts |
+| Looks so far | 1 fetch (15 candidates), 1 builder count of L's output bytes on 15 candidates, 12 bank writings, 12 verifications, 12 leak checks, 1 builder check of tags, marks, counts and hashes (no content read) |
+
+Deviation: three agents ran at once for about two minutes (two writers and the worker cutting
+lessence+'s CPU cost) against a pacing cap of two; no effect on the test.
