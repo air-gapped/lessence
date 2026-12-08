@@ -105,3 +105,20 @@ the owner decides what follows.
 
 Harness: `scripts/eval-2026-12.py` as committed with this file; `scripts/value-eval.py` sha256
 `d5a8e174…8b4d`; Claude Code 2.1.339.
+
+## Addendum A: log selection and strata (2026-12-08, before any question or key is written)
+
+The fetcher kept 15 candidates (6 CI, 5 Loghub-2.0, 4 lab: no other lab pod or unit reached 5,000 lines
+in 7 days), each with 0 sha256 matches and 0 of 200 sampled lines found in earlier evals or the corpus.
+L's output size on each candidate, in bytes (the builder's only look at them):
+
+| Kind | Kept, in fetch order (L output bytes) | Not kept |
+|---|---|---|
+| CI | airflow (788,649), arrow (1,784,924), cpython (503,843), matplotlib (2,083,883) | numpy (210,305), vscode (7,559,886) |
+| Loghub-2.0 | BGL (3,079,493; first 300,000 lines), HPC (84,178; first 300,000 lines), Linux (93,492), Proxifier (27,194) | Spark (6,920,651) |
+| Lab | openwebui-db postgres (2,052), httpbin (1,472), ollama journal (38,325), telegraf journal (6,106) | none |
+
+**Deviation from section 4:** only 4 of the 15 candidates have an L map under 30,000 characters, so the
+quota of at least 5 "small" logs cannot be met. The 12 logs are the first 4 per kind in fetch order
+(the rule without the quota), giving 8 "large" and 4 "small". This affects only the secondary analysis
+H2, whose "small" stratum now has 4 logs (df = 3). The primary analysis and the bar are unchanged.
