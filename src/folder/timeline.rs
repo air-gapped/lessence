@@ -193,6 +193,11 @@ impl Timeline {
         }
     }
 
+    /// Whether the members' stamps read on more than one clock.
+    pub(super) fn is_mixed(&self) -> bool {
+        matches!(self, Timeline::Mixed)
+    }
+
     pub(super) fn range(&self) -> Option<(i64, i64, Clock)> {
         match self {
             Timeline::One(epoch, clock) => Some((*epoch, *epoch, *clock)),
@@ -233,6 +238,355 @@ impl Timeline {
             bunched,
         })
     }
+}
+
+/// The kubectl source prefix a line opens with, `[pod/<name>/<container>]`
+/// (the shape `KUBECTL_PREFIX` anchors on): one stream of a concatenated log.
+pub(super) fn source_prefix(line: &str) -> Option<&str> {
+    let inner = line.strip_prefix("[pod/")?;
+    let close = inner.find(']')?;
+    let (name, container) = inner[..close].split_once('/')?;
+    (!name.is_empty() && !container.is_empty()).then(|| &line[..close + 6])
+}
+
+/// An event with lines from more sources than this is judged on the log's span.
+const SOURCES_TRACKED: usize = 64;
+
+/// The sources an event's lines come from.
+#[derive(Debug, Clone, Default)]
+pub(super) enum Sources {
+    /// Ids into `SourceSpans`, sorted.
+    #[default]
+    None,
+    Of(Vec<u32>),
+    /// A line without a source prefix, or more sources than are tracked:
+    /// the event is judged on the log's span.
+    Whole,
+}
+
+impl Sources {
+    pub(super) fn add(&mut self, source: Option<u32>) {
+        let Some(id) = source else {
+            *self = Sources::Whole;
+            return;
+        };
+        match self {
+            Sources::None => *self = Sources::Of(vec![id]),
+            Sources::Of(ids) => {
+                if let Err(at) = ids.binary_search(&id) {
+                    if ids.len() >= SOURCES_TRACKED {
+                        *self = Sources::Whole;
+                    } else {
+                        ids.insert(at, id);
+                    }
+                }
+            }
+            Sources::Whole => {}
+        }
+    }
+
+    pub(super) fn absorb(&mut self, other: Sources) {
+        match other {
+            Sources::None => {}
+            Sources::Whole => *self = Sources::Whole,
+            Sources::Of(ids) => {
+                for id in ids {
+                    self.add(Some(id));
+                }
+            }
+        }
+    }
+}
+
+/// Each source stream's earliest and latest stamp, per clock: a
+/// stream kubectl cut late starts late, which is not a change of its events.
+#[derive(Debug, Default)]
+pub(crate) struct SourceSpans {
+    ids: ahash::AHashMap<String, u32>,
+    spans: Vec<[Option<(i64, i64)>; Clock::COUNT]>,
+}
+
+impl SourceSpans {
+    pub(super) fn record(
+        &mut self,
+        prefix: &str,
+        reading: Option<crate::briefing::Reading>,
+    ) -> u32 {
+        let id = if let Some(&id) = self.ids.get(prefix) {
+            id
+        } else {
+            let id = u32::try_from(self.spans.len()).unwrap_or(u32::MAX);
+            self.ids.insert(prefix.to_string(), id);
+            self.spans.push([None; Clock::COUNT]);
+            id
+        };
+        if let Some(reading) = reading
+            && let Some(spans) = self.spans.get_mut(id as usize)
+        {
+            let seconds = reading.seconds;
+            let slot = &mut spans[reading.clock.index()];
+            *slot = Some(match *slot {
+                Some((earliest, latest)) => (earliest.min(seconds), latest.max(seconds)),
+                None => (seconds, seconds),
+            });
+        }
+        id
+    }
+
+    /// The union of the spans of `sources` on `clock`; None when
+    /// the event is judged on the log's span.
+    pub(super) fn span_of(&self, sources: &Sources, clock: Clock) -> Option<(i64, i64)> {
+        let Sources::Of(ids) = sources else {
+            return None;
+        };
+        ids.iter()
+            .filter_map(|&id| self.spans.get(id as usize)?[clock.index()])
+            .reduce(|(e, l), (e2, l2)| (e.min(e2), l.max(l2)))
+    }
+}
+
+/// Cells in the text map's timeline of an event.
+pub(super) const TIMELINE_CELLS: usize = 12;
+const BARS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+/// A change starts or stops this far (percent of the log's span) from its ends.
+const CHANGE_EDGE_PCT: i64 = 25;
+/// A burst: at least this percent of an event's lines ...
+const BURST_MEMBERS_PCT: u64 = 80;
+/// ... inside a window of this many 24ths of the log's span.
+const BURST_WINDOW_24THS: i64 = 2;
+/// The log's span is cut into this many slices; a change happens in one.
+pub(crate) const SLICES: i64 = 24;
+/// An event of fewer lines shows no change over time.
+pub(crate) const CHANGE_MIN_LINES: usize = 5;
+
+type Points = (Vec<(i64, i64, u64)>, i64, i64, u64);
+
+/// How an event's activity changes over the log's span.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct Change {
+    pub kind: &'static str,
+    pub at: String,
+    pub until: Option<String>,
+    /// A burst: how many of the event's lines fall inside its window.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub members: Option<u64>,
+    /// Which 24th of the log's span the change happened in (0..=23).
+    pub slice: u8,
+    /// When that slice starts and ends: a window, never a point no line has.
+    pub moment: String,
+    pub moment_end: String,
+}
+
+impl Change {
+    fn at_epoch(
+        kind: &'static str,
+        epoch: i64,
+        at: String,
+        until: Option<String>,
+        origin: i64,
+        end: i64,
+        year: bool,
+    ) -> Change {
+        let span = end - origin;
+        let slice = (i128::from((epoch - origin).clamp(0, span)) * i128::from(SLICES)
+            / (i128::from(span) + 1))
+            .clamp(0, i128::from(SLICES - 1)) as i64;
+        let (moment, moment_end) = slice_window(slice, origin, end, year);
+        Change {
+            kind,
+            at,
+            until,
+            members: None,
+            slice: slice as u8,
+            moment,
+            moment_end,
+        }
+    }
+}
+
+impl Timeline {
+    /// The stamped members as (first second, last second, count) per key,
+    /// with the earliest and latest second and the total.
+    fn points(&self, clock: Clock) -> Option<Points> {
+        match self {
+            Timeline::One(epoch, on) if *on == clock => {
+                Some((vec![(*epoch, *epoch, 1)], *epoch, *epoch, 1))
+            }
+            Timeline::Many(counts) if counts.clock == clock => {
+                let width = counts.width as i64;
+                let points = counts
+                    .sorted_keys
+                    .iter()
+                    .map(|&(key, count)| {
+                        let start = (key * width).max(counts.min);
+                        let end = (key * width + width - 1).min(counts.max).max(start);
+                        (start, end, count)
+                    })
+                    .collect();
+                Some((points, counts.min, counts.max, counts.total))
+            }
+            _ => None,
+        }
+    }
+
+    /// The event's lines over the log's span `origin..=end`, in
+    /// `TIMELINE_CELLS` cells: a space for none, else a bar scaled to the
+    /// event's own fullest cell. None when the log has no span or the event
+    /// no stamp on the log's clock.
+    pub(super) fn cells(&self, origin: i64, end: i64, clock: Clock) -> Option<String> {
+        let span = end - origin;
+        if span <= 0 {
+            return None;
+        }
+        let (points, ..) = self.points(clock)?;
+        Some(draw_cells(&points, origin, span))
+    }
+
+    /// Whether the event (three or more stamped lines) is new, stopped or a
+    /// burst within `own`, the span of the sources its lines come from (the
+    /// log's span `origin..=end` when the log is one stream), with when on
+    /// the log's span.
+    pub(super) fn change(
+        &self,
+        origin: i64,
+        end: i64,
+        own: (i64, i64),
+        clock: Clock,
+    ) -> Option<Change> {
+        let (points, min, max, total) = self.points(clock)?;
+        classify_change_within(&points, min, max, total, own, (origin, end), clock.year)
+    }
+}
+
+pub(super) fn draw_cells(points: &[(i64, i64, u64)], origin: i64, span: i64) -> String {
+    let mut cells = [0u64; TIMELINE_CELLS];
+    for &(start, end, count) in points {
+        let mid = start + (end - start) / 2;
+        let at = usize::try_from(
+            i128::from((mid - origin).clamp(0, span)) * TIMELINE_CELLS as i128
+                / (i128::from(span) + 1),
+        )
+        .unwrap_or(TIMELINE_CELLS - 1);
+        cells[at.min(TIMELINE_CELLS - 1)] += count;
+    }
+    let most = cells.iter().copied().max().unwrap_or(0).max(1);
+    cells
+        .iter()
+        .map(|&c| {
+            if c == 0 {
+                ' '
+            } else {
+                BARS[((c * BARS.len() as u64).div_ceil(most) as usize).clamp(1, BARS.len()) - 1]
+            }
+        })
+        .collect()
+}
+
+/// A line's own stamp, to the second, dated as the log's span needs.
+fn line_time(epoch: i64, origin: i64, end: i64, year: bool) -> String {
+    show_time(epoch, true, date_format_for(origin, end, year))
+}
+
+/// The first and the last second of slice `slice` of the log's span
+/// `origin..=end`, as times: minutes, dated as the span needs, the date named
+/// once when both fall on one day.
+fn slice_window(slice: i64, origin: i64, end: i64, year: bool) -> (String, String) {
+    let span = end - origin;
+    let from = origin + (span + 1) * slice / SLICES;
+    let to = (origin + (span + 1) * (slice + 1) / SLICES - 1).clamp(from, end);
+    let date = date_format_for(origin, end, year);
+    let date_named_once = if day(from) == day(to) { "" } else { date };
+    let secs = end - origin < 3600;
+    (
+        show_time(from, secs, date),
+        show_time(to, secs, date_named_once),
+    )
+}
+
+/// New (first line after the first 25% of the log's span), stopped (last line
+/// before 75% of it) or a burst (80% of its lines inside 2/24 of the span), for
+/// an event of `CHANGE_MIN_LINES` or more;
+/// a burst is named before new and stopped, and an event both new and
+/// stopped is new, until its last line.
+#[cfg(test)]
+pub(super) fn classify_change(
+    points: &[(i64, i64, u64)],
+    min: i64,
+    max: i64,
+    total: u64,
+    origin: i64,
+    end: i64,
+    year: bool,
+) -> Option<Change> {
+    classify_change_within(points, min, max, total, (origin, end), (origin, end), year)
+}
+
+/// `classify_change` judged on the span `own` (the event's own sources),
+/// with its times and its slice stated on the log's span `log`.
+pub(super) fn classify_change_within(
+    points: &[(i64, i64, u64)],
+    min: i64,
+    max: i64,
+    total: u64,
+    own: (i64, i64),
+    log: (i64, i64),
+    year: bool,
+) -> Option<Change> {
+    let (own_origin, own_end) = own;
+    let (origin, end) = log;
+    let span = own_end - own_origin;
+    if total < CHANGE_MIN_LINES as u64 || span <= 0 || end - origin <= 0 {
+        return None;
+    }
+    let window = span * BURST_WINDOW_24THS / 24;
+    let mut best: Option<(u64, i64, i64)> = None;
+    let mut sum = 0u64;
+    let mut right = 0usize;
+    for left in 0..points.len() {
+        while right < points.len() && (right <= left || points[right].1 <= points[left].0 + window)
+        {
+            sum += points[right].2;
+            right += 1;
+        }
+        if best.is_none_or(|(b, ..)| sum > b) {
+            best = Some((sum, points[left].0, points[right - 1].1));
+        }
+        sum -= points[left].2;
+    }
+    if let Some((members, from, to)) = best
+        && members * 100 >= total * BURST_MEMBERS_PCT
+    {
+        let (at, until) = run_times(from, to, origin, end, year);
+        let mut change = Change::at_epoch("burst", from, at, Some(until), origin, end, year);
+        change.members = Some(members);
+        return Some(change);
+    }
+    let edge = span * CHANGE_EDGE_PCT / 100;
+    let new = min > own_origin + edge;
+    let stopped = max < own_end - edge;
+    if new {
+        let until = stopped.then(|| line_time(max, origin, end, year));
+        return Some(Change::at_epoch(
+            "new",
+            min,
+            line_time(min, origin, end, year),
+            until,
+            origin,
+            end,
+            year,
+        ));
+    }
+    stopped.then(|| {
+        Change::at_epoch(
+            "stopped",
+            max,
+            line_time(max, origin, end, year),
+            None,
+            origin,
+            end,
+            year,
+        )
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -925,6 +1279,442 @@ mod tests {
         assert_eq!(
             from_on(NO_YEAR),
             ("09-11 16:55".to_string(), "16:58".to_string())
+        );
+    }
+
+    fn change_of(points: &[(i64, i64, u64)]) -> Option<Change> {
+        let total = points.iter().map(|p| p.2).sum();
+        let min = points.first().unwrap().0;
+        let max = points.last().unwrap().1;
+        classify_change(points, min, max, total, 0, 86_399, true)
+    }
+
+    fn every(from: i64, to: i64, step: i64) -> Vec<(i64, i64, u64)> {
+        (from..=to)
+            .step_by(step as usize)
+            .map(|t| (t, t, 1))
+            .collect()
+    }
+
+    #[test]
+    fn a_steady_event_has_no_change() {
+        assert_eq!(change_of(&every(0, 82_800, 3600)), None);
+    }
+
+    #[test]
+    fn an_event_first_seen_after_the_first_quarter_is_new() {
+        let change = change_of(&every(50_000, 86_399, 1800)).unwrap();
+        assert_eq!(change.kind, "new");
+        assert_eq!(change.at, "13:53:20", "the earliest line's own stamp");
+        assert_eq!(change.until, None);
+        assert_eq!(
+            (
+                change.slice,
+                change.moment.as_str(),
+                change.moment_end.as_str()
+            ),
+            (13, "13:00", "13:59"),
+            "the slice is stated as its window, never a point no line has"
+        );
+        assert_eq!(
+            change_of(&every(20_000, 86_399, 1800)),
+            None,
+            "first seen inside the first quarter"
+        );
+    }
+
+    #[test]
+    fn an_event_last_seen_before_three_quarters_of_the_span_stopped() {
+        let change = change_of(&every(0, 30_000, 1800)).unwrap();
+        assert_eq!(change.kind, "stopped");
+        assert_eq!(change.at, "08:00:00", "the latest line's own stamp");
+        assert_eq!(change.slice, 8);
+        assert_eq!(
+            change_of(&every(0, 70_000, 1800)),
+            None,
+            "last seen inside the last quarter"
+        );
+    }
+
+    #[test]
+    fn eighty_percent_inside_two_24ths_of_the_span_is_a_burst() {
+        let mut points = every(0, 86_399, 7200);
+        let at = points.iter().position(|p| p.0 == 43_200).unwrap();
+        points[at].2 = 50;
+        let change = change_of(&points).unwrap();
+        assert_eq!(change.kind, "burst");
+        assert_eq!(
+            (change.at.as_str(), change.until.as_deref()),
+            ("12:00:00", Some("12:00:00"))
+        );
+        assert_eq!(change.members, Some(50), "the lines inside the burst");
+        assert_eq!(change.slice, 12);
+        points[at].2 = 40;
+        assert_eq!(change_of(&points), None, "40 of 51 lines is under 80%");
+    }
+
+    #[test]
+    fn an_event_both_new_and_stopped_is_new_until_its_last_line() {
+        let change = change_of(&every(30_000, 60_000, 1000)).unwrap();
+        assert_eq!(change.kind, "new");
+        assert_eq!(change.at, "08:20:00");
+        assert_eq!(change.until.as_deref(), Some("16:40:00"));
+    }
+
+    #[test]
+    fn fewer_than_five_lines_or_no_span_make_no_change() {
+        assert_eq!(
+            classify_change(&[(50_000, 50_000, 4)], 50_000, 50_000, 4, 0, 86_400, true),
+            None
+        );
+        assert!(
+            classify_change(&[(50_000, 50_000, 5)], 50_000, 50_000, 5, 0, 86_400, true).is_some()
+        );
+        assert_eq!(
+            classify_change(&every(0, 10, 1), 0, 10, 11, 5, 5, true),
+            None
+        );
+    }
+
+    #[test]
+    fn the_timeline_draws_twelve_cells_on_the_logs_span_scaled_to_the_events_fullest() {
+        let points = [(0, 0, 8), (43_200, 43_200, 1), (86_400, 86_400, 4)];
+        let drawn = draw_cells(&points, 0, 86_400);
+        assert_eq!(drawn, format!("█{}▁{}▄", " ".repeat(4), " ".repeat(5)));
+        assert_eq!(drawn.chars().count(), TIMELINE_CELLS);
+        assert_eq!(
+            draw_cells(&[(3600, 3600, 1)], 0, 86_400),
+            format!("█{}", " ".repeat(11))
+        );
+    }
+
+    #[test]
+    fn a_source_prefix_is_the_kubectl_pod_and_container_bracket() {
+        assert_eq!(
+            source_prefix("[pod/rook-ceph-osd-1-6bb486f64d-njdks/osd] debug x"),
+            Some("[pod/rook-ceph-osd-1-6bb486f64d-njdks/osd]")
+        );
+        assert_eq!(source_prefix("[pod/etcd/etcd] up"), Some("[pod/etcd/etcd]"));
+        assert_eq!(source_prefix("[pod/only-a-name] up"), None);
+        assert_eq!(source_prefix("[pod//c] up"), None);
+        assert_eq!(source_prefix("saw [pod/a/b] later"), None);
+        assert_eq!(source_prefix("[pod/a/b up"), None);
+    }
+
+    #[test]
+    fn an_event_of_a_stream_that_starts_late_is_judged_on_that_streams_span() {
+        let (log_span, late_stream_span) = ((0, 86_400), (64_800, 86_400));
+        let points = every(late_stream_span.0, late_stream_span.1, 600);
+        let total = points.len() as u64;
+        let on_the_log =
+            classify_change(&points, 64_800, 86_400, total, log_span.0, log_span.1, true);
+        assert_eq!(on_the_log.map(|c| c.kind), Some("new"));
+        assert_eq!(
+            classify_change_within(
+                &points,
+                64_800,
+                86_400,
+                total,
+                late_stream_span,
+                log_span,
+                true
+            ),
+            None,
+            "steady from its stream's first line to its last: no change"
+        );
+    }
+
+    #[test]
+    fn a_change_inside_its_own_stream_is_stated_on_the_logs_span() {
+        let (stream_span, event_start) = ((43_200, 86_400), 79_200);
+        assert!(event_start > stream_span.0 + (stream_span.1 - stream_span.0) / 4);
+        let points = every(event_start, 86_400, 300);
+        let total = points.len() as u64;
+        let change = classify_change_within(
+            &points,
+            79_200,
+            86_400,
+            total,
+            stream_span,
+            (0, 86_400),
+            true,
+        )
+        .unwrap();
+        assert_eq!(change.kind, "new");
+        assert_eq!(
+            change.slice,
+            (79_200 * 24 / 86_401) as u8,
+            "the slice is a 24th of the log's span, the grid every event shares"
+        );
+    }
+
+    #[test]
+    fn an_events_span_is_the_union_of_its_sources_spans_on_the_grids_clock() {
+        let at = |seconds| crate::briefing::Reading { seconds, clock: C };
+        let mut spans = SourceSpans::default();
+        let a = spans.record("[pod/a/x]", Some(at(100)));
+        spans.record("[pod/a/x]", Some(at(400)));
+        let b = spans.record("[pod/b/x]", Some(at(300)));
+        spans.record("[pod/b/x]", Some(at(900)));
+        spans.record("[pod/b/x]", None);
+        assert_ne!(a, b);
+        let mut sources = Sources::default();
+        sources.add(Some(a));
+        assert_eq!(spans.span_of(&sources, C), Some((100, 400)));
+        let mut other = Sources::default();
+        other.add(Some(b));
+        sources.absorb(other);
+        assert_eq!(spans.span_of(&sources, C), Some((100, 900)));
+        sources.add(None);
+        assert_eq!(
+            spans.span_of(&sources, C),
+            None,
+            "a line without a source puts the event on the log's span"
+        );
+        assert_eq!(spans.span_of(&Sources::default(), C), None);
+    }
+
+    #[test]
+    fn a_coarse_key_is_drawn_at_its_middle() {
+        assert_eq!(
+            draw_cells(&[(0, 28_799, 5)], 0, 86_400),
+            format!(" █{}", " ".repeat(10))
+        );
+    }
+
+    const B: i64 = SEP_9_2026_0900_UTC;
+
+    #[test]
+    fn a_slice_window_is_its_first_and_last_second_on_the_logs_span() {
+        assert_eq!(
+            slice_window(12, B, B + 86_399, true),
+            ("2026-09-09 21:00".to_string(), "21:59".to_string()),
+            "a day cut in 24: slice 12 runs from second 43200 to 46799; one date, named once"
+        );
+    }
+
+    #[test]
+    fn a_slice_window_shows_seconds_only_on_a_span_under_an_hour() {
+        assert_eq!(
+            slice_window(0, B, B + 3600, true),
+            ("09:00".to_string(), "09:02".to_string()),
+            "a span of exactly 3600 s: slice 0 is seconds 0..=149, in minutes"
+        );
+        assert_eq!(
+            slice_window(0, B, B + 3599, true),
+            ("09:00:00".to_string(), "09:02:29".to_string()),
+            "a span of 3599 s: slice 0 is seconds 0..=149, to the second"
+        );
+    }
+
+    #[test]
+    fn a_change_is_placed_in_the_24th_of_the_logs_span_its_moment_falls_in() {
+        let change = Change::at_epoch("new", B + 43_200, "x".into(), None, B, B + 86_399, true);
+        assert_eq!(change.slice, 12, "43200 x 24 / 86400");
+        assert_eq!(
+            (change.moment.as_str(), change.moment_end.as_str()),
+            ("2026-09-09 21:00", "21:59")
+        );
+    }
+
+    #[test]
+    fn points_are_each_keys_seconds_tightened_to_the_members() {
+        let mut t = Timeline::default();
+        t.record(B, C);
+        assert_eq!(t.points(C), Some((vec![(B, B, 1)], B, B, 1)));
+        assert_eq!(t.points(NO_YEAR), None, "one member on another clock");
+        let mut c = counts(&[101, 102, 109]);
+        c.double_width();
+        c.double_width();
+        assert_eq!(
+            (c.width, c.sorted_keys.clone()),
+            (4, vec![(25, 2), (27, 1)])
+        );
+        let t = Timeline::Many(Box::new(c));
+        assert_eq!(
+            t.points(C),
+            Some((vec![(101, 103, 2), (108, 109, 1)], 101, 109, 3)),
+            "key 25 covers 100..=103 from the first member at 101; key 27 covers \
+             108..=111 up to the last member at 109"
+        );
+        assert_eq!(t.points(NO_YEAR), None, "many members on another clock");
+        assert_eq!(Timeline::Mixed.points(C), None);
+        assert_eq!(Timeline::Empty.points(C), None);
+    }
+
+    #[test]
+    fn cells_need_a_span_and_a_stamp_on_the_logs_clock() {
+        let mut t = Timeline::default();
+        t.record(B, C);
+        t.record(B + 86_400, C);
+        assert_eq!(
+            t.cells(B, B + 86_400, C).as_deref(),
+            Some(format!("█{}█", " ".repeat(10)).as_str()),
+            "the first second in cell 0, the last in cell 11"
+        );
+        assert_eq!(t.cells(B, B, C), None, "a log of one second has no span");
+        assert_eq!(
+            t.cells(B, B + 1, C).as_deref(),
+            Some(format!("█{0}█{0}", " ".repeat(5)).as_str()),
+            "a span of one second: second 0 in cell 0, the later line clamped to second 1, \
+             1 x 12 / 2 = cell 6"
+        );
+        assert_eq!(t.cells(B, B + 86_400, NO_YEAR), None);
+    }
+
+    #[test]
+    fn a_timelines_change_needs_a_span_and_a_stamp_on_the_logs_clock() {
+        let mut t = Timeline::default();
+        for i in 0..5 {
+            t.record(B + 1000 + i, C);
+        }
+        let change = t.change(B, B + 24_000, (B, B + 24_000), C).unwrap();
+        assert_eq!(change.kind, "burst");
+        assert_eq!(change.members, Some(5));
+        assert_eq!(
+            (change.at.as_str(), change.until.as_deref()),
+            ("09:16:40", Some("09:16:44")),
+            "inside one minute, to the second"
+        );
+        assert_eq!(change.slice, 0, "1000 x 24 / 24001");
+        assert_eq!(
+            (change.moment.as_str(), change.moment_end.as_str()),
+            ("09:00", "09:16"),
+            "slice 0 of 24001 s is seconds 0..=999"
+        );
+        assert_eq!(
+            t.change(B, B, (B, B + 24_000), C),
+            None,
+            "the log has no span"
+        );
+        assert_eq!(t.change(B, B + 24_000, (B, B + 24_000), NO_YEAR), None);
+    }
+
+    /// One line at each of `offsets` seconds after B.
+    fn at_b(offsets: impl IntoIterator<Item = i64>) -> Vec<(i64, i64, u64)> {
+        offsets.into_iter().map(|s| (B + s, B + s, 1)).collect()
+    }
+
+    /// `classify_change_within` on one stream whose span is the log's,
+    /// B..=B+24000: a burst window of 2000 s, an edge of 6000 s.
+    fn change_in_24000(points: &[(i64, i64, u64)]) -> Option<Change> {
+        let total = points.iter().map(|p| p.2).sum();
+        let min = points.iter().map(|p| p.0).min().unwrap();
+        let max = points.iter().map(|p| p.1).max().unwrap();
+        let span = (B, B + 24_000);
+        classify_change_within(points, min, max, total, span, span, true)
+    }
+
+    #[test]
+    fn eighty_percent_inside_exactly_two_24ths_is_a_burst_and_one_second_more_is_not() {
+        let points = [
+            (B, B, 1),
+            (B + 5000, B + 5000, 4),
+            (B + 7000, B + 7000, 4),
+            (B + 24_000, B + 24_000, 1),
+        ];
+        let change = change_in_24000(&points).unwrap();
+        assert_eq!(change.kind, "burst");
+        assert_eq!(change.members, Some(8), "8 of 10 is exactly 80%");
+        assert_eq!(
+            (change.at.as_str(), change.until.as_deref()),
+            ("10:23", Some("10:56"))
+        );
+        assert_eq!(change.slice, 4, "5000 x 24 / 24001");
+        let mut wider = points;
+        wider[2] = (B + 7001, B + 7001, 4);
+        assert_eq!(
+            change_in_24000(&wider),
+            None,
+            "5000..=7001 is one second wider than 2000"
+        );
+    }
+
+    #[test]
+    fn of_two_bursts_holding_as_many_lines_the_earlier_is_named() {
+        let points = [
+            (B + 1000, B + 1000, 1),
+            (B + 2000, B + 2000, 8),
+            (B + 4000, B + 4000, 1),
+        ];
+        let change = change_in_24000(&points).unwrap();
+        assert_eq!(change.members, Some(9));
+        assert_eq!(
+            (change.at.as_str(), change.until.as_deref()),
+            ("09:16", Some("09:33")),
+            "1000..=2000 and 2000..=4000 both hold 9 lines: the first wins"
+        );
+    }
+
+    #[test]
+    fn new_starts_one_second_past_a_quarter_of_the_span() {
+        assert_eq!(
+            change_in_24000(&at_b((6000..=24_000).step_by(1000))),
+            None,
+            "first seen at exactly 25%"
+        );
+        let change = change_in_24000(&at_b((6001..=23_001).step_by(1000))).unwrap();
+        assert_eq!(change.kind, "new");
+        assert_eq!(change.at, "10:40:01");
+        assert_eq!(change.until, None);
+        assert_eq!(change.slice, 6, "6001 x 24 / 24001");
+    }
+
+    #[test]
+    fn stopped_ends_one_second_before_three_quarters_of_the_span() {
+        assert_eq!(
+            change_in_24000(&at_b((0..=18_000).step_by(1000))),
+            None,
+            "last seen at exactly 75%"
+        );
+        let change = change_in_24000(&at_b((999..=17_999).step_by(1000))).unwrap();
+        assert_eq!(change.kind, "stopped");
+        assert_eq!(change.at, "13:59:59");
+        assert_eq!(change.slice, 17, "17999 x 24 / 24001");
+    }
+
+    #[test]
+    fn five_lines_on_an_own_span_or_a_log_span_of_one_second_make_no_change() {
+        assert_eq!(
+            classify_change_within(
+                &[(B + 100, B + 100, 5)],
+                B + 100,
+                B + 100,
+                5,
+                (B + 100, B + 100),
+                (B, B + 24_000),
+                true
+            ),
+            None,
+            "the event's own stream has no span"
+        );
+        let late = at_b((12_000..=24_000).step_by(1000));
+        let total = late.len() as u64;
+        assert!(
+            classify_change_within(
+                &late,
+                B + 12_000,
+                B + 24_000,
+                total,
+                (B, B + 24_000),
+                (B, B + 24_000),
+                true
+            )
+            .is_some(),
+            "new on a log with a span"
+        );
+        assert_eq!(
+            classify_change_within(
+                &late,
+                B + 12_000,
+                B + 24_000,
+                total,
+                (B, B + 24_000),
+                (B + 500, B + 500),
+                true
+            ),
+            None,
+            "the log has no span to state the change on"
         );
     }
 }

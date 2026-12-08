@@ -312,6 +312,7 @@ mod explain;
 mod grouping;
 mod masking;
 mod objects;
+mod ranked;
 mod report;
 mod rollup;
 mod slots;

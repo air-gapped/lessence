@@ -485,6 +485,9 @@ pub struct LogLine {
     pub hash: u64,
     pub(crate) anchor: u64,
     pub(crate) level: Option<crate::briefing::Level>,
+    /// The level was inferred from the shape of the message
+    /// (`crate::briefing::line_level`), not read from a level the line states.
+    pub(crate) level_inferred: bool,
     /// The line is a JSON object record the key map took (`crate::keymap`).
     pub(crate) json_record: bool,
     sim_cache: std::sync::OnceLock<SimTokens>,
@@ -501,6 +504,7 @@ impl LogLine {
             hash,
             anchor: 0,
             level: None,
+            level_inferred: false,
             json_record: false,
             sim_cache: std::sync::OnceLock::new(),
             word_view: std::sync::OnceLock::new(),

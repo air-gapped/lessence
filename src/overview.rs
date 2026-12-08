@@ -17,6 +17,104 @@ const COMPACT_TEMPLATE: usize = 64;
 const COMPACT_HEAD: usize = 24;
 const COMPACT_CONTEXT: usize = 12;
 
+/// The ranked map's sections, in the order it prints them. An event belongs
+/// to the first that matches.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, PartialOrd, Ord)]
+pub enum Section {
+    Errors,
+    Warnings,
+    Changes,
+    Rare,
+    Frequent,
+    OneOff,
+}
+
+impl Section {
+    pub const ALL: [Section; 6] = [
+        Section::Errors,
+        Section::Warnings,
+        Section::Changes,
+        Section::Rare,
+        Section::Frequent,
+        Section::OneOff,
+    ];
+
+    /// The name `--format json` writes in a group's `section`.
+    pub fn key(self) -> &'static str {
+        match self {
+            Section::Errors => "errors",
+            Section::Warnings => "warnings",
+            Section::Changes => "changes",
+            Section::Rare => "rare",
+            Section::Frequent => "frequent",
+            Section::OneOff => "one-off",
+        }
+    }
+
+    /// The heading the text map prints.
+    pub fn title(self) -> &'static str {
+        match self {
+            Section::Errors => "errors",
+            Section::Warnings => "warnings",
+            Section::Changes => "changes over time",
+            Section::Rare => "rare",
+            Section::Frequent => "frequent",
+            Section::OneOff => "one-off runs",
+        }
+    }
+
+    fn from_key(key: &str) -> Option<Section> {
+        Section::ALL.into_iter().find(|s| s.key() == key)
+    }
+
+    /// Errors (error, fatal), warnings, a change over time, a singleton in a
+    /// run of singletons, rare (3 lines or fewer), else frequent.
+    pub fn of(
+        level: Option<crate::briefing::Level>,
+        count: usize,
+        changed: bool,
+        one_off: bool,
+    ) -> Section {
+        use crate::briefing::Level;
+        match level {
+            Some(Level::Fatal | Level::Error) => Section::Errors,
+            Some(Level::Warn) => Section::Warnings,
+            _ if changed => Section::Changes,
+            _ if one_off && count == 1 => Section::OneOff,
+            _ if count <= RARE_MAX => Section::Rare,
+            _ => Section::Frequent,
+        }
+    }
+}
+
+/// An event of this many lines or fewer is rare.
+pub const RARE_MAX: usize = 3;
+/// Singletons whose first lines lie this close make one run ...
+const ONE_OFF_GAP: usize = 2;
+/// ... and a run of this many is a run of one-offs (a boot sequence, a dump).
+const ONE_OFF_RUN: usize = 4;
+
+/// Which of the singletons, given as (source, line number, id), sit in a run
+/// of `ONE_OFF_RUN` or more whose consecutive first lines are at most
+/// `ONE_OFF_GAP` apart in one source.
+pub fn one_off_runs(mut singles: Vec<(u32, usize, usize)>) -> ahash::AHashSet<usize> {
+    singles.sort_unstable();
+    let mut out = ahash::AHashSet::new();
+    let mut start = 0;
+    for i in 1..=singles.len() {
+        let breaks = i == singles.len()
+            || singles[i].0 != singles[i - 1].0
+            || singles[i].1 - singles[i - 1].1 > ONE_OFF_GAP;
+        if breaks {
+            if i - start >= ONE_OFF_RUN {
+                out.extend(singles[start..i].iter().map(|s| s.2));
+            }
+            start = i;
+        }
+    }
+    out
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Entries {
     Count(usize),
@@ -159,10 +257,35 @@ struct ValidatedRecordHead {
 
 #[derive(Deserialize, Default)]
 struct TimeRange {
+    /// The group's earliest and latest stamp, when its stamps compare.
+    #[serde(default)]
+    first_seen: Option<String>,
+    #[serde(default)]
+    last_seen: Option<String>,
     #[serde(default)]
     first_line: Option<String>,
     #[serde(default)]
     last_line: Option<String>,
+    #[serde(default)]
+    mixed_clocks: bool,
+    #[serde(default)]
+    timeline: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ChangeRecord {
+    kind: String,
+    at: String,
+    #[serde(default)]
+    until: Option<String>,
+    #[serde(default)]
+    members: Option<u64>,
+    #[serde(default)]
+    slice: Option<u8>,
+    #[serde(default)]
+    moment: Option<String>,
+    #[serde(default)]
+    moment_end: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -178,6 +301,12 @@ struct Record {
     level: Option<String>,
     #[serde(default)]
     first: Option<FirstLine>,
+    #[serde(default)]
+    last: Option<FirstLine>,
+    #[serde(default)]
+    section: Option<String>,
+    #[serde(default)]
+    change: Option<ChangeRecord>,
     normalized: String,
     #[serde(default)]
     time_range: TimeRange,
@@ -765,11 +894,29 @@ fn span(record: &Record) -> String {
     fn stamp(t: Option<&str>) -> &str {
         t.unwrap_or("-")
     }
-    format!(
-        "{} → {}",
-        stamp(record.time_range.first_line.as_deref()),
-        stamp(record.time_range.last_line.as_deref()),
-    )
+    let (first, last) = record.time_range.earliest_and_latest();
+    format!("{} → {}", stamp(first), stamp(last))
+}
+
+impl TimeRange {
+    /// The earliest and the latest stamp of the group when its stamps
+    /// compare, else the stamps of its first and last line in file order
+    /// when those read on one clock. None when the members' stamps read on
+    /// two clocks: no range from one clock to another holds.
+    fn earliest_and_latest(&self) -> (Option<&str>, Option<&str>) {
+        if self.mixed_clocks {
+            return (None, None);
+        }
+        if let (Some(first), Some(last)) = (self.first_seen.as_deref(), self.last_seen.as_deref()) {
+            return (Some(first), Some(last));
+        }
+        let (first, last) = (self.first_line.as_deref(), self.last_line.as_deref());
+        let clock = |s: Option<&str>| s.map(|s| crate::briefing::read_stamp(s).map(|r| r.clock));
+        match (clock(first), clock(last)) {
+            (Some(a), Some(b)) if a != b => (None, None),
+            _ => (first, last),
+        }
+    }
 }
 
 fn variation_text(record: &Record, cut_samples: &mut bool) -> Option<String> {
@@ -857,6 +1004,88 @@ fn render_line(record: &Record) -> String {
     String::from_utf8(out).unwrap()
 }
 
+/// A slot with this many values or fewer lists them with their counts.
+const VALUES_LISTED: usize = 6;
+
+/// The ranked map's variation: per slot that holds values, `SLOT=a×3|b×2`
+/// when it holds `VALUES_LISTED` or fewer, else `SLOT=<n> values`.
+/// Count-only slots (times, numbers) are left to the JSON.
+fn ranked_variation(record: &Record) -> Option<String> {
+    fn fact(name: &str, v: &Variation) -> Option<String> {
+        if name == "TIMESTAMP" {
+            return None;
+        }
+        let noun = if v.distinct_count == 1 {
+            "value"
+        } else {
+            "values"
+        };
+        let exact = v.distinct_count_kind == Some(DistinctCountKind::Exact) && !v.capped;
+        let counted = v.distinct_count > 1 && v.sample_counts.len() == v.samples.len();
+        if !exact {
+            return Some(format!("{name}>={} {noun}", v.distinct_count));
+        }
+        if v.distinct_count > VALUES_LISTED || v.samples.len() < v.distinct_count {
+            let mut text = format!("{name}={} {noun}", v.distinct_count);
+            if counted
+                && let (Some(top), Some(&n)) = (v.samples.first(), v.sample_counts.first())
+                && n > 1
+            {
+                let (head, cut) = cut_at_char_boundary(top, SAMPLE_PREVIEW);
+                text.push_str(&format!(", most {head}{}×{n}", if cut { "…" } else { "" }));
+            }
+            return Some(text);
+        }
+        let values: Vec<String> = v
+            .samples
+            .iter()
+            .enumerate()
+            .map(|(i, sample)| {
+                let (head, cut) = cut_at_char_boundary(sample, SAMPLE_PREVIEW);
+                let mut text = head.to_string();
+                if cut {
+                    text.push('…');
+                }
+                if counted {
+                    text.push_str(&format!("×{}", v.sample_counts[i]));
+                }
+                text
+            })
+            .collect();
+        Some(format!("{name}={}", values.join("|")))
+    }
+    let mut facts = Vec::new();
+    for (name, v) in &record.variation {
+        match v.slots.as_deref() {
+            Some(slots) if slots.len() >= 2 => {
+                for (i, slot) in slots.iter().enumerate() {
+                    facts.extend(fact(&format!("{name}#{}", i + 1), slot));
+                }
+            }
+            _ => facts.extend(fact(name, v)),
+        }
+    }
+    (!facts.is_empty()).then(|| facts.join("  "))
+}
+
+/// `new from <earliest stamp>[ until <latest>]`, `stopped after <latest
+/// stamp>`, `burst <n> of <count> lines in <from>–<to>`: every time is
+/// bounded by the event's own lines.
+fn change_text(change: &ChangeRecord, count: usize) -> String {
+    match (change.kind.as_str(), change.until.as_deref()) {
+        ("new", Some(until)) => format!("new from {} until {until}", change.at),
+        ("new", None) => format!("new from {}", change.at),
+        ("stopped", _) => format!("stopped after {}", change.at),
+        ("burst", Some(until)) => match change.members {
+            Some(members) => format!("burst {members} of {count} lines in {}–{until}", change.at),
+            None => format!("burst in {}–{until}", change.at),
+        },
+        (kind, _) => format!("{kind} {}", change.at),
+    }
+}
+
+/// One event of the ranked map:
+/// `[<count>x] id=<id> <level|-> L<first>[..L<last>] <first time>[ → <last time>] |<timeline>| [<change>] <template>  <variation>`.
 fn write_line(out: &mut Vec<u8>, record: &Record) -> std::io::Result<()> {
     write!(
         out,
@@ -869,10 +1098,37 @@ fn write_line(out: &mut Vec<u8>, record: &Record) -> std::io::Result<()> {
         Some(first) => write!(out, "{}", first.line_no)?,
         None => out.push(b'-'),
     }
-    write!(out, " {}  {}  ", span(record), record.normalized)?;
-    match variation_text(record, &mut false) {
-        Some(text) => out.extend_from_slice(text.as_bytes()),
-        None => out.extend_from_slice(NOT_RECORDED.as_bytes()),
+    if let (Some(first), Some(last)) = (&record.first, &record.last)
+        && last.line_no != first.line_no
+    {
+        write!(out, "..L{}", last.line_no)?;
+    }
+    let range = &record.time_range;
+    let (first_time, last_time) = range.earliest_and_latest();
+    if let Some(first_time) = first_time {
+        write!(out, " {first_time}")?;
+        if let Some(last_time) = last_time
+            && record.count > 1
+            && last_time != first_time
+        {
+            write!(out, " → {last_time}")?;
+        }
+    }
+    if let Some(timeline) = &range.timeline {
+        write!(out, " |{timeline}|")?;
+    }
+    if let Some(change) = &record.change {
+        write!(out, " [{}]", change_text(change, record.count))?;
+    }
+    out.push(b' ');
+    for (i, word) in record.normalized.split_whitespace().enumerate() {
+        if i > 0 {
+            out.push(b' ');
+        }
+        out.extend_from_slice(word.as_bytes());
+    }
+    if let Some(text) = ranked_variation(record) {
+        write!(out, "  {text}")?;
     }
     out.push(b'\n');
     Ok(())
@@ -1186,6 +1442,518 @@ fn read_at(
         .map_err(|e| anyhow::anyhow!("parse failed at byte offset {offset}: {e}"))
 }
 
+/// Where an event sorts inside the ranked map: its section, then a key the
+/// section orders by (log order, or most lines first in `frequent`).
+type RankKey = (Section, usize, usize);
+
+fn level_named(name: Option<&str>) -> Option<crate::briefing::Level> {
+    use crate::briefing::Level;
+    match name? {
+        "fatal" => Some(Level::Fatal),
+        "error" => Some(Level::Error),
+        "warn" => Some(Level::Warn),
+        "info" => Some(Level::Info),
+        "debug" => Some(Level::Debug),
+        "trace" => Some(Level::Trace),
+        _ => None,
+    }
+}
+
+fn rank_of(record: &Record) -> RankKey {
+    let first = record.first.as_ref().map_or(usize::MAX, |f| f.line_no);
+    let section = record
+        .section
+        .as_deref()
+        .and_then(Section::from_key)
+        .unwrap_or_else(|| {
+            Section::of(
+                level_named(record.level.as_deref()),
+                record.count,
+                record.change.is_some(),
+                false,
+            )
+        });
+    match section {
+        Section::Frequent => (section, usize::MAX - record.count, first),
+        Section::Changes => {
+            let at = match record.change.as_ref().map(|c| c.kind.as_str()) {
+                Some("stopped") => record.last.as_ref().map_or(first, |l| l.line_no),
+                _ => first,
+            };
+            let slice = record
+                .change
+                .as_ref()
+                .and_then(|c| c.slice)
+                .map_or(usize::MAX, usize::from);
+            (section, slice, at)
+        }
+        _ => (section, first, record.id),
+    }
+}
+
+fn rank_of_kind(kind: &crate::keymap::KindEntry) -> RankKey {
+    let section = Section::of(kind.level, kind.count, false, false);
+    match section {
+        Section::Frequent => (section, usize::MAX - kind.count, kind.first_line),
+        _ => (section, kind.first_line, 0),
+    }
+}
+
+/// A kind of JSON record: `[<count>x] L<first>[..L<last>] <key tree>`. Its
+/// level shows in its level key's values.
+fn write_kind_line(out: &mut Vec<u8>, kind: &crate::keymap::KindEntry) {
+    let _ = write!(out, "[{}x] L{}", kind.count, kind.first_line);
+    if kind.last_line != kind.first_line {
+        let _ = write!(out, "..L{}", kind.last_line);
+    }
+    out.push(b' ');
+    out.extend_from_slice(kind.text.as_bytes());
+    out.push(b'\n');
+}
+
+/// The lines the ranked map adds to the briefing: the JSON records' share,
+/// when there are any, and what the sections hold.
+fn ranked_header(counts: &[usize; 6], key_map: &KeyMapSection) -> String {
+    let total: usize = counts.iter().sum();
+    let mut out = String::new();
+    if let Some(head) = key_map.text.lines().next()
+        && key_map.kinds > 0
+    {
+        let noun = if key_map.kinds == 1 { "kind" } else { "kinds" };
+        out.push_str(&format!(
+            "map: {} {noun} of JSON record and {} events below; {head} each kind is one line\n",
+            key_map.kinds,
+            total - key_map.kinds,
+        ));
+    }
+    let parts: Vec<String> = Section::ALL
+        .iter()
+        .zip(counts)
+        .map(|(section, n)| format!("{} {n}", section.title()))
+        .collect();
+    out.push_str(&format!(
+        "sections: {} — all {total} events follow, most useful first; if this output is cut, what is missing is the lower sections\n",
+        parts.join(", ")
+    ));
+    out
+}
+
+/// The briefing with `header` before its closing `---` line.
+fn with_header(brief: &str, header: &str) -> String {
+    match brief.rfind("\n---\n") {
+        Some(at) => format!("{}{header}{}", &brief[..=at], &brief[at + 1..]),
+        None => format!("{brief}{header}"),
+    }
+}
+
+/// The headline (its first line included) fits in this many bytes: a tool
+/// that saves a long output shows an agent only its first 2 KB.
+const HEADLINE_BYTES: usize = 1800;
+/// A headline item's template is clipped to this many characters at most.
+const HEADLINE_TEMPLATE: usize = 110;
+/// The clip a headline that is over its budget falls back to first.
+const HEADLINE_TEMPLATE_TIGHT: usize = 80;
+const HEADLINE_DOMINANT: usize = 5;
+const HEADLINE_SEVERE: usize = 5;
+const HEADLINE_MOMENTS: usize = 6;
+/// What a headline item keeps of a template, before clipping.
+const HEADLINE_KEPT: usize = 4 * HEADLINE_TEMPLATE;
+
+/// An event as the headline names it.
+struct HeadItem {
+    count: usize,
+    first: Option<usize>,
+    last: Option<usize>,
+    level: Option<String>,
+    template: String,
+    section: Section,
+    /// (slice, the slice's window, kind) of a change over time.
+    change: Option<(u8, String, String)>,
+}
+
+fn flat_words(text: &str) -> String {
+    let mut out = String::new();
+    for word in text.split_whitespace() {
+        if out.chars().count() > HEADLINE_KEPT {
+            break;
+        }
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    out
+}
+
+/// Placeholders that say only where and when a line was written, never what
+/// happened; a headline item drops them when they lead its template.
+const HEADLINE_BOILERPLATE: [&str; 5] = ["<TIMESTAMP>", "<HOST>", "<IP>", "<PID>", "<FQDN>"];
+
+/// `token` is only boilerplate placeholders, maybe bracketed or quoted, maybe
+/// ending in `:` or `,`: `<TIMESTAMP>`, `[<TIMESTAMP>]`, `"<IP>",`.
+fn is_boilerplate(token: &str) -> bool {
+    let mut rest = token
+        .trim_end_matches([':', ','])
+        .trim_matches(['[', ']', '(', ')', '"']);
+    if rest.is_empty() {
+        return false;
+    }
+    while !rest.is_empty() {
+        match HEADLINE_BOILERPLATE.iter().find(|p| rest.starts_with(**p)) {
+            Some(p) => rest = &rest[p.len()..],
+            None => return false,
+        }
+    }
+    true
+}
+
+/// The template as a headline item shows it: leading tokens that are only
+/// placeholders, `-`, `key=<TIMESTAMP>` and (when the level word is shown)
+/// `level=<word>` dropped; `program[<PID>]:` shortened to `program:` and
+/// `[pod/<name>-<SUFFIX>/<container>]` to `[<name>/<container>]`. The full
+/// map is unchanged.
+fn headline_text(template: &str, level_shown: bool) -> String {
+    let mut kept: Vec<String> = Vec::new();
+    let mut tokens = template.split(' ').peekable();
+    let mut program_seen = false;
+    while let Some(token) = tokens.peek() {
+        let token = *token;
+        let drop = token == "-"
+            || is_boilerplate(token)
+            || token.split_once('=').is_some_and(|(key, value)| {
+                !key.is_empty()
+                    && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                    && (is_boilerplate(value)
+                        || (level_shown
+                            && key.eq_ignore_ascii_case("level")
+                            && !value.is_empty()
+                            && value
+                                .trim_matches('"')
+                                .chars()
+                                .all(|c| c.is_ascii_alphabetic())))
+            });
+        if drop {
+            tokens.next();
+            continue;
+        }
+        if !program_seen
+            && let Some(program) = token
+                .strip_suffix("[<PID>]:")
+                .filter(|p| !p.is_empty() && !p.contains(['[', ']', '<', '>']))
+        {
+            kept.push(format!("{program}:"));
+            program_seen = true;
+            tokens.next();
+            continue;
+        }
+        if !program_seen
+            && let Some(inner) = token
+                .strip_prefix("[pod/")
+                .and_then(|t| t.strip_suffix(']'))
+            && let Some((pod, container)) = inner.rsplit_once('/')
+            && !container.is_empty()
+        {
+            kept.push(format!("[{}/{container}]", pod_name(pod)));
+            program_seen = true;
+            tokens.next();
+            continue;
+        }
+        break;
+    }
+    let rest: Vec<&str> = tokens.collect();
+    if rest.is_empty() {
+        return template.to_string();
+    }
+    kept.extend(rest.iter().map(ToString::to_string));
+    kept.join(" ")
+}
+
+/// A pod's name without the suffix its controller generated: trailing
+/// `-<PLACEHOLDER>` parts dropped, the name kept whole when nothing else is left.
+fn pod_name(pod: &str) -> &str {
+    let mut name = pod;
+    while let Some((head, tail)) = name.rsplit_once('-')
+        && tail.starts_with('<')
+        && tail.ends_with('>')
+        && !head.is_empty()
+    {
+        name = head;
+    }
+    name
+}
+
+fn clip_chars(text: &str, width: usize) -> String {
+    if text.chars().count() <= width {
+        return text.to_string();
+    }
+    let mut out: String = text.chars().take(width.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+impl HeadItem {
+    fn of_record(record: &Record, section: Section) -> HeadItem {
+        HeadItem {
+            count: record.count,
+            first: record.first.as_ref().map(|f| f.line_no),
+            last: record.last.as_ref().map(|l| l.line_no),
+            level: record.level.clone(),
+            template: flat_words(&record.normalized),
+            section,
+            change: record.change.as_ref().map(|c| {
+                (
+                    c.slice.unwrap_or(u8::MAX),
+                    match (&c.moment, &c.moment_end) {
+                        (Some(from), Some(to)) if from != to => format!("{from}–{to}"),
+                        (Some(from), _) => from.clone(),
+                        _ => c.at.clone(),
+                    },
+                    c.kind.clone(),
+                )
+            }),
+        }
+    }
+
+    fn of_kind(kind: &crate::keymap::KindEntry, section: Section) -> HeadItem {
+        HeadItem {
+            count: kind.count,
+            first: Some(kind.first_line),
+            last: Some(kind.last_line),
+            level: kind.level.map(|l| l.name().to_string()),
+            template: flat_words(&kind.text),
+            section,
+            change: None,
+        }
+    }
+
+    /// `[<count>x] [<level> ]L<first>[..L<last>] <template clipped to width>`.
+    fn line(&self, width: usize, with_level: bool, with_last: bool) -> String {
+        let mut out = format!("[{}x] ", self.count);
+        if with_level {
+            out.push_str(self.level.as_deref().unwrap_or("-"));
+            out.push(' ');
+        }
+        match self.first {
+            Some(first) => out.push_str(&format!("L{first}")),
+            None => out.push_str("L-"),
+        }
+        if with_last
+            && let (Some(first), Some(last)) = (self.first, self.last)
+            && last != first
+        {
+            out.push_str(&format!("..L{last}"));
+        }
+        out.push(' ');
+        out.push_str(&clip_chars(
+            &headline_text(&self.template, with_level),
+            width,
+        ));
+        out
+    }
+}
+
+/// A moment of the log: the changes that happened in one 24th of its span.
+struct Moment<'a> {
+    slice: u8,
+    time: &'a str,
+    kinds: Vec<(&'a str, usize)>,
+    lines: usize,
+    example: &'a HeadItem,
+}
+
+/// The changes grouped by moment. A moment's example is its event with the
+/// most lines whose template is not among `dominant`, which the headline
+/// already shows; the event with the most lines when all of them are.
+fn moments<'a>(items: &'a [HeadItem], dominant: &[&str]) -> Vec<Moment<'a>> {
+    let fresh = |item: &HeadItem| !dominant.contains(&item.template.as_str());
+    let mut by_slice: BTreeMap<u8, Moment<'_>> = BTreeMap::new();
+    for item in items.iter().filter(|i| i.section == Section::Changes) {
+        let Some((slice, time, kind)) = &item.change else {
+            continue;
+        };
+        let moment = by_slice.entry(*slice).or_insert_with(|| Moment {
+            slice: *slice,
+            time,
+            kinds: Vec::new(),
+            lines: 0,
+            example: item,
+        });
+        moment.lines += item.count;
+        let better = match (fresh(item), fresh(moment.example)) {
+            (true, false) => true,
+            (false, true) => false,
+            _ => item.count > moment.example.count,
+        };
+        if better {
+            moment.example = item;
+        }
+        match moment.kinds.iter_mut().find(|(k, _)| *k == kind.as_str()) {
+            Some((_, n)) => *n += 1,
+            None => moment.kinds.push((kind, 1)),
+        }
+    }
+    let mut out: Vec<Moment<'_>> = by_slice.into_values().collect();
+    if out.len() > HEADLINE_MOMENTS {
+        out.sort_by(|a, b| b.lines.cmp(&a.lines).then(a.slice.cmp(&b.slice)));
+        out.truncate(HEADLINE_MOMENTS);
+        out.sort_by_key(|m| m.slice);
+    }
+    out
+}
+
+fn moment_line(moment: &Moment<'_>, width: usize) -> String {
+    let events: usize = moment.kinds.iter().map(|(_, n)| n).sum();
+    let noun = if events == 1 { "event" } else { "events" };
+    let what = match moment.kinds.as_slice() {
+        [(kind, _)] => format!("{events} {noun} {kind}"),
+        kinds => {
+            let parts: Vec<String> = kinds.iter().map(|(k, n)| format!("{n} {k}")).collect();
+            format!("{events} {noun}: {}", parts.join(", "))
+        }
+    };
+    format!(
+        "  {}: {what}, e.g. {}",
+        moment.time,
+        moment.example.line(width, false, false)
+    )
+}
+
+/// The facts of the briefing's first lines: `<source> <N> lines` and the
+/// time line's `<first> → <last> (<span>)`.
+fn brief_facts(brief: &str) -> (String, Option<String>) {
+    let mut source = String::from("stdin");
+    let mut time = None;
+    for line in brief.lines() {
+        if let Some(rest) = line.strip_prefix("--- lessence briefing: ") {
+            source = match rest.rsplit_once(" (") {
+                Some((name, lines)) => format!("{name} {}", lines.trim_end_matches(')')),
+                None => rest.to_string(),
+            };
+        } else if let Some(rest) = line.strip_prefix("time:") {
+            time = Some(rest.trim().to_string());
+        } else if line.starts_with("time (") {
+            time = Some(line.trim().to_string());
+        }
+    }
+    (source, time)
+}
+
+/// The briefing without its title and time lines, which the headline states.
+fn brief_body(brief: &str) -> String {
+    brief
+        .trim_start_matches('\n')
+        .split_inclusive('\n')
+        .filter(|l| {
+            !l.starts_with("--- lessence briefing")
+                && !l.starts_with("time:")
+                && !l.starts_with("time (")
+        })
+        .collect()
+}
+
+/// The skeleton of the answer, first in the output: what the log is, its
+/// dominant events, its errors and warnings, and when it changed. Fits in
+/// `HEADLINE_BYTES`, clipping templates first and dropping items after.
+fn headline(brief: &str, items: &[HeadItem], counts: &[usize; 6]) -> String {
+    let (source, time) = brief_facts(brief);
+    let total: usize = counts.iter().sum();
+    let mut first = format!("--- lessence: {source}");
+    if let Some(time) = &time {
+        first.push_str(&format!(", {time}"));
+    }
+    first.push_str(&format!(
+        ", {total} events ({} error, {} warning)\n",
+        counts[Section::Errors as usize],
+        counts[Section::Warnings as usize]
+    ));
+    let mut dominant: Vec<&HeadItem> = items.iter().collect();
+    dominant.sort_by(|a, b| b.count.cmp(&a.count).then(a.first.cmp(&b.first)));
+    let mut severe: Vec<&HeadItem> = items
+        .iter()
+        .filter(|i| matches!(i.section, Section::Errors | Section::Warnings))
+        .collect();
+    severe.sort_by(|a, b| {
+        a.section
+            .cmp(&b.section)
+            .then(b.count.cmp(&a.count))
+            .then(a.first.cmp(&b.first))
+    });
+    let shown: Vec<&str> = dominant
+        .iter()
+        .take(HEADLINE_DOMINANT)
+        .map(|i| i.template.as_str())
+        .collect();
+    let all_moments = moments(items, &shown);
+    let build = |width: usize, n_dom: usize, n_sev: usize, n_mom: usize| -> String {
+        let mut out = first.clone();
+        out.push_str("dominant:\n");
+        for item in dominant.iter().take(n_dom) {
+            out.push_str(&format!("  {}\n", item.line(width, false, true)));
+        }
+        if severe.is_empty() {
+            out.push_str("errors: none\n");
+        } else {
+            out.push_str("errors:\n");
+            for item in severe.iter().take(n_sev) {
+                out.push_str(&format!("  {}\n", item.line(width, true, true)));
+            }
+        }
+        if !all_moments.is_empty() {
+            out.push_str("moments:\n");
+            let kept: Vec<&Moment<'_>> = if n_mom < all_moments.len() {
+                let mut by_lines: Vec<&Moment<'_>> = all_moments.iter().collect();
+                by_lines.sort_by(|a, b| b.lines.cmp(&a.lines).then(a.slice.cmp(&b.slice)));
+                by_lines.truncate(n_mom);
+                by_lines.sort_by_key(|m| m.slice);
+                by_lines
+            } else {
+                all_moments.iter().collect()
+            };
+            for moment in kept {
+                out.push_str(&moment_line(moment, width));
+                out.push('\n');
+            }
+        } else if time.is_some() {
+            out.push_str("moments: none (no event of 5 or more lines starts, stops or bursts)\n");
+        }
+        out.push_str(
+            "more: every event follows below, ranked: errors, warnings, changes over time, rare, frequent, one-off runs\n",
+        );
+        out
+    };
+    let (mut width, mut n_dom, mut n_sev, mut n_mom) = (
+        HEADLINE_TEMPLATE,
+        HEADLINE_DOMINANT,
+        HEADLINE_SEVERE,
+        HEADLINE_MOMENTS,
+    );
+    loop {
+        let out = build(width, n_dom, n_sev, n_mom);
+        if out.len() <= HEADLINE_BYTES {
+            return out;
+        }
+        if width > HEADLINE_TEMPLATE_TIGHT {
+            width = HEADLINE_TEMPLATE_TIGHT;
+        } else if n_mom > 3 {
+            n_mom -= 1;
+        } else if n_sev > 3 {
+            n_sev -= 1;
+        } else if n_dom > 3 {
+            n_dom -= 1;
+        } else if width > 30 {
+            width -= 10;
+        } else if n_mom > 1 {
+            n_mom -= 1;
+        } else if n_sev > 1 {
+            n_sev -= 1;
+        } else if n_dom > 1 {
+            n_dom -= 1;
+        } else {
+            return out;
+        }
+    }
+}
+
 fn render_all(
     out: &mut impl Write,
     path: &Path,
@@ -1195,37 +1963,63 @@ fn render_all(
     key_map: &KeyMapSection,
 ) -> Result<()> {
     let mut lines: Vec<u8> = Vec::new();
-    let mut entries: Vec<(Entry, std::ops::Range<usize>)> = Vec::new();
+    let mut entries: Vec<(RankKey, std::ops::Range<usize>)> = Vec::new();
+    let mut items: Vec<HeadItem> = Vec::new();
     let total = scan(
         path,
         &key_map.hidden_groups,
-        |bytes, id, count, offset, level| {
+        |bytes, _id, _count, offset, _level| {
             let record = serde_json::from_slice::<Record>(bytes)
                 .map_err(|e| anyhow::anyhow!("parse failed at byte offset {offset}: {e}"))?;
             let start = lines.len();
             write_line(&mut lines, &record)?;
-            entries.push((
-                Entry {
-                    count,
-                    id,
-                    offset,
-                    tier: tier(level),
-                },
-                start..lines.len(),
-            ));
+            let rank = rank_of(&record);
+            items.push(HeadItem::of_record(&record, rank.0));
+            entries.push((rank, start..lines.len()));
             Ok(())
         },
     )?;
-    entries.sort_unstable_by(|a, b| severe_first(&a.0, &b.0));
-    let head = locator.render(total, total, total, 0);
-    out.write_all(with_map(brief, &map_line(locator, total, total, key_map.kinds)).as_bytes())?;
-    out.write_all(head.as_bytes())?;
-    out.write_all(key_map.text.as_bytes())?;
-    for (_, range) in &entries {
-        out.write_all(&lines[range.clone()])?;
+    for kind in &key_map.entries {
+        let start = lines.len();
+        write_kind_line(&mut lines, kind);
+        let rank = rank_of_kind(kind);
+        items.push(HeadItem::of_kind(kind, rank.0));
+        entries.push((rank, start..lines.len()));
     }
-    out.write_all(head.as_bytes())?;
-    out.write_all(tail.as_bytes())?;
+    entries.sort_unstable_by_key(|(key, _)| *key);
+    let mut counts = [0usize; 6];
+    for (key, _) in &entries {
+        counts[key.0 as usize] += 1;
+    }
+    let header = ranked_header(&counts, key_map);
+    if brief.trim().is_empty() {
+        out.write_all(with_header(brief, &header).as_bytes())?;
+    } else {
+        out.write_all(headline(brief, &items, &counts).as_bytes())?;
+        out.write_all(with_header(&brief_body(brief), &header).as_bytes())?;
+    }
+    let head = locator.render(total, total, total, 0);
+    if locator.saved {
+        out.write_all(head.as_bytes())?;
+    } else if let InputState::Degraded(_) = locator.input {
+        writeln!(out, "input: {}", locator.input)?;
+    }
+    let mut at = 0;
+    for section in Section::ALL {
+        let n = counts[section as usize];
+        if n == 0 {
+            continue;
+        }
+        writeln!(out, "## {} ({n} events)", section.title())?;
+        for (_, range) in &entries[at..at + n] {
+            out.write_all(&lines[range.clone()])?;
+        }
+        at += n;
+    }
+    if locator.saved {
+        out.write_all(head.as_bytes())?;
+        out.write_all(tail.as_bytes())?;
+    }
     Ok(())
 }
 
@@ -1273,12 +2067,25 @@ mod tests {
         .unwrap();
         let out = String::from_utf8(out).unwrap();
         let lines: Vec<&str> = out.lines().collect();
-        assert_eq!(lines[1], "--- lessence briefing: app.log (9 lines)");
-        assert!(lines[2].starts_with("map: 3 events below, "), "{out}");
-        assert!(
-            lines[2].ends_with(&format!("report: {}", path.display())),
+        assert_eq!(
+            lines[0], "--- lessence: app.log 9 lines, 3 events (0 error, 0 warning)",
             "{out}"
         );
+        let more = lines
+            .iter()
+            .position(|l| l.starts_with("more: "))
+            .unwrap_or_else(|| panic!("{out}"));
+        assert_eq!(lines[more + 1], "span:    none", "{out}");
+        assert!(
+            lines[more + 2].starts_with("sections: errors 0, warnings 0, changes over time 0, rare 2, frequent 1, one-off runs 0 — all 3 events follow"),
+            "{out}"
+        );
+        assert_eq!(lines[more + 3], "---");
+        assert!(
+            lines[more + 4].starts_with(&format!("report: {}", path.display())),
+            "{out}"
+        );
+        assert!(!out.contains("lessence briefing"), "{out}");
         let some = rendered(&path, Entries::Count(2), DEFAULT_BYTES);
         assert!(some.starts_with("map: 2 of 3 events below, "), "{some}");
     }
@@ -1307,6 +2114,14 @@ mod tests {
             text: "2 of 5 lines are JSON records, of 1 kind:\n[2x] L1..L4 {\"a\":\"x2\"}\n".into(),
             kinds: 1,
             hidden_groups: [1].into_iter().collect(),
+            records: 2,
+            entries: vec![crate::keymap::KindEntry {
+                count: 2,
+                first_line: 1,
+                last_line: 4,
+                level: None,
+                text: "{\"a\":\"x2\"}".into(),
+            }],
         };
         let mut out = Vec::new();
         render_planned(
@@ -1334,8 +2149,18 @@ mod tests {
             fresh.record(line, offset).unwrap();
             offset += line.len() as u64 + 1;
         }
+        let all = with_key_map(&path, Entries::All, None);
+        let lines: Vec<&str> = all.lines().collect();
+        assert_eq!(
+            lines[0],
+            "map: 1 kind of JSON record and 2 events below; 2 of 5 lines are JSON records, of 1 kind: each kind is one line",
+            "{all}"
+        );
+        assert!(lines[1].starts_with("sections: "), "{all}");
+        assert!(all.contains("\n[2x] L1..L4 {\"a\":\"x2\"}\n"), "{all}");
+        assert!(!all.contains(" t1\n"), "{all}");
+        assert!(all.contains(" t0\n") && all.contains(" t2\n"), "{all}");
         for out in [
-            with_key_map(&path, Entries::All, None),
             with_key_map(&path, Entries::Count(40), None),
             with_key_map(&path, Entries::Count(40), Some(fresh)),
         ] {
@@ -2001,7 +2826,7 @@ mod tests {
     }
 
     #[test]
-    fn overview_all_prints_every_group_rarest_first_with_no_budget() {
+    fn overview_all_prints_every_group_ranked_with_no_budget() {
         let records: Vec<(usize, usize)> = (0..300).map(|i| (i, i + 1)).collect();
         let (_d, path) = corpus(&records);
         let out = rendered(&path, Entries::All, 1);
@@ -2017,11 +2842,15 @@ mod tests {
             "{out}"
         );
         for i in 0..300 {
-            assert!(out.contains(&format!("id={i} ")), "group {i} missing");
+            assert!(out.contains(&format!(" - L- t{i}\n")), "group {i} missing");
         }
-        let first = out.find("id=0 ").unwrap();
-        let last = out.find("id=299 ").unwrap();
-        assert!(first < last, "the rarer group first");
+        let at = |i: usize| out.find(&format!(" - L- t{i}\n")).unwrap();
+        assert!(at(2) < at(299), "the rare groups first");
+        assert!(at(299) < at(3), "then the frequent ones, most lines first");
+        assert!(
+            out.contains("## rare (3 events)\n") && out.contains("## frequent (297 events)\n"),
+            "{out}"
+        );
     }
 
     #[test]
@@ -2029,6 +2858,9 @@ mod tests {
         let record = Record {
             level: None,
             first: None,
+            last: None,
+            section: None,
+            change: None,
             id: 7,
             count: 3,
             normalized: "é".repeat(2000),
@@ -2086,6 +2918,9 @@ mod tests {
         let record = Record {
             level: None,
             first: None,
+            last: None,
+            section: None,
+            change: None,
             id: 1,
             count: 9,
             normalized: "t".into(),
@@ -2117,24 +2952,33 @@ mod tests {
         let record = Record {
             level: None,
             first: None,
+            last: None,
+            section: None,
+            change: None,
             id: 4,
             count: 900,
             normalized: "t".into(),
             time_range: TimeRange::default(),
             variation: vars,
         };
-        for (bounded, out) in [(true, render_entry(&record)), (false, render_line(&record))] {
-            assert!(out.contains("name>=64"), "bounded={bounded}: {out}");
-            assert!(!out.contains("name=64"), "bounded={bounded}: {out}");
-            assert!(
-                out.contains("report kept 2") && out.contains("report-sampled: name"),
-                "bounded={bounded}: the report's own sampling must survive --overview all: {out}"
-            );
-            assert!(
-                !out.contains("previewed here"),
-                "bounded={bounded}: nothing was cut here: {out}"
-            );
-        }
+        let out = render_entry(&record);
+        assert!(out.contains("name>=64"), "{out}");
+        assert!(!out.contains("name=64"), "{out}");
+        assert!(
+            out.contains("report kept 2") && out.contains("report-sampled: name"),
+            "the report's own sampling must survive --overview N: {out}"
+        );
+        assert!(
+            !out.contains("previewed here"),
+            "nothing was cut here: {out}"
+        );
+        let line = render_line(&record);
+        assert!(line.contains("  name>=64 values"), "{line}");
+        assert!(!line.contains("name=64"), "{line}");
+        assert!(
+            !line.contains("report kept") && !line.contains("report-sampled"),
+            "the ranked map states a lower bound and no report boilerplate: {line}"
+        );
     }
 
     #[test]
@@ -2142,6 +2986,9 @@ mod tests {
         let record = Record {
             level: None,
             first: None,
+            last: None,
+            section: None,
+            change: None,
             id: 2,
             count: 1,
             normalized: "t".into(),
@@ -2168,6 +3015,9 @@ mod tests {
         let record = Record {
             level: None,
             first: None,
+            last: None,
+            section: None,
+            change: None,
             id: 0,
             count: 5,
             normalized: "t".into(),
@@ -2197,6 +3047,9 @@ mod tests {
         Record {
             level: None,
             first: None,
+            last: None,
+            section: None,
+            change: None,
             id: 0,
             count: 4,
             normalized: "failed to start <VARIES> on node <VARIES>".into(),
@@ -2222,7 +3075,10 @@ mod tests {
         let out = render_entry(&record);
         assert_eq!(out.lines().nth(2), Some(slots), "{out}");
         let line = render_line(&record);
-        assert!(line.ends_with(&format!("  {slots}\n")), "{line}");
+        assert!(
+            line.ends_with("  VARIES#1=\"cache\"×2|\"db\"×2  VARIES#2=\"n1\"×2|\"n2\"×2\n"),
+            "{line}"
+        );
     }
 
     #[test]
@@ -2290,12 +3146,16 @@ mod tests {
         let record = Record {
             level: None,
             first: None,
+            last: None,
+            section: None,
+            change: None,
             id: 1,
             count: 2,
             normalized: "t".into(),
             time_range: TimeRange {
                 first_line: Some("12:00".into()),
                 last_line: None,
+                ..TimeRange::default()
             },
             variation: BTreeMap::new(),
         };
@@ -2303,14 +3163,14 @@ mod tests {
     }
 
     #[test]
-    fn a_map_line_prints_the_stamps_of_the_first_and_last_line_not_the_earliest_and_latest() {
+    fn a_map_line_prints_the_earliest_and_latest_stamp_not_the_first_and_last_line() {
         let record: Record = serde_json::from_str(
             r#"{"type":"group","id":3,"count":3,"normalized":"t","time_range":{"first_seen":"09:59:00","last_seen":"10:00:05","first_line":"10:00:01","last_line":"09:59:00","bunched":{"pct":98,"from":"09:59","to":"10:00","members":2,"first_bucket":0,"last_bucket":0}},"variation":{}}"#,
         )
         .unwrap();
         let line = render_line(&record);
         assert!(
-            line.starts_with("[3x] id=3 - L- 10:00:01 → 09:59:00  t  "),
+            line.starts_with("[3x] id=3 - L- 09:59:00 → 10:00:05 t"),
             "{line}"
         );
         assert!(!line.contains("% in "), "{line}");
@@ -2329,10 +3189,15 @@ mod tests {
         let out = rendered(&path, Entries::All, 1);
         let order: Vec<&str> = out
             .lines()
-            .filter_map(|l| l.split_once("x] id=").map(|(_, rest)| rest))
+            .filter_map(|l| l.split_once(" L- t").map(|(_, rest)| rest))
             .map(|rest| rest.split(' ').next().unwrap())
             .collect();
-        assert_eq!(order, ["2", "4", "5", "1", "0", "3"], "{out}");
+        assert_eq!(order, ["2", "4", "1", "5", "0", "3"], "{out}");
+        assert!(
+            out.contains("## errors (2 events)\n[5x] id=2 error ")
+                && out.contains("## warnings (2 events)\n[9x] id=1 warn "),
+            "{out}"
+        );
         assert!(
             out.contains("6 total, 6 selected, 6 printed, 0 omitted\n"),
             "{out}"
@@ -2341,21 +3206,422 @@ mod tests {
     }
 
     #[test]
-    fn a_map_line_holds_count_level_first_line_span_template_and_values() {
+    fn a_map_line_holds_count_level_mark_lines_template_and_values_and_no_boilerplate() {
         let mut record = varies_record(counted(&[("\"cache\"", 3), ("\"db\"", 1)]));
         record.level = Some("warn".into());
         record.first = Some(FirstLine { line_no: 1234 });
+        record.last = Some(FirstLine { line_no: 1300 });
         assert_eq!(
             render_line(&record),
-            "[4x] id=0 warn L1234 - → -  failed to start <VARIES> on node <VARIES>  variation: VARIES=2 [\"cache\"×3|\"db\"×1]\n"
+            "[4x] id=0 warn L1234..L1300 failed to start <VARIES> on node <VARIES>  VARIES=\"cache\"×3|\"db\"×1\n"
         );
         record.level = None;
         record.first = None;
+        record.last = None;
         record.variation.clear();
         assert_eq!(
             render_line(&record),
-            "[4x] id=0 - L- - → -  failed to start <VARIES> on node <VARIES>  variation: not recorded (not computed for this group, or none)\n"
+            "[4x] id=0 - L- failed to start <VARIES> on node <VARIES>\n"
         );
+    }
+
+    #[test]
+    fn an_event_takes_the_first_section_it_matches() {
+        use crate::briefing::Level;
+        assert_eq!(
+            Section::of(Some(Level::Fatal), 900, true, false),
+            Section::Errors
+        );
+        assert_eq!(
+            Section::of(Some(Level::Error), 1, false, true),
+            Section::Errors
+        );
+        assert_eq!(
+            Section::of(Some(Level::Warn), 5, true, false),
+            Section::Warnings
+        );
+        assert_eq!(
+            Section::of(Some(Level::Info), 5, true, false),
+            Section::Changes
+        );
+        assert_eq!(Section::of(None, 1, false, true), Section::OneOff);
+        assert_eq!(Section::of(None, 1, false, false), Section::Rare);
+        assert_eq!(Section::of(None, RARE_MAX, false, false), Section::Rare);
+        assert_eq!(
+            Section::of(None, RARE_MAX + 1, false, false),
+            Section::Frequent
+        );
+        assert_eq!(
+            Section::of(Some(Level::Debug), 2, false, false),
+            Section::Rare
+        );
+        let keys: Vec<&str> = Section::ALL.iter().map(|s| s.key()).collect();
+        assert_eq!(
+            keys,
+            [
+                "errors", "warnings", "changes", "rare", "frequent", "one-off"
+            ]
+        );
+        assert!(
+            Section::ALL
+                .iter()
+                .all(|s| Section::from_key(s.key()) == Some(*s))
+        );
+    }
+
+    #[test]
+    fn singletons_two_lines_apart_or_closer_make_a_run_and_four_make_one_off_runs() {
+        let run = |lines: &[usize]| {
+            let mut ids: Vec<usize> = one_off_runs(lines.iter().map(|&l| (0, l, l)).collect())
+                .into_iter()
+                .collect();
+            ids.sort_unstable();
+            ids
+        };
+        assert_eq!(run(&[10, 11, 13, 15]), [10, 11, 13, 15]);
+        assert!(run(&[10, 11, 12]).is_empty(), "three are no run");
+        assert!(
+            run(&[10, 11, 12, 16]).is_empty(),
+            "a gap of four breaks the run"
+        );
+        assert_eq!(run(&[1, 50, 51, 52, 53, 90]), [50, 51, 52, 53]);
+        let two_sources = one_off_runs(vec![(0, 1, 1), (0, 2, 2), (1, 3, 3), (1, 4, 4)]);
+        assert!(two_sources.is_empty(), "a run stays in one source");
+    }
+
+    fn head_item(
+        count: usize,
+        first: usize,
+        level: Option<&str>,
+        section: Section,
+        change: Option<(u8, &str, &str)>,
+        template: &str,
+    ) -> HeadItem {
+        HeadItem {
+            count,
+            first: Some(first),
+            last: Some(first + count),
+            level: level.map(str::to_string),
+            template: template.to_string(),
+            section,
+            change: change.map(|(s, t, k)| (s, t.to_string(), k.to_string())),
+        }
+    }
+
+    #[test]
+    fn the_headline_names_the_log_its_dominant_events_its_errors_and_its_moments() {
+        let brief = "\n--- lessence briefing: app.log (1,200 lines)\ntime:    10:00 → 12:00 (2h 0m)\nformat:  plain\n---\n";
+        let items = [
+            head_item(900, 1, None, Section::Frequent, None, "tick"),
+            head_item(2, 50, Some("error"), Section::Errors, None, "disk gone"),
+            head_item(30, 60, Some("warn"), Section::Warnings, None, "slow"),
+            head_item(
+                40,
+                70,
+                None,
+                Section::Changes,
+                Some((3, "10:15", "new")),
+                "joined",
+            ),
+            head_item(
+                8,
+                80,
+                None,
+                Section::Changes,
+                Some((3, "10:15", "burst")),
+                "retry",
+            ),
+            head_item(
+                9,
+                90,
+                None,
+                Section::Changes,
+                Some((1, "10:05", "stopped")),
+                "poll",
+            ),
+        ];
+        let counts = [1, 1, 3, 0, 1, 0];
+        let out = headline(brief, &items, &counts);
+        assert_eq!(
+            out,
+            "--- lessence: app.log 1,200 lines, 10:00 → 12:00 (2h 0m), 6 events (1 error, 1 warning)\n\
+             dominant:\n  [900x] L1..L901 tick\n  [40x] L70..L110 joined\n  [30x] L60..L90 slow\n  [9x] L90..L99 poll\n  [8x] L80..L88 retry\n\
+             errors:\n  [2x] error L50..L52 disk gone\n  [30x] warn L60..L90 slow\n\
+             moments:\n  10:05: 1 event stopped, e.g. [9x] L90 poll\n  10:15: 2 events: 1 new, 1 burst, e.g. [40x] L70 joined\n\
+             more: every event follows below, ranked: errors, warnings, changes over time, rare, frequent, one-off runs\n"
+        );
+        assert_eq!(
+            brief_body(brief),
+            "format:  plain\n---\n",
+            "the headline states the title and the time"
+        );
+    }
+
+    #[test]
+    fn a_headline_item_drops_leading_boilerplate_and_keeps_the_message() {
+        let cases = [
+            (
+                "<TIMESTAMP> <HOST> systemd[<PID>]: containerd.service: Scheduled restart job",
+                false,
+                "systemd: containerd.service: Scheduled restart job",
+            ),
+            (
+                "<TIMESTAMP> <HOST> rke2[<PID>]: time=\"<TIMESTAMP>\" level=error msg=\"failed\"",
+                true,
+                "rke2: msg=\"failed\"",
+            ),
+            (
+                "<TIMESTAMP> <HOST> rke2[<PID>]: time=\"<TIMESTAMP>\" level=error msg=\"failed\"",
+                false,
+                "rke2: level=error msg=\"failed\"",
+            ),
+            (
+                "[pod/web-<SUFFIX>/nginx] <IP> - - [<TIMESTAMP>] \"GET / HTTP/1.1\" 200",
+                false,
+                "[web/nginx] \"GET / HTTP/1.1\" 200",
+            ),
+            (
+                "<TIMESTAMP> kernel: <VARIES>: link up",
+                false,
+                "kernel: <VARIES>: link up",
+            ),
+            (
+                "<NUMBER> packets dropped",
+                false,
+                "<NUMBER> packets dropped",
+            ),
+            ("<TIMESTAMP> <HOST>", false, "<TIMESTAMP> <HOST>"),
+            (
+                "plain words [<PID>]: later",
+                false,
+                "plain words [<PID>]: later",
+            ),
+        ];
+        for (template, level_shown, want) in cases {
+            assert_eq!(headline_text(template, level_shown), want, "{template}");
+        }
+        let full = "<TIMESTAMP> <HOST> systemd[<PID>]: x";
+        let item = head_item(3, 1, None, Section::Frequent, None, full);
+        assert_eq!(item.line(110, false, false), "[3x] L1 systemd: x");
+        assert_eq!(item.template, full, "the map keeps the template as it is");
+    }
+
+    #[test]
+    fn a_moment_shows_an_event_the_dominant_list_does_not() {
+        let brief = "\n--- lessence briefing: app.log (9 lines)\n---\n";
+        let mut items: Vec<HeadItem> = (0..5)
+            .map(|i| {
+                head_item(
+                    1000 - i,
+                    i + 1,
+                    None,
+                    Section::Changes,
+                    Some((2, "10:10", "burst")),
+                    &format!("loud {i}"),
+                )
+            })
+            .collect();
+        items.push(head_item(
+            7,
+            50,
+            None,
+            Section::Changes,
+            Some((2, "10:10", "new")),
+            "quiet but new",
+        ));
+        let out = headline(brief, &items, &[0, 0, 6, 0, 0, 0]);
+        assert!(
+            out.contains("e.g. [7x] L50 quiet but new\n"),
+            "the example is not one of the dominant lines: {out}"
+        );
+        items.truncate(5);
+        let out = headline(brief, &items, &[0, 0, 5, 0, 0, 0]);
+        assert!(
+            out.contains("e.g. [1000x] L1 loud 0\n"),
+            "all dominant: the largest stays the example: {out}"
+        );
+    }
+
+    #[test]
+    fn a_headline_over_its_budget_clips_templates_to_eighty_before_dropping_items() {
+        let brief = "\n--- lessence briefing: big.log (9 lines)\n---\n";
+        let long = "w".repeat(400);
+        let mut items: Vec<HeadItem> = (0..5)
+            .map(|i| head_item(100 - i, i + 1, Some("error"), Section::Errors, None, &long))
+            .collect();
+        for slice in 0..4u8 {
+            items.push(head_item(
+                5,
+                200 + usize::from(slice),
+                None,
+                Section::Changes,
+                Some((slice, "t", "new")),
+                &long,
+            ));
+        }
+        let out = headline(brief, &items, &[5, 0, 4, 0, 0, 0]);
+        assert!(out.len() <= HEADLINE_BYTES, "{out}");
+        let widths: Vec<usize> = out
+            .lines()
+            .filter(|l| l.ends_with('…'))
+            .map(|l| l.rsplit(' ').next().unwrap().chars().count())
+            .collect();
+        assert_eq!(widths, vec![HEADLINE_TEMPLATE_TIGHT; 14], "{out}");
+    }
+
+    #[test]
+    fn the_headline_keeps_six_moments_with_the_most_lines_in_time_order_and_fits_its_budget() {
+        let brief = "\n--- lessence briefing: big.log (9 lines)\n---\n";
+        let long = "w".repeat(400);
+        let mut items = Vec::new();
+        for slice in 0..10u8 {
+            items.push(head_item(
+                100 + usize::from(slice),
+                usize::from(slice) * 1000,
+                None,
+                Section::Changes,
+                Some((slice, "t", "new")),
+                &long,
+            ));
+            items.push(head_item(5, 1, Some("error"), Section::Errors, None, &long));
+        }
+        let counts = [10, 0, 10, 0, 0, 0];
+        let out = headline(brief, &items, &counts);
+        assert!(out.len() <= HEADLINE_BYTES, "{} bytes: {out}", out.len());
+        assert!(out.lines().all(|l| l.chars().count() < 200), "{out}");
+        let moments: Vec<&str> = out
+            .lines()
+            .skip_while(|l| *l != "moments:")
+            .skip(1)
+            .take_while(|l| l.starts_with("  "))
+            .filter_map(|l| {
+                l.split_once(" L")
+                    .map(|(_, rest)| rest.split(' ').next().unwrap())
+            })
+            .collect();
+        assert!(
+            !moments.is_empty() && moments.len() <= HEADLINE_MOMENTS,
+            "{out}"
+        );
+        let lines: Vec<usize> = moments.iter().map(|m| m.parse().unwrap()).collect();
+        assert!(lines.windows(2).all(|w| w[0] < w[1]), "time order: {out}");
+        assert!(
+            lines.iter().all(|&l| l >= 4000),
+            "the moments with the most lines: {out}"
+        );
+        assert!(out.contains('…'), "templates are clipped: {out}");
+    }
+
+    #[test]
+    fn the_ranked_map_prints_its_sections_in_order_under_counted_headings() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("report.jsonl");
+        let lines = [
+            r#"{"type":"group","id":0,"count":1,"section":"one-off","first":{"line_no":1},"normalized":"boot a","variation":{}}"#,
+            r#"{"type":"group","id":1,"count":40,"section":"frequent","first":{"line_no":2},"normalized":"tick","variation":{}}"#,
+            r#"{"type":"group","id":2,"count":9,"section":"changes","change":{"kind":"stopped","at":"10:00","until":null},"first":{"line_no":3},"last":{"line_no":9},"normalized":"poll","variation":{}}"#,
+            r#"{"type":"group","id":3,"count":2,"level":"warn","section":"warnings","first":{"line_no":4},"normalized":"slow","variation":{}}"#,
+            r#"{"type":"group","id":4,"count":1,"level":"error","level_inferred":true,"section":"errors","first":{"line_no":5},"normalized":"error: gone","variation":{}}"#,
+            r#"{"type":"group","id":5,"count":2,"section":"rare","first":{"line_no":6},"normalized":"odd","variation":{}}"#,
+            r#"{"type":"group","id":6,"count":70,"section":"frequent","first":{"line_no":7},"normalized":"tock","variation":{}}"#,
+            r#"{"type":"summary"}"#,
+        ];
+        std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+        let mut loc = locator(&path);
+        loc.saved = false;
+        let mut out = Vec::new();
+        render(&mut out, &path, &loc, Entries::All, 0, None, None).unwrap();
+        let out = String::from_utf8(out).unwrap();
+        assert_eq!(
+            out,
+            "sections: errors 1, warnings 1, changes over time 1, rare 1, frequent 2, one-off runs 1 — all 7 events follow, most useful first; if this output is cut, what is missing is the lower sections\n\
+             ## errors (1 events)\n[1x] id=4 error L5 error: gone\n\
+             ## warnings (1 events)\n[2x] id=3 warn L4 slow\n\
+             ## changes over time (1 events)\n[9x] id=2 - L3..L9 [stopped after 10:00] poll\n\
+             ## rare (1 events)\n[2x] id=5 - L6 odd\n\
+             ## frequent (2 events)\n[70x] id=6 - L7 tock\n[40x] id=1 - L2 tick\n\
+             ## one-off runs (1 events)\n[1x] id=0 - L1 boot a\n"
+        );
+    }
+
+    #[test]
+    fn a_map_line_marks_errors_shows_its_timeline_and_its_change() {
+        let record: Record = serde_json::from_str(
+            r#"{"type":"group","id":3,"count":5,"level":"fatal","first":{"line_no":10},"last":{"line_no":90},"section":"errors","change":{"kind":"new","at":"10:40","until":null},"normalized":"disk   gone","time_range":{"first_line":"10:40:00","last_line":"11:00:00","timeline":"      ▁  █ █"},"variation":{}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            render_line(&record),
+            "[5x] id=3 fatal L10..L90 10:40:00 → 11:00:00 |      ▁  █ █| [new from 10:40] disk gone\n"
+        );
+    }
+
+    fn record_of(json: &str) -> Record {
+        serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn a_burst_names_its_lines_and_the_window_they_fall_in() {
+        let record = record_of(
+            r#"{"id":0,"count":43,"first":{"line_no":1},"last":{"line_no":43},"normalized":"post","change":{"kind":"burst","at":"07:30","until":"07:54","members":36,"slice":23,"moment":"05:02","moment_end":"07:56"},"variation":{}}"#,
+        );
+        assert_eq!(
+            render_line(&record),
+            "[43x] id=0 - L1..L43 [burst 36 of 43 lines in 07:30–07:54] post\n"
+        );
+        let item = HeadItem::of_record(&record, Section::Changes);
+        let moment = moments(std::slice::from_ref(&item), &[]);
+        assert_eq!(
+            moment_line(&moment[0], 110),
+            "  05:02–07:56: 1 event burst, e.g. [43x] L1 post",
+            "a moment is its slice's window, never a point no line has"
+        );
+    }
+
+    #[test]
+    fn a_group_whose_stamps_read_on_two_clocks_prints_no_range() {
+        let mixed = record_of(
+            r#"{"id":1,"count":3,"first":{"line_no":1},"last":{"line_no":3},"normalized":"scan","time_range":{"first_seen":null,"last_seen":null,"first_line":"2026-08-28T13:19:32Z","last_line":"2026-08-28T14:00:00Z","mixed_clocks":true},"variation":{}}"#,
+        );
+        assert_eq!(render_line(&mixed), "[3x] id=1 - L1..L3 scan\n");
+        let two_clocks = record_of(
+            r#"{"id":2,"count":3,"first":{"line_no":1},"last":{"line_no":3},"normalized":"scan","time_range":{"first_seen":null,"last_seen":null,"first_line":"2026-08-28T13:19:32Z","last_line":"2026/08/27 04:14:13"},"variation":{}}"#,
+        );
+        assert_eq!(
+            render_line(&two_clocks),
+            "[3x] id=2 - L1..L3 scan\n",
+            "a first and a last line on two clocks make no range"
+        );
+    }
+
+    #[test]
+    fn a_headline_pod_keeps_its_name_without_the_generated_suffix() {
+        for (template, want) in [
+            (
+                "[pod/registry-<SUFFIX>/registry] up",
+                "[registry/registry] up",
+            ),
+            ("[pod/db-<NUMBER>-<SUFFIX>/pg] up", "[db/pg] up"),
+            ("[pod/<SUFFIX>/pg] up", "[<SUFFIX>/pg] up"),
+            ("[pod/etcd/etcd] up", "[etcd/etcd] up"),
+        ] {
+            assert_eq!(headline_text(template, false), want, "{template}");
+        }
+    }
+
+    #[test]
+    fn a_slot_of_many_values_names_its_count_and_its_most_frequent_value() {
+        let record = varies_record(counted(&[
+            ("a", 9),
+            ("b", 1),
+            ("c", 1),
+            ("d", 1),
+            ("e", 1),
+            ("f", 1),
+            ("g", 1),
+        ]));
+        let line = render_line(&record);
+        assert!(line.ends_with("  VARIES=7 values, most a×9\n"), "{line}");
     }
 
     #[test]
@@ -2364,7 +3630,7 @@ mod tests {
         let mut record = varies_record(counted(&[("open", 1), ("connect", 1)]));
         record.normalized.clone_from(&wide);
         let line = render_line(&record);
-        assert!(line.contains(&format!("  {wide}  variation: ")), "{line}");
+        assert!(line.contains(&format!(" {wide}  VARIES=")), "{line}");
         assert_eq!(line.lines().count(), 1, "{line}");
     }
 
@@ -2401,14 +3667,11 @@ mod tests {
         assert!(!text.contains(&shown), "{text}");
         assert!(!text.contains("jq"), "{text}");
         assert!(
-            text.lines()
-                .next()
-                .unwrap()
-                .ends_with(&format!("report: {NOT_SAVED}")),
-            "{text}"
+            !text.contains("report"),
+            "a report that is not written is not mentioned: {text}"
         );
         assert!(
-            text.contains(&format!("report: {NOT_SAVED}  input: complete  groups: ")),
+            text.lines().next().unwrap().starts_with("sections: "),
             "{text}"
         );
     }

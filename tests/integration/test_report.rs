@@ -150,10 +150,31 @@ fn key_map_records(stdout: &str) -> usize {
         .lines()
         .find_map(|l| l.split_once(" lines are JSON records, of "))
         .map_or(0, |(head, _)| {
+            let head = head.rsplit("; ").next().unwrap_or(head);
             head.split_once(" of ")
-                .and_then(|(records, _)| records.parse().ok())
-                .expect("the key map header starts with a count")
+                .and_then(|(records, _)| records.trim().parse().ok())
+                .expect("the key map header states a count of records")
         })
+}
+
+/// Whether the ranked map lists events: `[<count>x] <E|W|-> L<n>…` lines.
+fn lists_events(stdout: &str) -> bool {
+    stdout.lines().any(|l| event_first_line(l).is_some())
+}
+
+/// The first line number of a group's line in the ranked map
+/// (`[<count>x] id=<id> <level> L<n>…`); key-map kind lines and the headline's
+/// items (`[<count>x] L<n>…`) carry no id and are not groups.
+fn event_first_line(line: &str) -> Option<u64> {
+    let rest = line.strip_prefix('[')?;
+    let (_, rest) = rest.split_once("x] id=")?;
+    let (_id, rest) = rest.split_once(' ')?;
+    let (_level, rest) = rest.split_once(' ')?;
+    let rest = rest.strip_prefix('L')?;
+    let end = rest
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(rest.len());
+    rest[..end].parse().ok()
 }
 
 #[test]
@@ -165,12 +186,19 @@ fn the_default_run_prints_every_group_the_key_map_does_not_hold_on_every_corpus(
         let report = records(&std::fs::read_to_string(report_file(tmp.path())).unwrap());
         let all = groups(&report);
         let stdout = String::from_utf8(run.stdout).unwrap();
-        let printed: std::collections::BTreeSet<u64> = stdout
-            .lines()
-            .filter(|l| l.starts_with('['))
-            .filter_map(|l| l.split_once("x] id=").map(|(_, rest)| rest))
-            .filter_map(|rest| rest.split(' ').next()?.parse().ok())
+        let printed_lines: std::collections::BTreeSet<u64> =
+            stdout.lines().filter_map(event_first_line).collect();
+        let printed: std::collections::BTreeSet<u64> = all
+            .iter()
+            .filter(|g| printed_lines.contains(&g["first"]["line_no"].as_u64().unwrap()))
+            .map(|g| g["id"].as_u64().unwrap())
             .collect();
+        assert_eq!(
+            printed.len(),
+            stdout.lines().filter_map(event_first_line).count(),
+            "{}: every event line names one group by its first line",
+            corpus.display()
+        );
         let shown = printed.len();
         assert!(
             stdout.contains(&format!(
@@ -220,7 +248,7 @@ fn the_locator_is_the_first_and_the_last_line_and_names_the_report() {
     let lines: Vec<&str> = stdout.lines().collect();
     let path = report_file(tmp.path());
 
-    assert!(lines[0].starts_with("map: "), "{}", lines[0]);
+    assert!(lines[0].starts_with("sections: "), "{}", lines[0]);
     let head = lines[1];
     assert!(head.starts_with("report: "), "{head}");
     assert!(head.contains(path.to_str().unwrap()), "{head}");
@@ -252,17 +280,14 @@ fn quiet_drops_the_briefing_block_and_keeps_the_locators() {
 
     let loud = String::from_utf8(loud.stdout).unwrap();
     let quiet = String::from_utf8(quiet.stdout).unwrap();
-    assert!(loud.contains("lessence briefing"), "{loud}");
-    assert!(!quiet.contains("lessence briefing"), "{quiet}");
-    assert!(quiet.starts_with("map: "), "{quiet}");
+    assert!(loud.starts_with("--- lessence: "), "{loud}");
+    assert!(!quiet.contains("--- lessence"), "{quiet}");
+    assert!(quiet.starts_with("sections: "), "{quiet}");
     assert!(
         quiet.lines().nth(1).unwrap().starts_with("report: "),
         "{quiet}"
     );
-    assert!(
-        quiet.contains('[') && quiet.contains("x] id="),
-        "entries stay"
-    );
+    assert!(lists_events(&quiet), "entries stay");
 }
 
 #[test]
@@ -295,8 +320,11 @@ fn overview_all_prints_every_group_the_report_holds() {
         )),
         "{stdout}"
     );
-    for id in 0..total {
-        assert!(stdout.contains(&format!("id={id} ")), "group {id} missing");
+    let printed: std::collections::BTreeSet<u64> =
+        stdout.lines().filter_map(event_first_line).collect();
+    for g in groups(&records(&report)) {
+        let first = g["first"]["line_no"].as_u64().unwrap();
+        assert!(printed.contains(&first), "group {} missing", g["id"]);
     }
 }
 
@@ -334,21 +362,20 @@ fn a_default_run_saves_no_report_and_its_map_names_no_path() {
         String::from_utf8_lossy(&run.stderr)
     );
     let stdout = String::from_utf8(run.stdout).unwrap();
-    let saved = "report: no report saved; --report DIR keeps one";
     assert!(
-        stdout.lines().next().unwrap().ends_with(saved),
-        "the map line says no report was saved: {stdout:.400}"
+        stdout.lines().next().unwrap().starts_with("sections: "),
+        "{stdout:.400}"
     );
     assert!(
-        stdout.contains(&format!("{saved}  input: complete  groups: ")),
-        "{stdout:.400}"
+        !stdout.contains("report"),
+        "the map names no report it did not write: {stdout:.400}"
     );
     assert!(
         !stdout.contains("report.jsonl"),
         "no path to a file that is gone"
     );
     assert!(!stdout.contains("jq "), "no recipe for a file that is gone");
-    assert!(stdout.contains("x] id="), "the map still lists the groups");
+    assert!(lists_events(&stdout), "the map still lists the groups");
     assert!(walk(home.path()).is_empty(), "nothing under HOME");
     assert!(walk(tmp.path()).is_empty(), "the temporary file is removed");
 }
@@ -376,7 +403,7 @@ fn a_default_run_works_with_home_and_the_temp_dir_on_tmpfs_or_unwritable() {
         "{}",
         String::from_utf8_lossy(&run.stderr)
     );
-    assert!(String::from_utf8_lossy(&run.stdout).contains("x] id="));
+    assert!(lists_events(&String::from_utf8_lossy(&run.stdout)));
     if let Some(t) = &tmpfs_tmp {
         assert!(walk(t.path()).is_empty(), "the temporary file is removed");
     }
@@ -743,7 +770,7 @@ fn a_directory_fsync_failure_after_the_rename_keeps_the_complete_report() {
         stdout.contains("file: complete, durability unconfirmed ("),
         "{stdout}"
     );
-    assert!(stdout.contains("x] id="), "the overview still prints");
+    assert!(lists_events(&stdout), "the overview still prints");
     let report = report_file(tmp.path());
     assert!(report.is_file(), "the renamed report is retained");
     let text = std::fs::read_to_string(&report).unwrap();
@@ -838,7 +865,7 @@ fn stats_json_goes_to_stderr_alongside_the_overview() {
     assert!(run.status.success());
     let stdout = String::from_utf8(run.stdout).unwrap();
     let stderr = String::from_utf8(run.stderr).unwrap();
-    assert!(stdout.starts_with("map: "), "{stdout:.200}");
+    assert!(stdout.starts_with("sections: "), "{stdout:.200}");
     assert!(
         !stdout.contains("lessence briefing"),
         "--stats-json replaces the briefing block: {stdout:.200}"

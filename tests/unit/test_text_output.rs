@@ -21,8 +21,8 @@ fn test_plain_text_output_format() {
          placeholders in compact-marker samples)"
     );
     assert!(
-        !text_output.contains("## "),
-        "Should not contain markdown headers (a bare '#' is legal in many log formats)"
+        !text_output.contains("```") && !text_output.lines().any(|l| l.starts_with("# ")),
+        "Should not be a markdown document (the ranked map's '## <section>' headings are its own)"
     );
     assert!(
         !text_output.trim_start().starts_with("{\""),
@@ -31,7 +31,10 @@ fn test_plain_text_output_format() {
     );
 
     assert!(
-        text_output.contains("similar") || text_output.contains('+'),
+        text_output.contains("similar")
+            || text_output
+                .lines()
+                .any(|l| l.starts_with('[') && !l.starts_with("[1x]") && l.contains("x] ")),
         "Should indicate folded lines"
     );
 

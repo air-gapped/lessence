@@ -138,10 +138,25 @@ fn a_bursty_group_gets_its_buckets_in_json_and_only_its_written_stamps_in_text()
     );
     assert!(!marker.contains("% in "), "{marker}");
 
+    assert_eq!(refused["section"], "errors");
+    assert_eq!(refused["change"]["kind"], "burst", "{refused}");
+    assert_eq!(refused["change"]["at"], "16:55");
+    assert_eq!(refused["change"]["until"], "16:58");
+    assert_eq!(refused["change"]["members"], 98, "{refused}");
+    assert_eq!(tr["timeline"], "▁   ▁      █");
+
     let overview = run(&["-q", "--threads", "1"], &log);
     assert!(
-        overview.contains("[100x] id=0 error L1 2026-09-09T09:00:00Z → 2026-09-09T16:58:14Z  "),
-        "the default overview prints the first and last line's stamps as written: {overview}"
+        overview
+            .lines()
+            .any(|l| l.starts_with("[100x] id=") && l.contains(" error L1..L")),
+        "the default overview names the error group's level: {overview}"
+    );
+    assert!(
+        overview.contains(
+            " 2026-09-09T09:00:00Z → 2026-09-09T16:58:14Z |▁   ▁      █| [burst 98 of 100 lines in 16:55–16:58] "
+        ),
+        "the default overview prints the first and last line's stamps as written, the timeline and the burst: {overview}"
     );
     assert!(!overview.contains("% in "), "{overview}");
 }
@@ -160,9 +175,21 @@ fn a_steady_groups_marker_is_unchanged() {
         marker,
         "[+478 similar | 2026-09-09T09:00:02Z → 2026-09-09T16:59:02Z]"
     );
+    assert_eq!(beat["section"], "frequent");
+    assert!(
+        beat.get("change").is_none(),
+        "a steady group has no change: {beat}"
+    );
     let overview = run(&["-q", "--threads", "1"], &log);
     assert!(
-        overview.contains("[480x] id=1 info L2 2026-09-09T09:00:02Z → 2026-09-09T16:59:02Z  "),
+        overview.contains(" 2026-09-09T09:00:02Z → 2026-09-09T16:59:02Z |████████████| "),
+        "{overview}"
+    );
+    assert!(
+        overview
+            .split_once("## frequent (1 events)\n")
+            .is_some_and(|(_, rest)| rest.starts_with("[480x] id=")
+                && rest.lines().next().unwrap().contains(" info L2..L")),
         "{overview}"
     );
 }
@@ -306,6 +333,103 @@ fn the_timeline_is_the_same_at_every_thread_count_and_mode() {
     assert_eq!(text("4"), t1);
 }
 
+/// Two kubectl streams: `web` all day, `db` only from 18:00, when
+/// kubectl's cut of it begins; and once an error in the `db` stream.
+fn two_stream_log(prefixed: bool) -> String {
+    let day = |s: u64| {
+        format!(
+            "2026-09-09T{:02}:{:02}:{:02}Z",
+            s / 3600,
+            s / 60 % 60,
+            s % 60
+        )
+    };
+    let (web, db) = if prefixed {
+        ("[pod/web-6c9f7d8b5-k2x4p/web] ", "[pod/db-0/db] ")
+    } else {
+        ("", "")
+    };
+    let mut lines: Vec<(u64, String)> = Vec::new();
+    for i in 0..144u64 {
+        let t = 600 * i;
+        lines.push((t, format!("{web}{} INFO served health probe", day(t))));
+    }
+    for i in 0..72u64 {
+        let t = 18 * 3600 + 300 * i;
+        lines.push((t, format!("{db}{} INFO checkpoint complete", day(t))));
+    }
+    lines.push((
+        20 * 3600,
+        format!("{db}{} log [ERR] : replica lagging", day(20 * 3600)),
+    ));
+    lines.sort();
+    lines.into_iter().map(|(_, l)| l + "\n").collect()
+}
+
+#[test]
+fn an_event_of_a_stream_kubectl_cut_late_is_not_new() {
+    let prefixed = records(
+        &["--format", "json", "--threads", "1"],
+        &two_stream_log(true),
+    );
+    let checkpoint = group_matching(&prefixed, "checkpoint");
+    assert!(
+        checkpoint.get("change").is_none() || checkpoint["change"].is_null(),
+        "steady over its own stream's span: {checkpoint}"
+    );
+    let plain = records(
+        &["--format", "json", "--threads", "1"],
+        &two_stream_log(false),
+    );
+    let checkpoint = group_matching(&plain, "checkpoint");
+    assert_eq!(
+        checkpoint["change"]["kind"], "new",
+        "one stream: it starts in the last quarter of the log: {checkpoint}"
+    );
+}
+
+#[test]
+fn the_headline_counts_agree_with_the_sections_and_the_map() {
+    let out = run(&["--threads", "1"], &two_stream_log(true));
+    let first = out.lines().next().unwrap();
+    assert!(
+        first.contains("2026-09-09T00:00:00Z → 2026-09-09T23:55:00Z"),
+        "{first}"
+    );
+    let (events, errors, warnings) = {
+        let (head, rest) = first.split_once(" events (").unwrap();
+        let n = head.rsplit_once(' ').unwrap().1;
+        let (e, rest) = rest.split_once(" error, ").unwrap();
+        let w = rest.split_once(" warning").unwrap().0;
+        (
+            n.parse::<usize>().unwrap(),
+            e.parse::<usize>().unwrap(),
+            w.parse::<usize>().unwrap(),
+        )
+    };
+    assert_eq!(
+        (errors, warnings),
+        (1, 0),
+        "the [ERR] line is an error: {out}"
+    );
+    let sections = out.lines().find(|l| l.starts_with("sections: ")).unwrap();
+    let summed: usize = sections
+        .trim_start_matches("sections: ")
+        .split(" — ")
+        .next()
+        .unwrap()
+        .split(", ")
+        .map(|part| part.rsplit_once(' ').unwrap().1.parse::<usize>().unwrap())
+        .sum();
+    assert_eq!(summed, events, "{sections}");
+    assert!(
+        sections.starts_with("sections: errors 1, warnings 0,"),
+        "{sections}"
+    );
+    let map_lines = out.lines().filter(|l| l.contains("x] id=")).count();
+    assert_eq!(map_lines, events, "{out}");
+}
+
 fn distilled_corpora() -> Option<Vec<std::path::PathBuf>> {
     let dir = crate::common::require_example("examples/distilled")?;
     drop(dir);
@@ -320,15 +444,17 @@ fn distilled_corpora() -> Option<Vec<std::path::PathBuf>> {
     Some(corpora)
 }
 
-fn map_line_stamp(line: &str) -> Option<(usize, &str)> {
+/// A ranked-map line's group id, the first line number it names, and the text
+/// after its `L<first>[..L<last>] `.
+fn map_line_parts(line: &str) -> Option<(u64, usize, &str)> {
     let rest = line.split_once("x] id=")?.1;
     let mut fields = rest.splitn(3, ' ');
-    let _id = fields.next()?;
+    let id = fields.next()?.parse().ok()?;
     let _level = fields.next()?;
     let rest = fields.next()?;
-    let (line_no, rest) = rest.strip_prefix('L')?.split_once(' ')?;
-    let (first, _) = rest.split_once(" → ")?;
-    Some((line_no.parse().ok()?, first))
+    let (lines, rest) = rest.strip_prefix('L')?.split_once(' ')?;
+    let first = lines.split_once("..").map_or(lines, |(first, _)| first);
+    Some((id, first.parse().ok()?, rest))
 }
 
 fn marker_stamps(marker: &str) -> Option<(&str, &str)> {
@@ -355,6 +481,30 @@ fn every_stamp_the_text_prints_is_written_on_the_line_it_names_in_every_distille
         let mut wrong = Vec::new();
         let mut count = 0usize;
 
+        let json = crate::common::lessence()
+            .args(["--format", "json", "-q", "--threads", "1"])
+            .arg(corpus)
+            .output()
+            .expect("run the json");
+        let printed_stamps: std::collections::HashMap<u64, (String, String)> =
+            String::from_utf8_lossy(&json.stdout)
+                .lines()
+                .filter_map(|r| serde_json::from_str::<serde_json::Value>(r).ok())
+                .filter(|v| v["type"] == "group")
+                .filter_map(|v| {
+                    let tr = &v["time_range"];
+                    let first_line = tr["first_line"].as_str()?.to_string();
+                    let earliest_if_comparable_else_first_line =
+                        match (tr["first_seen"].as_str(), tr["last_seen"].as_str()) {
+                            (Some(seen), Some(_)) => seen.to_string(),
+                            _ => first_line.clone(),
+                        };
+                    Some((
+                        v["id"].as_u64()?,
+                        (earliest_if_comparable_else_first_line, first_line),
+                    ))
+                })
+                .collect();
         let output = crate::common::lessence()
             .args(["-q", "--threads", "1"])
             .arg(corpus)
@@ -362,16 +512,27 @@ fn every_stamp_the_text_prints_is_written_on_the_line_it_names_in_every_distille
             .expect("run the default overview");
         assert!(output.status.success(), "{name}: the default run failed");
         for line in String::from_utf8_lossy(&output.stdout).lines() {
-            let Some((line_no, first)) = map_line_stamp(line) else {
+            let Some((id, line_no, rest)) = map_line_parts(line) else {
                 continue;
             };
-            if first == "-" {
+            let Some((first, first_line)) = printed_stamps.get(&id) else {
                 continue;
-            }
+            };
             count += 1;
-            if !raw_lines
-                .get(line_no.wrapping_sub(1))
-                .is_some_and(|l| l.contains(first))
+            if !rest.starts_with(first.as_str()) {
+                wrong.push(format!(
+                    "{name}: map line of group {id} does not print its earliest stamp {first:?} after its line numbers: {line:.160}"
+                ));
+            }
+            if !raw.contains(first.as_str()) {
+                wrong.push(format!(
+                    "{name}: map line of group {id} prints {first:?}, which no line writes: {line:.160}"
+                ));
+            }
+            if first == first_line
+                && !raw_lines
+                    .get(line_no.wrapping_sub(1))
+                    .is_some_and(|l| l.contains(first.as_str()))
             {
                 wrong.push(format!(
                     "{name}: map line names L{line_no} with {first:?}: {line:.160}"

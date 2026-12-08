@@ -138,10 +138,20 @@ impl PatternFolder {
             token_types.insert(token_type_name(t));
         }
 
+        let change = self.timeline_change(group);
+        let section = crate::overview::Section::of(
+            group.level,
+            group.count(),
+            change.is_some(),
+            self.one_off_positions.contains(&group.position),
+        );
         let record = GroupRecord {
             id,
             count: group.count(),
             level: group.level.map(crate::briefing::Level::name),
+            level_inferred: group.level.map(|_| group.level_inferred),
+            section: section.key(),
+            change,
             token_types: token_types.into_iter().collect(),
             normalized: group.template().to_string(),
             first: LineRef {
@@ -166,9 +176,11 @@ impl PatternFolder {
                     last_seen: range.as_ref().map(|r| r.latest.to_string()),
                     first_line: line_stamp(group.first()),
                     last_line: line_stamp(group.last()),
+                    mixed_clocks: group.timeline.is_mixed(),
                     bucket_seconds,
                     buckets,
                     bunched,
+                    timeline: self.timeline_cells(group),
                 }
             },
             variation,
@@ -182,6 +194,29 @@ impl PatternFolder {
         };
 
         Ok(serde_json::to_string(&record)?)
+    }
+
+    fn timeline_cells(&self, group: &PatternGroup) -> Option<String> {
+        if group.count() < 3 {
+            return None;
+        }
+        let (clock, _) = self.stats.timeline_grid.as_ref()?;
+        let (origin, end) = self.stats.timeline_span?;
+        group.timeline.cells(origin, end, *clock)
+    }
+
+    fn timeline_change(&self, group: &PatternGroup) -> Option<super::timeline::Change> {
+        if group.count() < super::timeline::CHANGE_MIN_LINES {
+            return None;
+        }
+        let (clock, _) = self.stats.timeline_grid.as_ref()?;
+        let (origin, end) = self.stats.timeline_span?;
+        let own = self
+            .stats
+            .sources
+            .span_of(&group.sources, *clock)
+            .unwrap_or((origin, end));
+        group.timeline.change(origin, end, own, *clock)
     }
 
     fn timeline_view(&self, group: &PatternGroup) -> Option<super::timeline::TimelineView> {
