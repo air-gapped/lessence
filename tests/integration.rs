@@ -8,6 +8,7 @@ mod integration {
     mod test_binary_name;
     mod test_cli_formats;
     mod test_constitutional_compliance;
+    mod test_default_budget;
     #[cfg(unix)]
     mod test_diff;
     mod test_distill;

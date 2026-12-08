@@ -222,10 +222,12 @@ pub struct Cli {
     #[arg(long, help_heading = "Output")]
     pub no_report: bool,
 
-    /// Groups to show in the stdout overview: `all` (the default) prints
-    /// every group, one line each, with no byte budget; N (max 10000) prints a
-    /// short view of N groups inside --overview-bytes; 0 prints none (default
-    /// text run only)
+    /// Groups to show in the stdout overview. Without it the overview prints
+    /// errors, warnings and rare events first, each with its first raw lines,
+    /// then the rest, within 30000 characters; `all` prints every group, one
+    /// line each, with no budget (the full map); N (max 10000) prints a short
+    /// view of N groups inside --overview-bytes; 0 prints none (default text
+    /// run only)
     #[arg(long, value_name = "N|all", help_heading = "Output")]
     pub overview: Option<String>,
 
@@ -367,7 +369,8 @@ impl Cli {
         }
 
         let entries = match self.overview.as_deref() {
-            None | Some("all") => Entries::All,
+            None => Entries::Budgeted,
+            Some("all") => Entries::All,
             Some(raw) => {
                 let n: usize = raw.parse().map_err(|_| {
                     format!(
@@ -383,9 +386,9 @@ impl Cli {
             }
         };
 
-        if entries == Entries::All && self.overview_bytes.is_some() {
+        if !matches!(entries, Entries::Count(_)) && self.overview_bytes.is_some() {
             return Err(
-                "--overview-bytes applies only with --overview N: the default prints every group with no byte budget; drop --overview-bytes or pick --overview N"
+                "--overview-bytes applies only with --overview N: the default and --overview all have their own sizes; drop --overview-bytes or pick --overview N"
                     .to_string(),
             );
         }

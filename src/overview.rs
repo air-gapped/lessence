@@ -119,7 +119,18 @@ pub fn one_off_runs(mut singles: Vec<(u32, usize, usize)>) -> ahash::AHashSet<us
 pub enum Entries {
     Count(usize),
     All,
+    /// The default: errors, warnings and rare events first, each with its
+    /// first raw lines, then the rest of the map, inside `DEFAULT_CHARS`.
+    Budgeted,
 }
+
+/// The most characters the default output prints (the cut of a common agent
+/// shell tool).
+pub const DEFAULT_CHARS: usize = 30_000;
+/// A raw line longer than this many characters is cut, and the cut marked.
+pub const RAW_LINE_CHARS: usize = 300;
+/// Raw lines shown after an event's first line.
+pub const RAW_FOLLOWING: usize = 3;
 
 #[derive(Clone, Copy)]
 enum GroupCounts {
@@ -1230,20 +1241,16 @@ pub fn render_planned(
     let tail = recipes(locator);
     let brief = briefing.unwrap_or("");
 
+    if entries == Entries::Budgeted {
+        return render_default(out, path, locator, briefing, key_map, None);
+    }
     if entries == Entries::All {
-        let on_disk = std::fs::metadata(path)?.len();
-        if on_disk != locator.size_bytes {
-            bail!(
-                "report is damaged: {on_disk} bytes on disk, {} written",
-                locator.size_bytes
-            );
-        }
+        check_size(path, locator)?;
         return render_all(out, path, locator, brief, &tail, key_map);
     }
 
-    let n = match entries {
-        Entries::Count(n) => n,
-        Entries::All => unreachable!(),
+    let Entries::Count(n) = entries else {
+        unreachable!("All and Budgeted return above")
     };
     let pass = match index {
         Some(index) => {
@@ -1513,7 +1520,7 @@ fn write_kind_line(out: &mut Vec<u8>, kind: &crate::keymap::KindEntry) {
 
 /// The lines the ranked map adds to the briefing: the JSON records' share,
 /// when there are any, and what the sections hold.
-fn ranked_header(counts: &[usize; 6], key_map: &KeyMapSection) -> String {
+fn ranked_header(counts: &[usize; 6], key_map: &KeyMapSection, budgeted: bool) -> String {
     let total: usize = counts.iter().sum();
     let mut out = String::new();
     if let Some(head) = key_map.text.lines().next()
@@ -1531,10 +1538,17 @@ fn ranked_header(counts: &[usize; 6], key_map: &KeyMapSection) -> String {
         .zip(counts)
         .map(|(section, n)| format!("{} {n}", section.title()))
         .collect();
-    out.push_str(&format!(
-        "sections: {} — all {total} events follow, most useful first; if this output is cut, what is missing is the lower sections\n",
-        parts.join(", ")
-    ));
+    if budgeted {
+        out.push_str(&format!(
+            "sections: {} — errors, warnings and rare events follow first, each with its first raw line and up to {RAW_FOLLOWING} lines after it, then the rest in this order, within {DEFAULT_CHARS} characters; a last line says what is not shown\n",
+            parts.join(", ")
+        ));
+    } else {
+        out.push_str(&format!(
+            "sections: {} — all {total} events follow, most useful first; if this output is cut, what is missing is the lower sections\n",
+            parts.join(", ")
+        ));
+    }
     out
 }
 
@@ -1854,7 +1868,7 @@ fn brief_body(brief: &str) -> String {
 /// The skeleton of the answer, first in the output: what the log is, its
 /// dominant events, its errors and warnings, and when it changed. Fits in
 /// `HEADLINE_BYTES`, clipping templates first and dropping items after.
-fn headline(brief: &str, items: &[HeadItem], counts: &[usize; 6]) -> String {
+fn headline(brief: &str, items: &[HeadItem], counts: &[usize; 6], budgeted: bool) -> String {
     let (source, time) = brief_facts(brief);
     let total: usize = counts.iter().sum();
     let mut first = format!("--- lessence: {source}");
@@ -1916,9 +1930,11 @@ fn headline(brief: &str, items: &[HeadItem], counts: &[usize; 6]) -> String {
         } else if time.is_some() {
             out.push_str("moments: none (no event of 5 or more lines starts, stops or bursts)\n");
         }
-        out.push_str(
-            "more: every event follows below, ranked: errors, warnings, changes over time, rare, frequent, one-off runs\n",
-        );
+        out.push_str(if budgeted {
+            "more: below, errors, warnings and rare events with their raw lines, then changes over time, frequent, one-off runs, as many as fit\n"
+        } else {
+            "more: every event follows below, ranked: errors, warnings, changes over time, rare, frequent, one-off runs\n"
+        });
         out
     };
     let (mut width, mut n_dom, mut n_sev, mut n_mom) = (
@@ -1954,16 +1970,38 @@ fn headline(brief: &str, items: &[HeadItem], counts: &[usize; 6]) -> String {
     }
 }
 
-fn render_all(
-    out: &mut impl Write,
-    path: &Path,
-    locator: &Locator<'_>,
-    brief: &str,
-    tail: &str,
-    key_map: &KeyMapSection,
-) -> Result<()> {
+fn check_size(path: &Path, locator: &Locator<'_>) -> Result<()> {
+    let on_disk = std::fs::metadata(path)?.len();
+    if on_disk != locator.size_bytes {
+        bail!(
+            "report is damaged: {on_disk} bytes on disk, {} written",
+            locator.size_bytes
+        );
+    }
+    Ok(())
+}
+
+/// One event of the ranked map: where it sorts, its line in `Collected::lines`,
+/// its first line in the log and how many lines it stands for.
+struct Ranked {
+    key: RankKey,
+    range: std::ops::Range<usize>,
+    first: Option<usize>,
+    count: usize,
+}
+
+/// Every event of the report, rendered as the map prints it, in rank order.
+struct Collected {
+    lines: Vec<u8>,
+    entries: Vec<Ranked>,
+    items: Vec<HeadItem>,
+    total: usize,
+    counts: [usize; 6],
+}
+
+fn collect(path: &Path, key_map: &KeyMapSection) -> Result<Collected> {
     let mut lines: Vec<u8> = Vec::new();
-    let mut entries: Vec<(RankKey, std::ops::Range<usize>)> = Vec::new();
+    let mut entries: Vec<Ranked> = Vec::new();
     let mut items: Vec<HeadItem> = Vec::new();
     let total = scan(
         path,
@@ -1973,31 +2011,67 @@ fn render_all(
                 .map_err(|e| anyhow::anyhow!("parse failed at byte offset {offset}: {e}"))?;
             let start = lines.len();
             write_line(&mut lines, &record)?;
-            let rank = rank_of(&record);
-            items.push(HeadItem::of_record(&record, rank.0));
-            entries.push((rank, start..lines.len()));
+            let key = rank_of(&record);
+            items.push(HeadItem::of_record(&record, key.0));
+            entries.push(Ranked {
+                key,
+                range: start..lines.len(),
+                first: record.first.as_ref().map(|f| f.line_no),
+                count: record.count,
+            });
             Ok(())
         },
     )?;
     for kind in &key_map.entries {
         let start = lines.len();
         write_kind_line(&mut lines, kind);
-        let rank = rank_of_kind(kind);
-        items.push(HeadItem::of_kind(kind, rank.0));
-        entries.push((rank, start..lines.len()));
+        let key = rank_of_kind(kind);
+        items.push(HeadItem::of_kind(kind, key.0));
+        entries.push(Ranked {
+            key,
+            range: start..lines.len(),
+            first: Some(kind.first_line),
+            count: kind.count,
+        });
     }
-    entries.sort_unstable_by_key(|(key, _)| *key);
+    entries.sort_unstable_by_key(|e| e.key);
     let mut counts = [0usize; 6];
-    for (key, _) in &entries {
-        counts[key.0 as usize] += 1;
+    for e in &entries {
+        counts[e.key.0 as usize] += 1;
     }
-    let header = ranked_header(&counts, key_map);
+    Ok(Collected {
+        lines,
+        entries,
+        items,
+        total,
+        counts,
+    })
+}
+
+/// The headline and the briefing with the sections line: everything the map
+/// prints before its locator.
+fn map_head(brief: &str, collected: &Collected, key_map: &KeyMapSection, budgeted: bool) -> String {
+    let header = ranked_header(&collected.counts, key_map, budgeted);
     if brief.trim().is_empty() {
-        out.write_all(with_header(brief, &header).as_bytes())?;
+        with_header(brief, &header)
     } else {
-        out.write_all(headline(brief, &items, &counts).as_bytes())?;
-        out.write_all(with_header(&brief_body(brief), &header).as_bytes())?;
+        let mut out = headline(brief, &collected.items, &collected.counts, budgeted);
+        out.push_str(&with_header(&brief_body(brief), &header));
+        out
     }
+}
+
+fn render_all(
+    out: &mut impl Write,
+    path: &Path,
+    locator: &Locator<'_>,
+    brief: &str,
+    tail: &str,
+    key_map: &KeyMapSection,
+) -> Result<()> {
+    let collected = collect(path, key_map)?;
+    let total = collected.total;
+    out.write_all(map_head(brief, &collected, key_map, false).as_bytes())?;
     let head = locator.render(total, total, total, 0);
     if locator.saved {
         out.write_all(head.as_bytes())?;
@@ -2006,19 +2080,316 @@ fn render_all(
     }
     let mut at = 0;
     for section in Section::ALL {
-        let n = counts[section as usize];
+        let n = collected.counts[section as usize];
         if n == 0 {
             continue;
         }
         writeln!(out, "## {} ({n} events)", section.title())?;
-        for (_, range) in &entries[at..at + n] {
-            out.write_all(&lines[range.clone()])?;
+        for e in &collected.entries[at..at + n] {
+            out.write_all(&collected.lines[e.range.clone()])?;
         }
         at += n;
     }
     if locator.saved {
         out.write_all(head.as_bytes())?;
         out.write_all(tail.as_bytes())?;
+    }
+    Ok(())
+}
+
+/// The default output: `render_budgeted` on a report checked to be whole.
+pub fn render_default(
+    out: &mut impl Write,
+    path: &Path,
+    locator: &Locator<'_>,
+    briefing: Option<&str>,
+    key_map: &KeyMapSection,
+    raw: Option<&crate::raw_lines::RawLines>,
+) -> Result<()> {
+    check_size(path, locator)?;
+    let tail = recipes(locator);
+    render_budgeted(
+        out,
+        path,
+        locator,
+        briefing.unwrap_or(""),
+        &tail,
+        key_map,
+        raw,
+        DEFAULT_CHARS,
+    )
+}
+
+fn chars(text: &str) -> usize {
+    text.chars().count()
+}
+
+/// A raw line as the default output quotes it: its number, then the line,
+/// cut at `RAW_LINE_CHARS` characters with the cut marked.
+fn raw_line_text(line_no: usize, text: &str) -> String {
+    use std::fmt::Write as _;
+    let no_more_chars_than_bytes_allowed = text.len() <= RAW_LINE_CHARS;
+    let cut = if no_more_chars_than_bytes_allowed {
+        None
+    } else if text.as_bytes()[..RAW_LINE_CHARS].is_ascii() {
+        Some(RAW_LINE_CHARS)
+    } else {
+        text.char_indices().nth(RAW_LINE_CHARS).map(|(at, _)| at)
+    };
+    let mut out = String::with_capacity(text.len().min(RAW_LINE_CHARS * 4) + 64);
+    let _ = write!(out, "    L{line_no}| ");
+    match cut {
+        None => out.push_str(text),
+        Some(at) => {
+            out.push_str(&text[..at]);
+            let _ = write!(
+                out,
+                "[… cut at {RAW_LINE_CHARS} of {} characters]",
+                chars(text)
+            );
+        }
+    }
+    out.push('\n');
+    out
+}
+
+/// An event of the default output's first part with the raw lines it quotes.
+struct Quoted {
+    entry: usize,
+    first: Option<String>,
+    following: Vec<String>,
+}
+
+fn not_shown_line(events: usize, lines: usize, context: usize) -> String {
+    let context = if context > 0 {
+        format!(", and {context} raw context lines")
+    } else {
+        String::new()
+    };
+    format!(
+        "not shown: {events} events ({lines} log lines){context}; --overview all prints the full map\n"
+    )
+}
+
+/// The default output: after the header, every error, warning and rare
+/// event with its first raw line and up to `RAW_FOLLOWING` lines after it,
+/// then the rest of the ranked map in rank order, all inside `budget`
+/// characters. When the first part alone overruns the budget, context lines
+/// go first, from the lowest-ranked event upward, then events. The last line
+/// counts what is not shown.
+#[allow(clippy::too_many_arguments)]
+fn render_budgeted(
+    out: &mut impl Write,
+    path: &Path,
+    locator: &Locator<'_>,
+    brief: &str,
+    tail: &str,
+    key_map: &KeyMapSection,
+    raw: Option<&crate::raw_lines::RawLines>,
+    budget: usize,
+) -> Result<()> {
+    let collected = collect(path, key_map)?;
+    let total = collected.total;
+    let events = collected.entries.len();
+    let log_lines: usize = collected.entries.iter().map(|e| e.count).sum();
+    let head_text = map_head(brief, &collected, key_map, true);
+    let degraded = match (&locator.saved, &locator.input) {
+        (false, InputState::Degraded(_)) => format!("input: {}\n", locator.input),
+        _ => String::new(),
+    };
+    let line_of = |i: usize| -> &str {
+        std::str::from_utf8(&collected.lines[collected.entries[i].range.clone()]).unwrap_or("")
+    };
+    let heading = |section: Section| -> String {
+        format!(
+            "## {} ({} events)\n",
+            section.title(),
+            collected.counts[section as usize]
+        )
+    };
+
+    let first_part = |s: Section| matches!(s, Section::Errors | Section::Warnings | Section::Rare);
+    let mut quoted: Vec<Quoted> = Vec::new();
+    for (i, e) in collected.entries.iter().enumerate() {
+        if !first_part(e.key.0) {
+            continue;
+        }
+        let mut q = Quoted {
+            entry: i,
+            first: None,
+            following: Vec::new(),
+        };
+        if let (Some(raw), Some(first)) = (raw, e.first) {
+            let mut got = raw.read(first, 1 + RAW_FOLLOWING).into_iter();
+            if let Some((n, text)) = got.next() {
+                q.first = Some(raw_line_text(n, &text));
+                q.following = got.map(|(n, text)| raw_line_text(n, &text)).collect();
+            }
+        }
+        quoted.push(q);
+    }
+    let rest: Vec<usize> = (0..events)
+        .filter(|&i| !first_part(collected.entries[i].key.0))
+        .collect();
+
+    let entry_chars: Vec<usize> = (0..events).map(|i| chars(line_of(i))).collect();
+    let heading_chars: Vec<usize> = Section::ALL.iter().map(|&s| chars(&heading(s))).collect();
+    let quoted_chars: Vec<(usize, Vec<usize>)> = quoted
+        .iter()
+        .map(|q| {
+            (
+                entry_chars[q.entry] + q.first.as_deref().map_or(0, chars),
+                q.following.iter().map(|l| chars(l)).collect(),
+            )
+        })
+        .collect();
+    let quoted_cost = |k: usize, context: usize| -> usize {
+        let (own, following) = &quoted_chars[k];
+        own + following.iter().take(context).sum::<usize>()
+    };
+    let headings_cost = |shown: &mut dyn Iterator<Item = usize>| -> usize {
+        let mut last = None;
+        let mut cost = 0;
+        for i in shown {
+            let s = collected.entries[i].key.0;
+            if last != Some(s) {
+                cost += heading_chars[s as usize];
+                last = Some(s);
+            }
+        }
+        cost
+    };
+    let locator_head =
+        |printed: usize| locator.render(total, total, total.saturating_sub(events - printed), 0);
+    let fixed = |locator_len: usize| -> usize {
+        chars(&head_text)
+            + chars(&degraded)
+            + if locator.saved {
+                2 * locator_len + chars(tail)
+            } else {
+                0
+            }
+    };
+
+    let context_total: usize = quoted.iter().map(|q| q.following.len()).sum();
+    let everything = fixed(chars(&locator_head(events)))
+        + (0..quoted.len())
+            .map(|k| quoted_cost(k, RAW_FOLLOWING))
+            .sum::<usize>()
+        + rest.iter().map(|&i| entry_chars[i]).sum::<usize>()
+        + headings_cost(&mut quoted.iter().map(|q| q.entry).chain(rest.iter().copied()));
+
+    let mut context: Vec<usize> = quoted.iter().map(|q| q.following.len()).collect();
+    let mut n_quoted = quoted.len();
+    let mut n_rest = rest.len();
+    if everything > budget {
+        let footer_max = chars(&not_shown_line(events, log_lines, context_total));
+        let room = budget.saturating_sub(fixed(locator.max_rendered_len(total)) + footer_max);
+        let first_cost = |context: &[usize], n: usize| -> usize {
+            (0..n).map(|k| quoted_cost(k, context[k])).sum::<usize>()
+                + headings_cost(&mut quoted[..n].iter().map(|q| q.entry))
+        };
+        let mut used = first_cost(&context, n_quoted);
+        n_rest = 0;
+        if used > room {
+            let mut lowest_ranked_first = quoted.len();
+            while used > room && lowest_ranked_first > 0 {
+                lowest_ranked_first -= 1;
+                let at = lowest_ranked_first;
+                while used > room && context[at] > 0 {
+                    context[at] -= 1;
+                    used -= quoted_chars[at].1[context[at]];
+                }
+            }
+            let mut first_part_cost_with_events_shown = Vec::with_capacity(n_quoted + 1);
+            first_part_cost_with_events_shown.push(0);
+            let mut last = None;
+            for (k, q) in quoted.iter().enumerate() {
+                let s = collected.entries[q.entry].key.0;
+                let heading = if last == Some(s) {
+                    0
+                } else {
+                    heading_chars[s as usize]
+                };
+                last = Some(s);
+                first_part_cost_with_events_shown.push(
+                    first_part_cost_with_events_shown[k] + heading + quoted_cost(k, context[k]),
+                );
+            }
+            while used > room && n_quoted > 0 {
+                n_quoted -= 1;
+                used = first_part_cost_with_events_shown[n_quoted];
+            }
+        } else {
+            let mut last = quoted.last().map(|q| collected.entries[q.entry].key.0);
+            for &i in &rest {
+                let s = collected.entries[i].key.0;
+                let cost = entry_chars[i]
+                    + if last == Some(s) {
+                        0
+                    } else {
+                        heading_chars[s as usize]
+                    };
+                if used + cost > room {
+                    break;
+                }
+                used += cost;
+                last = Some(s);
+                n_rest += 1;
+            }
+        }
+    }
+
+    let printed = n_quoted + n_rest;
+    let shown_lines: usize = quoted[..n_quoted]
+        .iter()
+        .map(|q| q.entry)
+        .chain(rest[..n_rest].iter().copied())
+        .map(|i| collected.entries[i].count)
+        .sum();
+    let context_dropped: usize = quoted[..n_quoted]
+        .iter()
+        .zip(&context)
+        .map(|(q, &c)| q.following.len() - c)
+        .sum();
+
+    out.write_all(head_text.as_bytes())?;
+    out.write_all(degraded.as_bytes())?;
+    let head = locator_head(printed);
+    if locator.saved {
+        out.write_all(head.as_bytes())?;
+    }
+    let mut last = None;
+    let mut open_section = |out: &mut dyn Write, i: usize| -> std::io::Result<()> {
+        let s = collected.entries[i].key.0;
+        if last != Some(s) {
+            out.write_all(heading(s).as_bytes())?;
+            last = Some(s);
+        }
+        Ok(())
+    };
+    for (q, &c) in quoted[..n_quoted].iter().zip(&context) {
+        open_section(out, q.entry)?;
+        out.write_all(line_of(q.entry).as_bytes())?;
+        if let Some(first) = &q.first {
+            out.write_all(first.as_bytes())?;
+        }
+        for line in q.following.iter().take(c) {
+            out.write_all(line.as_bytes())?;
+        }
+    }
+    for &i in &rest[..n_rest] {
+        open_section(out, i)?;
+        out.write_all(line_of(i).as_bytes())?;
+    }
+    if locator.saved {
+        out.write_all(head.as_bytes())?;
+        out.write_all(tail.as_bytes())?;
+    }
+    if printed < events || context_dropped > 0 {
+        out.write_all(
+            not_shown_line(events - printed, log_lines - shown_lines, context_dropped).as_bytes(),
+        )?;
     }
     Ok(())
 }
@@ -3341,7 +3712,7 @@ mod tests {
             ),
         ];
         let counts = [1, 1, 3, 0, 1, 0];
-        let out = headline(brief, &items, &counts);
+        let out = headline(brief, &items, &counts, false);
         assert_eq!(
             out,
             "--- lessence: app.log 1,200 lines, 10:00 → 12:00 (2h 0m), 6 events (1 error, 1 warning)\n\
@@ -3429,13 +3800,13 @@ mod tests {
             Some((2, "10:10", "new")),
             "quiet but new",
         ));
-        let out = headline(brief, &items, &[0, 0, 6, 0, 0, 0]);
+        let out = headline(brief, &items, &[0, 0, 6, 0, 0, 0], false);
         assert!(
             out.contains("e.g. [7x] L50 quiet but new\n"),
             "the example is not one of the dominant lines: {out}"
         );
         items.truncate(5);
-        let out = headline(brief, &items, &[0, 0, 5, 0, 0, 0]);
+        let out = headline(brief, &items, &[0, 0, 5, 0, 0, 0], false);
         assert!(
             out.contains("e.g. [1000x] L1 loud 0\n"),
             "all dominant: the largest stays the example: {out}"
@@ -3459,7 +3830,7 @@ mod tests {
                 &long,
             ));
         }
-        let out = headline(brief, &items, &[5, 0, 4, 0, 0, 0]);
+        let out = headline(brief, &items, &[5, 0, 4, 0, 0, 0], false);
         assert!(out.len() <= HEADLINE_BYTES, "{out}");
         let widths: Vec<usize> = out
             .lines()
@@ -3486,7 +3857,7 @@ mod tests {
             items.push(head_item(5, 1, Some("error"), Section::Errors, None, &long));
         }
         let counts = [10, 0, 10, 0, 0, 0];
-        let out = headline(brief, &items, &counts);
+        let out = headline(brief, &items, &counts, false);
         assert!(out.len() <= HEADLINE_BYTES, "{} bytes: {out}", out.len());
         assert!(out.lines().all(|l| l.chars().count() < 200), "{out}");
         let moments: Vec<&str> = out
@@ -3673,6 +4044,294 @@ mod tests {
         assert!(
             text.lines().next().unwrap().starts_with("sections: "),
             "{text}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod budgeted_tests {
+    use super::*;
+    use crate::raw_lines::RawLines;
+
+    #[test]
+    fn a_long_raw_line_is_cut_at_a_count_of_characters_not_bytes() {
+        let cut =
+            |kept: &str, n: usize| format!("    L4| {kept}[… cut at 300 of {n} characters]\n");
+        let a300 = "a".repeat(300);
+        assert_eq!(raw_line_text(4, &a300), format!("    L4| {a300}\n"));
+        assert_eq!(raw_line_text(4, &"a".repeat(301)), cut(&a300, 301));
+        let wide = "é".repeat(300);
+        assert_eq!(raw_line_text(4, &wide), format!("    L4| {wide}\n"));
+        assert_eq!(raw_line_text(4, &"é".repeat(302)), cut(&wide, 302));
+        assert_eq!(raw_line_text(4, &format!("{a300}é")), cut(&a300, 301));
+        let mixed = format!("é{}", "a".repeat(299));
+        assert_eq!(raw_line_text(4, &format!("{mixed}bc")), cut(&mixed, 302));
+    }
+
+    /// (id, count, level, first line, template) per event.
+    type Ev<'a> = (usize, usize, &'a str, usize, &'a str);
+
+    fn report(dir: &Path, events: &[Ev<'_>]) -> std::path::PathBuf {
+        let path = dir.join("report.jsonl");
+        let mut f = std::fs::File::create(&path).unwrap();
+        for (id, count, level, first, template) in events {
+            let level = if level.is_empty() {
+                "null".to_string()
+            } else {
+                format!("\"{level}\"")
+            };
+            writeln!(
+                f,
+                r#"{{"type":"group","id":{id},"count":{count},"level":{level},"first":{{"line_no":{first}}},"normalized":"{template}","time_range":{{}},"variation":{{}}}}"#
+            )
+            .unwrap();
+        }
+        writeln!(f, r#"{{"type":"summary","complete":true}}"#).unwrap();
+        path
+    }
+
+    fn raw(lines: &[String]) -> RawLines {
+        let mut raw = RawLines::new(None);
+        for line in lines {
+            raw.push(line);
+        }
+        raw
+    }
+
+    fn run(path: &Path, raw: &RawLines, budget: usize) -> String {
+        let size = std::fs::metadata(path).unwrap().len();
+        let locator = Locator {
+            path,
+            saved: false,
+            file: crate::report::Finished::Durable,
+            input: InputState::Complete,
+            run_id: "run-x",
+            size_bytes: size,
+        };
+        let mut out = Vec::new();
+        render_budgeted(
+            &mut out,
+            path,
+            &locator,
+            "",
+            "",
+            &KeyMapSection::default(),
+            Some(raw),
+            budget,
+        )
+        .unwrap();
+        String::from_utf8(out).unwrap()
+    }
+
+    fn numbered(n: usize, width: usize) -> Vec<String> {
+        (1..=n)
+            .map(|i| format!("raw line {i} {}", "x".repeat(width)))
+            .collect()
+    }
+
+    #[test]
+    fn errors_and_warnings_then_rare_then_the_rest_each_quoted_with_the_lines_after_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = report(
+            dir.path(),
+            &[
+                (1, 50, "info", 1, "frequent-event"),
+                (2, 2, "info", 3, "rare-event"),
+                (3, 10, "warn", 5, "warn-event"),
+                (4, 9, "error", 7, "error-event"),
+            ],
+        );
+        let raw = raw(&numbered(9, 4));
+        let out = run(&path, &raw, DEFAULT_CHARS);
+        let at = |needle: &str| {
+            out.find(needle)
+                .unwrap_or_else(|| panic!("{needle}: {out}"))
+        };
+        assert!(at("error-event") < at("warn-event"), "{out}");
+        assert!(at("warn-event") < at("rare-event"), "{out}");
+        assert!(at("rare-event") < at("frequent-event"), "{out}");
+        let lines: Vec<&str> = out.lines().collect();
+        let error = lines
+            .iter()
+            .position(|l| l.contains("error-event"))
+            .unwrap();
+        assert_eq!(
+            &lines[error + 1..error + 4],
+            &[
+                "    L7| raw line 7 xxxx",
+                "    L8| raw line 8 xxxx",
+                "    L9| raw line 9 xxxx",
+            ],
+            "the first raw line, then the lines that exist after it: {out}"
+        );
+        let rare = lines.iter().position(|l| l.contains("rare-event")).unwrap();
+        assert_eq!(lines[rare + 1], "    L3| raw line 3 xxxx", "{out}");
+        assert_eq!(
+            lines[rare + 4],
+            "    L6| raw line 6 xxxx",
+            "three lines after it: {out}"
+        );
+        let frequent = lines
+            .iter()
+            .position(|l| l.contains("frequent-event"))
+            .unwrap();
+        assert_eq!(
+            frequent,
+            lines.len() - 1,
+            "the rest is quoted with no raw line: {out}"
+        );
+        assert!(
+            !out.lines().any(|l| l.starts_with("not shown:")),
+            "nothing is left out: {out}"
+        );
+    }
+
+    #[test]
+    fn a_raw_line_over_300_characters_is_cut_at_300_and_the_cut_is_marked() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = report(dir.path(), &[(1, 1, "error", 1, "boom")]);
+        let long = format!("é{}", "y".repeat(499));
+        let raw = raw(&[long.clone(), "ok".to_string()]);
+        let out = run(&path, &raw, DEFAULT_CHARS);
+        let kept: String = long.chars().take(RAW_LINE_CHARS).collect();
+        assert!(
+            out.contains(&format!(
+                "    L1| {kept}[… cut at 300 of 500 characters]\n    L2| ok\n"
+            )),
+            "{out}"
+        );
+        assert!(!out.contains(&"y".repeat(300)), "{out}");
+    }
+
+    #[test]
+    fn context_goes_from_the_lowest_ranked_event_upward_before_any_event_goes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = report(
+            dir.path(),
+            &[
+                (1, 4, "error", 1, "first-error"),
+                (2, 4, "error", 5, "second-error"),
+                (3, 4, "warn", 9, "a-warning"),
+                (4, 1, "info", 13, "rare-one"),
+                (5, 40, "info", 17, "frequent-one"),
+            ],
+        );
+        let raw = raw(&numbered(20, 60));
+        let full = run(&path, &raw, usize::MAX);
+        let quoted = ["first-error", "second-error", "a-warning", "rare-one"];
+        let mut saw_context_cut = false;
+        let mut saw_event_cut = false;
+        let full_lines: Vec<&str> = full.lines().collect();
+        let header_len = full_lines
+            .iter()
+            .position(|l| l.starts_with("## "))
+            .unwrap();
+        let header: usize = full_lines[..header_len].iter().map(|l| chars(l) + 1).sum();
+        let footer_max = chars(&not_shown_line(5, 53, 12));
+        for budget in (0..=chars(&full)).rev() {
+            if header + footer_max > budget {
+                break;
+            }
+            let out = run(&path, &raw, budget);
+            let lines: Vec<&str> = out.lines().collect();
+            assert!(
+                chars(&out) <= budget,
+                "{budget}: {} chars\n{out}",
+                chars(&out)
+            );
+            let shown: Vec<usize> = quoted
+                .iter()
+                .filter_map(|q| lines.iter().position(|l| l.contains(q)))
+                .collect();
+            let context: Vec<usize> = shown
+                .iter()
+                .map(|&at| {
+                    lines[at + 2..]
+                        .iter()
+                        .take_while(|l| l.starts_with("    L"))
+                        .count()
+                })
+                .collect();
+            for (i, q) in quoted.iter().enumerate().take(shown.len()) {
+                assert!(
+                    lines[shown[i]].contains(q),
+                    "events show as a prefix: {out}"
+                );
+                assert!(
+                    lines[shown[i] + 1].starts_with("    L"),
+                    "a shown event keeps its first raw line: {out}"
+                );
+            }
+            let full_then_partial_then_none = context
+                .windows(2)
+                .all(|w| w[0] >= w[1] && (w[1] == 0 || w[0] == RAW_FOLLOWING));
+            assert!(full_then_partial_then_none, "{budget}: {context:?}\n{out}");
+            if shown.len() < quoted.len() {
+                saw_event_cut = true;
+                assert!(
+                    context.iter().all(|&c| c == 0),
+                    "an event goes only once every context line is gone: {out}"
+                );
+            } else if context.iter().sum::<usize>() < RAW_FOLLOWING * quoted.len() {
+                saw_context_cut = true;
+            }
+            if out != full {
+                let last = lines.last().unwrap();
+                assert!(last.starts_with("not shown: "), "{out}");
+                assert!(
+                    last.ends_with("; --overview all prints the full map"),
+                    "{out}"
+                );
+            }
+        }
+        assert!(saw_context_cut && saw_event_cut);
+    }
+
+    #[test]
+    fn the_last_line_counts_the_events_and_log_lines_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let events: Vec<(usize, usize, &str, usize, String)> = (0..400)
+            .map(|i| {
+                (
+                    i,
+                    10 + i,
+                    "info",
+                    i + 1,
+                    format!("frequent-{i:03} {}", "w".repeat(80)),
+                )
+            })
+            .collect();
+        let refs: Vec<Ev<'_>> = events
+            .iter()
+            .map(|(id, c, l, f, t)| (*id, *c, *l, *f, t.as_str()))
+            .collect();
+        let path = report(dir.path(), &refs);
+        let raw = raw(&numbered(400, 10));
+        let out = run(&path, &raw, DEFAULT_CHARS);
+        assert!(chars(&out) <= DEFAULT_CHARS, "{}", chars(&out));
+        let shown: Vec<usize> = out
+            .lines()
+            .filter_map(|l| {
+                l.split_once("frequent-")
+                    .map(|(_, r)| r[..3].parse().unwrap())
+            })
+            .collect();
+        assert!(!shown.is_empty() && shown.len() < 400);
+        let hidden_lines: usize = (0..400)
+            .filter(|i| !shown.contains(i))
+            .map(|i| 10 + i)
+            .sum();
+        assert_eq!(
+            out.lines().last().unwrap(),
+            format!(
+                "not shown: {} events ({hidden_lines} log lines); --overview all prints the full map",
+                400 - shown.len()
+            )
+        );
+        let by_count: Vec<usize> = (0..400).rev().take(shown.len()).collect();
+        assert_eq!(
+            shown, by_count,
+            "the rest shows in rank order, most lines first"
         );
     }
 }

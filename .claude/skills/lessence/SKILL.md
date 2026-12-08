@@ -24,8 +24,13 @@ output is ranked, so the top answers most questions:
    lines)` when the span covers only some lines), event totals; `dominant:` the
    events with the most lines; `errors:` the main error and warning events;
    `moments:` when behaviour changed (events that start, stop or burst).
-2. **Sections**, every event exactly once: errors, warnings, changes over
-   time, rare, frequent, one-off runs (boot banners, dumps).
+2. **Sections**: first every error, warning and rare event, each followed
+   by its first raw line and up to 3 raw lines after it (`L<n>| …`, verbatim,
+   cut at 300 characters with the cut marked); then changes over time,
+   frequent and one-off runs (boot banners, dumps), as many as fit.
+3. The whole output is at most 30,000 characters. When anything is left
+   out, the last line says `not shown: N events (M log lines)`; run
+   `lessence --overview all app.log` for the full map, every event once.
 
 ## The workflow
 
@@ -35,11 +40,12 @@ output is ranked, so the top answers most questions:
 lessence app.log                   # or: kubectl logs pod | lessence
 ```
 
-When the output is long, your tool saves it to a file and shows only the
-first ~2 KB: that preview is the headline, written for exactly that. Read
-more of the saved file from the top, in slices (`sed -n '1,150p' <file>`,
-then `'151,300p'`): the sections are ranked, so stop as soon as you have
-what the question needs. The lower sections are routine or one-off lines.
+The default output fits in 30,000 characters, so it is read whole. If its
+last line says `not shown:` and the question needs the rest, run
+`lessence --overview all app.log` (the full map, every event, no limit):
+when that is long, your tool saves it to a file and shows the first ~2 KB,
+the headline; read more in slices (`sed -n '1,150p' <file>`), stopping
+once you have what the question needs.
 
 **2. Answer from the map where you can.**
 

@@ -181,7 +181,7 @@ fn event_first_line(line: &str) -> Option<u64> {
 fn the_default_run_prints_every_group_the_key_map_does_not_hold_on_every_corpus() {
     crate::common::sweep_corpora(&distilled_corpora(), |corpus| {
         let tmp = disk_backed_tmpdir();
-        let run = run_default(tmp.path(), &[corpus.to_str().unwrap()]);
+        let run = run_default(tmp.path(), &["--overview", "all", corpus.to_str().unwrap()]);
         assert!(run.status.success(), "{}", corpus.display());
         let report = records(&std::fs::read_to_string(report_file(tmp.path())).unwrap());
         let all = groups(&report);

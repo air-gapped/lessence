@@ -400,6 +400,14 @@ fn main() -> Result<()> {
     }
 
     let mut spool = open_report_or_exit(&report_plan);
+    let mut raw_lines = match (&spool, &report_plan) {
+        (Some(_), cli::ReportPlan::On(settings))
+            if settings.entries == lessence::overview::Entries::Budgeted =>
+        {
+            Some(lessence::raw_lines::RawLines::new(config.sanitize.clone()))
+        }
+        _ => None,
+    };
 
     let mut stdout = io::stdout();
     let mut source_for_json_records = None;
@@ -411,6 +419,9 @@ fn main() -> Result<()> {
             }
             Event::Line { text, line_number } => {
                 lines_proved = line_number.get();
+                if let Some(raw) = raw_lines.as_mut() {
+                    raw.push(text);
+                }
                 if use_json_output {
                     folder.process_line_at(text, source_for_json_records, line_number.get())?;
                 } else {
@@ -484,6 +495,7 @@ fn main() -> Result<()> {
             &mut folder,
             &config,
             spool,
+            raw_lines.as_ref(),
             settings,
             start_time.elapsed(),
             pattern_matched || failed_sources != 0,
@@ -536,6 +548,7 @@ fn finish_report(
     folder: &mut PatternFolder,
     config: &Config,
     mut spool: lessence::report::Spool,
+    raw_lines: Option<&lessence::raw_lines::RawLines>,
     settings: &cli::ReportSettings,
     elapsed: Duration,
     already_failing: bool,
@@ -624,17 +637,28 @@ fn finish_report(
     truncate_report_for_test(&spool)?;
 
     let mut stdout = lessence::output::ClosedPipeIsEarlyStop::new(io::stdout());
-    let result = lessence::overview::render_planned(
-        &mut stdout,
-        spool.final_path(),
-        &locator,
-        settings.entries,
-        settings.budget,
-        briefing.as_deref(),
-        index,
-        overview_plan,
-        &key_map,
-    );
+    let result = if settings.entries == lessence::overview::Entries::Budgeted {
+        lessence::overview::render_default(
+            &mut stdout,
+            spool.final_path(),
+            &locator,
+            briefing.as_deref(),
+            &key_map,
+            raw_lines,
+        )
+    } else {
+        lessence::overview::render_planned(
+            &mut stdout,
+            spool.final_path(),
+            &locator,
+            settings.entries,
+            settings.budget,
+            briefing.as_deref(),
+            index,
+            overview_plan,
+            &key_map,
+        )
+    };
     if !saved {
         spool.remove();
     }

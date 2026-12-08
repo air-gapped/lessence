@@ -11,6 +11,7 @@ pub mod normalize;
 pub mod output;
 pub mod overview;
 pub mod patterns;
+pub mod raw_lines;
 pub mod report;
 mod run_metadata;
 pub mod sanitize;
