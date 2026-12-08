@@ -1403,10 +1403,11 @@ mod tests {
 
     #[test]
     fn an_event_of_a_stream_that_starts_late_is_judged_on_that_streams_span() {
-        // The log runs 0..86_400; this stream only from 64_800, steadily.
-        let points = every(64_800, 86_400, 600);
+        let (log_span, late_stream_span) = ((0, 86_400), (64_800, 86_400));
+        let points = every(late_stream_span.0, late_stream_span.1, 600);
         let total = points.len() as u64;
-        let on_the_log = classify_change(&points, 64_800, 86_400, total, 0, 86_400, true);
+        let on_the_log =
+            classify_change(&points, 64_800, 86_400, total, log_span.0, log_span.1, true);
         assert_eq!(on_the_log.map(|c| c.kind), Some("new"));
         assert_eq!(
             classify_change_within(
@@ -1414,8 +1415,8 @@ mod tests {
                 64_800,
                 86_400,
                 total,
-                (64_800, 86_400),
-                (0, 86_400),
+                late_stream_span,
+                log_span,
                 true
             ),
             None,
@@ -1425,16 +1426,16 @@ mod tests {
 
     #[test]
     fn a_change_inside_its_own_stream_is_stated_on_the_logs_span() {
-        // The stream runs 43_200..86_400; the event starts at 79_200, well
-        // past the first quarter of the stream.
-        let points = every(79_200, 86_400, 300);
+        let (stream_span, event_start) = ((43_200, 86_400), 79_200);
+        assert!(event_start > stream_span.0 + (stream_span.1 - stream_span.0) / 4);
+        let points = every(event_start, 86_400, 300);
         let total = points.len() as u64;
         let change = classify_change_within(
             &points,
             79_200,
             86_400,
             total,
-            (43_200, 86_400),
+            stream_span,
             (0, 86_400),
             true,
         )

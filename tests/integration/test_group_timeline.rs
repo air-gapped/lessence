@@ -486,9 +486,7 @@ fn every_stamp_the_text_prints_is_written_on_the_line_it_names_in_every_distille
             .arg(corpus)
             .output()
             .expect("run the json");
-        // A map line prints the group's earliest stamp (first_seen) when its
-        // stamps compare, else the stamp of its first line.
-        let first_stamps: std::collections::HashMap<u64, (String, String)> =
+        let printed_stamps: std::collections::HashMap<u64, (String, String)> =
             String::from_utf8_lossy(&json.stdout)
                 .lines()
                 .filter_map(|r| serde_json::from_str::<serde_json::Value>(r).ok())
@@ -496,11 +494,15 @@ fn every_stamp_the_text_prints_is_written_on_the_line_it_names_in_every_distille
                 .filter_map(|v| {
                     let tr = &v["time_range"];
                     let first_line = tr["first_line"].as_str()?.to_string();
-                    let printed = match (tr["first_seen"].as_str(), tr["last_seen"].as_str()) {
-                        (Some(seen), Some(_)) => seen.to_string(),
-                        _ => first_line.clone(),
-                    };
-                    Some((v["id"].as_u64()?, (printed, first_line)))
+                    let earliest_if_comparable_else_first_line =
+                        match (tr["first_seen"].as_str(), tr["last_seen"].as_str()) {
+                            (Some(seen), Some(_)) => seen.to_string(),
+                            _ => first_line.clone(),
+                        };
+                    Some((
+                        v["id"].as_u64()?,
+                        (earliest_if_comparable_else_first_line, first_line),
+                    ))
                 })
                 .collect();
         let output = crate::common::lessence()
@@ -513,7 +515,7 @@ fn every_stamp_the_text_prints_is_written_on_the_line_it_names_in_every_distille
             let Some((id, line_no, rest)) = map_line_parts(line) else {
                 continue;
             };
-            let Some((first, first_line)) = first_stamps.get(&id) else {
+            let Some((first, first_line)) = printed_stamps.get(&id) else {
                 continue;
             };
             count += 1;
