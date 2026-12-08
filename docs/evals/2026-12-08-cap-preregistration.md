@@ -113,3 +113,32 @@ whatever they are.
    what (fetch, key writing, verification, review, the run, each analysis), and the count is reported
    with the result. The builder's own looks are names, counts, sizes and hashes only.
 7. No release, no tag, no version bump.
+
+## Addendum A: bank and freeze (2026-12-08, before the method review and the test run)
+
+| Log | Kind | Source | Lines | Bytes | sha256 | Overlap hits (of 200) | Verifier (q1–q8) |
+|---|---|---|---|---|---|---|---|
+| ci_pandas | ci | pandas-dev/pandas job 147412238486 | 6,237 | 984,228 | `630214b0…325f` | 0 | ....f... |
+| ci_tensorflow | ci | tensorflow/tensorflow job 147440593605 | 11,851 | 1,825,336 | `f846784f…c72f` | 0 | ....f... |
+| ci_llvm_project | ci | llvm/llvm-project job 147454505735 | 7,516 | 1,917,278 | `9ca259e9…9a4e` | 0 | ........ |
+| loghub_hadoop | loghub | Loghub-2.0 Hadoop_full.log (zenodo 8275861) | 179,993 | 31,887,283 | `55b03959…68d5` | 0 | .......f |
+| loghub_healthapp | loghub | Loghub-2.0 HealthApp_full.log | 212,394 | 20,483,511 | `2353081c…0cc0` | 0 | ........ |
+| loghub_zookeeper | loghub | Loghub-2.0 Zookeeper_full.log | 74,273 | 10,330,307 | `ac7459a7…c213` | 0 | ........ |
+| lab_rancher_turtles | lab | rancher-turtles controller, 7 days | 20,047 | 7,503,518 | `6f76dc16…dbf1` | 0 | ........ |
+| lab_openshell_gateway | lab | openshell gateway, 7 days | 9,967 | 3,844,256 | `b22b30ff…2d45` | 0 | ........ |
+| lab_fluent_bit | lab | fluent-bit (logging operator), 7 days | 9,094 | 1,641,595 | `7e15e0ae…e8ea` | 0 | ........ |
+| lab_pushprox_proxy | lab | pushprox etcd proxy, 7 days | 52,234 | 7,257,024 | `f08417c9…fe59` | 0 | ........ |
+
+- Verifier marks: `.` ok, `f` key fixed, `D` dropped. 80 key items re-proved by shell by two blind
+  verifiers: 3 fixed, 0 dropped.
+- Hash list of every log, `questions.md`, `key.md` and `verification.json` (40 files): sha256
+  `b490ffdb1419abe6178eb8a08c86faad31b3a6f36367844e08beb10cd606f16b`. The bank is private; only hashes
+  are published.
+- Lessence use by the fetcher, the 5 writers and the 2 verifiers: 0 calls in their transcripts (the
+  checker counts 1 in a known lessence run and 0 in a known raw run).
+- Frozen build unchanged: binary sha256 `b0e364f76bb48e4508f6fac95f250f785708b6af1d5ed1a1858b0e703f3768af`.
+- Declared: lab_rancher_turtles is the Rancher Turtles controller; the corpus holds the Rancher server's
+  log (`rancher_production`), a different program. One writer put its scratch scripts in the builder's
+  scratch folder and deleted them; the builder did not open them.
+- Looks so far: 1 fetch (10 logs), 10 bank writings, 10 verifications, 1 builder check of tags,
+  verifier marks, line counts and hashes (no content read).
