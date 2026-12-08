@@ -53,7 +53,7 @@ esac
 # which moved the hash between the gate and the hook (lessence-plkx).
 tmp_index="$(mktemp)"
 trap 'rm -f "$tmp_index"' EXIT
-cp "$(git rev-parse --git-path index)" "$tmp_index" 2>/dev/null || rm -f "$tmp_index"
+cp -p "$(git rev-parse --git-path index)" "$tmp_index" 2>/dev/null || rm -f "$tmp_index"
 GIT_INDEX_FILE="$tmp_index" git add -A -- . ':(exclude).beads' >/dev/null
 GIT_INDEX_FILE="$tmp_index" git diff --cached --no-renames --binary HEAD -- . ':(exclude).beads' ${2:+":(exclude)$2"} \
     | sha256sum | awk '{print $1}'
