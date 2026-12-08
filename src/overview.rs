@@ -120,13 +120,14 @@ pub enum Entries {
     Count(usize),
     All,
     /// The default: errors, warnings and rare events first, each with its
-    /// first raw lines, then the rest of the map, inside `DEFAULT_CHARS`.
+    /// first raw lines, then the rest of the map, inside `DEFAULT_STDOUT_BYTES`.
     Budgeted,
 }
 
-/// The most characters the default output prints (the cut of a common agent
-/// shell tool).
-pub const DEFAULT_CHARS: usize = 30_000;
+/// The most UTF-8 bytes the default output prints: a common agent shell tool
+/// cuts at about 30,000 bytes, and this leaves room for a short command
+/// chained before it.
+pub const DEFAULT_STDOUT_BYTES: usize = 28_000;
 /// A raw line longer than this many characters is cut, and the cut marked.
 pub const RAW_LINE_CHARS: usize = 300;
 /// Raw lines shown after an event's first line.
@@ -1540,7 +1541,7 @@ fn ranked_header(counts: &[usize; 6], key_map: &KeyMapSection, budgeted: bool) -
         .collect();
     if budgeted {
         out.push_str(&format!(
-            "sections: {} — errors, warnings and rare events follow first, each with its first raw line and up to {RAW_FOLLOWING} lines after it, then the rest in this order, within {DEFAULT_CHARS} characters; a last line says what is not shown\n",
+            "sections: {} — errors, warnings and rare events follow first, each with its first raw line and up to {RAW_FOLLOWING} lines after it, then the rest in this order, within {DEFAULT_STDOUT_BYTES} bytes; a last line says what is not shown\n",
             parts.join(", ")
         ));
     } else {
@@ -2116,12 +2117,8 @@ pub fn render_default(
         &tail,
         key_map,
         raw,
-        DEFAULT_CHARS,
+        DEFAULT_STDOUT_BYTES,
     )
-}
-
-fn chars(text: &str) -> usize {
-    text.chars().count()
 }
 
 /// A raw line as the default output quotes it: its number, then the line,
@@ -2145,7 +2142,7 @@ fn raw_line_text(line_no: usize, text: &str) -> String {
             let _ = write!(
                 out,
                 "[… cut at {RAW_LINE_CHARS} of {} characters]",
-                chars(text)
+                text.chars().count()
             );
         }
     }
@@ -2174,7 +2171,7 @@ fn not_shown_line(events: usize, lines: usize, context: usize) -> String {
 /// The default output: after the header, every error, warning and rare
 /// event with its first raw line and up to `RAW_FOLLOWING` lines after it,
 /// then the rest of the ranked map in rank order, all inside `budget`
-/// characters. When the first part alone overruns the budget, context lines
+/// UTF-8 bytes. When the first part alone overruns the budget, context lines
 /// go first, from the lowest-ranked event upward, then events. The last line
 /// counts what is not shown.
 #[allow(clippy::too_many_arguments)]
@@ -2232,19 +2229,19 @@ fn render_budgeted(
         .filter(|&i| !first_part(collected.entries[i].key.0))
         .collect();
 
-    let entry_chars: Vec<usize> = (0..events).map(|i| chars(line_of(i))).collect();
-    let heading_chars: Vec<usize> = Section::ALL.iter().map(|&s| chars(&heading(s))).collect();
-    let quoted_chars: Vec<(usize, Vec<usize>)> = quoted
+    let entry_bytes: Vec<usize> = (0..events).map(|i| line_of(i).len()).collect();
+    let heading_bytes: Vec<usize> = Section::ALL.iter().map(|&s| heading(s).len()).collect();
+    let quoted_bytes: Vec<(usize, Vec<usize>)> = quoted
         .iter()
         .map(|q| {
             (
-                entry_chars[q.entry] + q.first.as_deref().map_or(0, chars),
-                q.following.iter().map(|l| chars(l)).collect(),
+                entry_bytes[q.entry] + q.first.as_deref().map_or(0, str::len),
+                q.following.iter().map(String::len).collect(),
             )
         })
         .collect();
     let quoted_cost = |k: usize, context: usize| -> usize {
-        let (own, following) = &quoted_chars[k];
+        let (own, following) = &quoted_bytes[k];
         own + following.iter().take(context).sum::<usize>()
     };
     let headings_cost = |shown: &mut dyn Iterator<Item = usize>| -> usize {
@@ -2253,7 +2250,7 @@ fn render_budgeted(
         for i in shown {
             let s = collected.entries[i].key.0;
             if last != Some(s) {
-                cost += heading_chars[s as usize];
+                cost += heading_bytes[s as usize];
                 last = Some(s);
             }
         }
@@ -2262,28 +2259,28 @@ fn render_budgeted(
     let locator_head =
         |printed: usize| locator.render(total, total, total.saturating_sub(events - printed), 0);
     let fixed = |locator_len: usize| -> usize {
-        chars(&head_text)
-            + chars(&degraded)
+        head_text.len()
+            + degraded.len()
             + if locator.saved {
-                2 * locator_len + chars(tail)
+                2 * locator_len + tail.len()
             } else {
                 0
             }
     };
 
     let context_total: usize = quoted.iter().map(|q| q.following.len()).sum();
-    let everything = fixed(chars(&locator_head(events)))
+    let everything = fixed(locator_head(events).len())
         + (0..quoted.len())
             .map(|k| quoted_cost(k, RAW_FOLLOWING))
             .sum::<usize>()
-        + rest.iter().map(|&i| entry_chars[i]).sum::<usize>()
+        + rest.iter().map(|&i| entry_bytes[i]).sum::<usize>()
         + headings_cost(&mut quoted.iter().map(|q| q.entry).chain(rest.iter().copied()));
 
     let mut context: Vec<usize> = quoted.iter().map(|q| q.following.len()).collect();
     let mut n_quoted = quoted.len();
     let mut n_rest = rest.len();
     if everything > budget {
-        let footer_max = chars(&not_shown_line(events, log_lines, context_total));
+        let footer_max = not_shown_line(events, log_lines, context_total).len();
         let room = budget.saturating_sub(fixed(locator.max_rendered_len(total)) + footer_max);
         let first_cost = |context: &[usize], n: usize| -> usize {
             (0..n).map(|k| quoted_cost(k, context[k])).sum::<usize>()
@@ -2298,7 +2295,7 @@ fn render_budgeted(
                 let at = lowest_ranked_first;
                 while used > room && context[at] > 0 {
                     context[at] -= 1;
-                    used -= quoted_chars[at].1[context[at]];
+                    used -= quoted_bytes[at].1[context[at]];
                 }
             }
             let mut first_part_cost_with_events_shown = Vec::with_capacity(n_quoted + 1);
@@ -2309,7 +2306,7 @@ fn render_budgeted(
                 let heading = if last == Some(s) {
                     0
                 } else {
-                    heading_chars[s as usize]
+                    heading_bytes[s as usize]
                 };
                 last = Some(s);
                 first_part_cost_with_events_shown.push(
@@ -2324,11 +2321,11 @@ fn render_budgeted(
             let mut last = quoted.last().map(|q| collected.entries[q.entry].key.0);
             for &i in &rest {
                 let s = collected.entries[i].key.0;
-                let cost = entry_chars[i]
+                let cost = entry_bytes[i]
                     + if last == Some(s) {
                         0
                     } else {
-                        heading_chars[s as usize]
+                        heading_bytes[s as usize]
                     };
                 if used + cost > room {
                     break;
@@ -4142,7 +4139,7 @@ mod budgeted_tests {
             ],
         );
         let raw = raw(&numbered(9, 4));
-        let out = run(&path, &raw, DEFAULT_CHARS);
+        let out = run(&path, &raw, DEFAULT_STDOUT_BYTES);
         let at = |needle: &str| {
             out.find(needle)
                 .unwrap_or_else(|| panic!("{needle}: {out}"))
@@ -4192,7 +4189,7 @@ mod budgeted_tests {
         let path = report(dir.path(), &[(1, 1, "error", 1, "boom")]);
         let long = format!("é{}", "y".repeat(499));
         let raw = raw(&[long.clone(), "ok".to_string()]);
-        let out = run(&path, &raw, DEFAULT_CHARS);
+        let out = run(&path, &raw, DEFAULT_STDOUT_BYTES);
         let kept: String = long.chars().take(RAW_LINE_CHARS).collect();
         assert!(
             out.contains(&format!(
@@ -4226,19 +4223,15 @@ mod budgeted_tests {
             .iter()
             .position(|l| l.starts_with("## "))
             .unwrap();
-        let header: usize = full_lines[..header_len].iter().map(|l| chars(l) + 1).sum();
-        let footer_max = chars(&not_shown_line(5, 53, 12));
-        for budget in (0..=chars(&full)).rev() {
+        let header: usize = full_lines[..header_len].iter().map(|l| l.len() + 1).sum();
+        let footer_max = not_shown_line(5, 53, 12).len();
+        for budget in (0..=full.len()).rev() {
             if header + footer_max > budget {
                 break;
             }
             let out = run(&path, &raw, budget);
             let lines: Vec<&str> = out.lines().collect();
-            assert!(
-                chars(&out) <= budget,
-                "{budget}: {} chars\n{out}",
-                chars(&out)
-            );
+            assert!(out.len() <= budget, "{budget}: {} bytes\n{out}", out.len());
             let shown: Vec<usize> = quoted
                 .iter()
                 .filter_map(|q| lines.iter().position(|l| l.contains(q)))
@@ -4307,8 +4300,8 @@ mod budgeted_tests {
             .collect();
         let path = report(dir.path(), &refs);
         let raw = raw(&numbered(400, 10));
-        let out = run(&path, &raw, DEFAULT_CHARS);
-        assert!(chars(&out) <= DEFAULT_CHARS, "{}", chars(&out));
+        let out = run(&path, &raw, DEFAULT_STDOUT_BYTES);
+        assert!(out.len() <= DEFAULT_STDOUT_BYTES, "{}", out.len());
         let shown: Vec<usize> = out
             .lines()
             .filter_map(|l| {

@@ -1,5 +1,5 @@
 //! The default output: errors, warnings and rare events first with their raw
-//! lines, then the rest of the map, within 30,000 characters.
+//! lines, then the rest of the map, within 28,000 UTF-8 bytes.
 
 use std::io::Write;
 use std::process::Stdio;
@@ -45,25 +45,53 @@ fn large_log() -> String {
     log
 }
 
-#[test]
-fn the_default_output_stays_within_30000_characters_and_says_what_it_left_out() {
-    let log = large_log();
-    let out = run(&[], &log);
-    let full = run(&["--overview", "all"], &log);
-    assert!(
-        full.chars().count() > 30_000,
-        "the full map must overrun the budget for this test to mean anything"
-    );
-    assert!(
-        out.chars().count() <= 30_000,
-        "{} characters",
-        out.chars().count()
-    );
+const BUDGET_BYTES: usize = 28_000;
+
+fn assert_within_budget_and_says_what_it_left_out(out: &str) {
+    assert!(out.len() <= BUDGET_BYTES, "{} bytes", out.len());
     let last = out.lines().last().unwrap();
     assert!(
         last.starts_with("not shown: ") && last.ends_with("; --overview all prints the full map"),
         "{last}"
     );
+}
+
+#[test]
+fn the_default_output_stays_within_28000_bytes_and_says_what_it_left_out() {
+    let log = large_log();
+    let full = run(&["--overview", "all"], &log);
+    assert!(
+        full.len() > BUDGET_BYTES,
+        "the full map must overrun the budget for this test to mean anything"
+    );
+    assert_within_budget_and_says_what_it_left_out(&run(&[], &log));
+}
+
+/// Box-drawing characters are three bytes each in UTF-8: a budget counted
+/// in characters would print far more bytes than the agent's tool keeps.
+#[test]
+fn a_log_of_multi_byte_characters_stays_within_28000_bytes_not_characters() {
+    const MARKS: [&str; 8] = ["│", "┃", "═", "║", "╔", "╗", "╚", "╝"];
+    let mut log = String::new();
+    for i in 0..4000 {
+        let (a, b, c) = (MARKS[i % 8], MARKS[(i / 8) % 8], MARKS[(i / 64) % 8]);
+        let frame = format!("{a}{b}{c}").repeat(6);
+        log.push_str(&format!(
+            "2024-01-01T00:00:00Z ERROR {frame} panel {a}{b} broke {c}{a}{b}{c} {frame}\n"
+        ));
+        log.push_str("2024-01-01T00:00:01Z INFO heartbeat ok\n");
+    }
+    let full = run(&["--overview", "all"], &log);
+    assert!(
+        full.chars().count() > BUDGET_BYTES,
+        "a budget counted in characters must overrun for this test to mean anything"
+    );
+    let out = run(&[], &log);
+    assert!(
+        out.len() > out.chars().count() + 10_000,
+        "the output must be mostly multi-byte for this test to mean anything"
+    );
+    assert_within_budget_and_says_what_it_left_out(&out);
 }
 
 #[test]

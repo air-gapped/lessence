@@ -28,19 +28,21 @@ output is ranked, so the top answers most questions:
    by its first raw line and up to 3 raw lines after it (`L<n>| …`, verbatim,
    cut at 300 characters with the cut marked); then changes over time,
    frequent and one-off runs (boot banners, dumps), as many as fit.
-3. The whole output is at most 30,000 characters. When anything is left
+3. The whole output is at most 28,000 bytes. When anything is left
    out, the last line says `not shown: N events (M log lines)`; run
    `lessence --overview all app.log` for the full map, every event once.
 
 ## The workflow
 
-**1. Run it once on the whole log, with no pipe after it.**
+**1. Run it once on the whole log, with no pipe after it, alone in its own
+shell call** (no other command chained before or after it), so its output
+arrives whole.
 
 ```bash
 lessence app.log                   # or: kubectl logs pod | lessence
 ```
 
-The default output fits in 30,000 characters, so it is read whole. If its
+The default output fits in 28,000 bytes, so it is read whole. If its
 last line says `not shown:` and the question needs the rest, run
 `lessence --overview all app.log` (the full map, every event, no limit):
 when that is long, your tool saves it to a file and shows the first ~2 KB,

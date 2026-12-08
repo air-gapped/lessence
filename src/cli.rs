@@ -224,7 +224,7 @@ pub struct Cli {
 
     /// Groups to show in the stdout overview. Without it the overview prints
     /// errors, warnings and rare events first, each with its first raw lines,
-    /// then the rest, within 30000 characters; `all` prints every group, one
+    /// then the rest, within 28000 bytes; `all` prints every group, one
     /// line each, with no budget (the full map); N (max 10000) prints a short
     /// view of N groups inside --overview-bytes; 0 prints none (default text
     /// run only)

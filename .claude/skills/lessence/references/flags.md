@@ -43,7 +43,7 @@ for a specific count, or drill into specific patterns with default mode.
 
 A default run (`lessence app.log`, no `--format` and none of `--summary`,
 `--top`, `--fit`, `--preflight`, `--explain`) prints an **overview** on
-stdout of at most 30,000 characters: after the header, every error, warning
+stdout of at most 28,000 bytes: after the header, every error, warning
 and rare event, each with its first raw line and up to 3 raw lines after it
 (verbatim, `L<n>| `, cut at 300 characters with the cut marked), then the
 rest of the ranked map as far as it fits; a last `not shown:` line counts
@@ -60,7 +60,7 @@ declares everything it leaves out.
 | `--report DIR` (alias `--report-dir`) | none: no report saved | Keep the report: the run directory `run-<UTC date>-<8 hex>` is created under DIR (0700, report file 0600). DIR on tmpfs needs `--report-max-bytes N` too. |
 | `--report-max-bytes N` | `1G` | Per-run cap on the report file. K/M/G suffixes. Nothing bounds accumulated disk use; **a `--report` directory grows until you delete it**. |
 | `--no-report` | off | Stream the folded text to stdout and the briefing to stderr instead of the overview. Accepted in every other mode too, where it does nothing: they stream already. |
-| `--overview N\|all` | none: the 30,000-character default above | Groups in the stdout overview. `all` prints every group, one line each, error/warn first, then rarest first, with no byte budget and the whole template. `N` prints a short view of N groups inside `--overview-bytes`; `0` prints none. Max 10000. |
+| `--overview N\|all` | none: the 28,000-byte default above | Groups in the stdout overview. `all` prints every group, one line each, error/warn first, then rarest first, with no byte budget and the whole template. `N` prints a short view of N groups inside `--overview-bytes`; `0` prints none. Max 10000. |
 | `--overview-bytes B` | `16384` | Byte budget for the whole short view of `--overview N` — briefing, locators, entries and recipes together. Usage error without `--overview N`. |
 
 The four that shape a report (`--report`, `--report-max-bytes`,
@@ -88,8 +88,8 @@ How to read the overview:
    file is complete, whether the input was complete or `degraded(<codes>)`, the
    run id, the report size, and `<total> total, <selected> selected, <printed>
    printed, <omitted> omitted`. Under `--overview all` every group prints and
-   nothing is omitted; by default `printed` counts what fit in 30,000
-   characters. Under `--overview N`, `(<n> of them error/warn; --overview all
+   nothing is omitted; by default `printed` counts what fit in 28,000
+   bytes. Under `--overview N`, `(<n> of them error/warn; --overview all
    prints every group)` follows when error/warn groups were left out, and
    `printed < selected` means the byte budget cut the rest off; the report
    still has them.
@@ -302,7 +302,7 @@ sections above explain, this block is the authoritative list.
 --report (alias: --report-dir) <DIR>    Save the complete folded JSON report under DIR, in a fresh run-YYYYmmdd-HHMMSS-8hex directory per run that stays until you delete it, and name its path in the map. Without it no report is saved (default text run only)
 --report-max-bytes <N>    Per-run cap on the report file (default 1G, supports K/M/G). Nothing bounds accumulated disk use across runs (default text run only)
 --no-report    Stream the folded text to stdout and the briefing to stderr instead of the map. Use this for `tail -f` and any live source — the map needs EOF. No run saves a report without --report; every mode other than the default text run streams already, and there it does nothing [default: false]
---overview <N|all>    Groups to show in the stdout overview. Without it the overview prints errors, warnings and rare events first, each with its first raw lines, then the rest, within 30000 characters; `all` prints every group, one line each, with no budget (the full map); N (max 10000) prints a short view of N groups inside --overview-bytes; 0 prints none (default text run only)
+--overview <N|all>    Groups to show in the stdout overview. Without it the overview prints errors, warnings and rare events first, each with its first raw lines, then the rest, within 28000 bytes; `all` prints every group, one line each, with no budget (the full map); N (max 10000) prints a short view of N groups inside --overview-bytes; 0 prints none (default text run only)
 --overview-bytes <B>    Byte budget for the short view of --overview N (default 16384); a usage error without --overview N (default text run only)
 --sanitize-pii    Enable PII sanitization (mask email addresses and sensitive data, default: disabled) [default: false]
 --sanitize <ENTITY[:ACTION]>    Mask an entity: email, credential, host or ip, optionally with an action — redact (default) or pseudonym (a keyed tag such as <HOST:1a2b3c4d5e6f7a8b>, the same for the same value within a run, so masked hosts still fold; set LESSENCE_SANITIZE_KEY to make tags comparable across runs). Repeatable or comma-separated; --sanitize-pii equals --sanitize email,credential
