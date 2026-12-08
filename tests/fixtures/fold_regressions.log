@@ -7700,3 +7700,11 @@ I0303 04:05:08.000001    5120 volumes.go:212] "Released volume" claim={"Name":"d
 {"exit":{"binary":"/usr/bin/fetch-ab","status":0},"node":"n-4"}
 {"exit":{"binary":"/usr/bin/fetch-ab","status":0},"node":"n-4"}
 {"exit":{"binary":"/usr/bin/fetch-ab","status":0},"node":"n-4"}
+
+##CASE level-after-timestamp overview_present=sections: errors 2, warnings 1,
+##WHY the level word right after a line's timestamp (a pid between them allowed) is its level, however long the prefix before the timestamp; a level word inside the message is not
+##FROM invented lines in the shape of a source-file prefix before the timestamp, where the level starts past the first 64 bytes
+ledger-sync-worker.log.2031-03-04_05:06:07 2031-03-04 02:10:11.123 4172 WARNING billing.ledger.sync [req-aa - - - - -] Ledger lag above budget
+ledger-api-gateway.log.1.2031-03-05_08:09:10 2031-03-05 00:00:04.500 9921 CRITICAL billing.auth.token [-] Unable to verify signature
+ledger-api-gateway.log.1.2031-03-05_08:09:10 2031-03-05 00:00:05.500 9921 ERROR billing.ledger.post [-] Posting rejected
+ledger-api-gateway.log.1.2031-03-05_08:09:10 2031-03-05 00:00:06.500 9921 billing.ledger.post retry failed with ERROR in step 3

@@ -297,10 +297,38 @@ pub(crate) fn line_level(tokens: &[Token], line: &str) -> Option<(Level, bool)> 
         .or_else(|| level_field_of_a_json_record(line))
         .or_else(|| level_field_of_a_module_or_structured_token(tokens))
         .or_else(|| level_word_in_a_bracket_context(tokens))
+        .or_else(|| level_word_after_the_timestamp(tokens, line))
         .or_else(|| classify_level(line))
         .map(|level| (level, false))
         .or_else(|| level_from_message_shape(tokens, line).map(|level| (level, true)))
         .or_else(|| bracketed_level_anywhere(line).map(|level| (level, false)))
+}
+
+/// The level word a logger writes right after the line's timestamp, with at
+/// most one integer (a pid or thread id) between them: `<stamp> 2931 WARNING
+/// …`. Anchored on the first timestamp token rather than a byte offset, so a
+/// prefix before the timestamp (a source file name) does not hide the level,
+/// and a level word further into the message does not count.
+fn level_word_after_the_timestamp(tokens: &[Token], line: &str) -> Option<Level> {
+    let stamp = tokens.iter().find_map(|token| match token {
+        Token::Timestamp(s) => Some(s.as_str()),
+        _ => None,
+    })?;
+    let at = line.find(stamp)?;
+    let rest = &line[at + stamp.len()..];
+    if !rest.starts_with(|c: char| c.is_ascii_whitespace()) {
+        return None;
+    }
+    let mut words = rest.split_ascii_whitespace();
+    let mut word = words.next()?;
+    if word.bytes().all(|b| b.is_ascii_digit()) {
+        word = words.next()?;
+    }
+    let word = word.strip_suffix(':').unwrap_or(word);
+    if !word.bytes().all(|b| b.is_ascii_uppercase()) {
+        return None;
+    }
+    word_to_level(word.as_bytes())
 }
 
 /// The upper-case level tokens a logger writes in brackets anywhere on its
@@ -2093,6 +2121,47 @@ mod tests {
             level_from_tokens(&tokens, "[ERROR] connection refused"),
             Some(Level::Error)
         );
+    }
+
+    #[test]
+    fn level_from_tokens_level_word_after_the_timestamp_of_a_prefixed_line() {
+        let stamp = "2031-03-04 02:10:11.123";
+        for (word, level) in [
+            ("WARNING", Level::Warn),
+            ("ERROR", Level::Error),
+            ("CRITICAL", Level::Fatal),
+        ] {
+            let line = format!(
+                "ledger-sync-worker.log.1.2031-03-04_05:06:07 {stamp} 4172 {word} billing.ledger.sync [-] lag above budget"
+            );
+            assert!(line.find(word).unwrap() > LEVEL_FALLBACK_SCAN_BYTES);
+            let tokens = vec![Token::Timestamp(stamp.to_string())];
+            assert_eq!(level_from_tokens(&tokens, &line), Some(level), "{line}");
+        }
+    }
+
+    #[test]
+    fn level_from_tokens_level_word_after_the_timestamp_without_a_pid() {
+        let stamp = "2031-03-04 02:10:11.123";
+        let line = format!(
+            "ledger-sync-worker.log.1.2031-03-04_05:06:07 {stamp} ERROR billing.ledger.sync boom"
+        );
+        let tokens = vec![Token::Timestamp(stamp.to_string())];
+        assert_eq!(level_from_tokens(&tokens, &line), Some(Level::Error));
+    }
+
+    #[test]
+    fn level_from_tokens_level_word_inside_the_message_is_not_the_level() {
+        let stamp = "2031-03-04 02:10:11.123";
+        for message in [
+            "4172 billing.ledger.sync failed with ERROR in step",
+            "4172 17 ERROR billing.ledger.sync two integers before the word",
+            "4172 Error billing.ledger.sync the word as a sentence writes it",
+        ] {
+            let line = format!("ledger-sync-worker.log.1.2031-03-04_05:06:07 {stamp} {message}");
+            let tokens = vec![Token::Timestamp(stamp.to_string())];
+            assert_eq!(level_from_tokens(&tokens, &line), None, "{line}");
+        }
     }
 
     #[test]
