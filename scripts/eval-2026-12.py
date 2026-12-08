@@ -11,8 +11,8 @@ analysis is a separate step (--analyze) over the written results.
 
 Isolation, credentials and tool limits are those of scripts/value-eval.py (claude-code-ci-harness method).
 """
-import argparse, concurrent.futures as cf, hashlib, importlib.util, json, math, os, random, re, shutil
-import subprocess, sys, tempfile, time
+import argparse, atexit, concurrent.futures as cf, hashlib, importlib.util, json, math, os, random, re, shutil
+import signal, subprocess, sys, tempfile, time
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -347,7 +347,20 @@ def run(a):
         if not a.legacy and (len(qs) != 8 or types != ["root-cause", "root-cause", "change", "change",
                                                          "count", "count", "rare", "rare"]):
             ve.die(f"{log}: questions.md must hold 8 typed questions, got {types}")
+    # one work dir per run (copies of the logs, staged binaries, scorer dirs), removed when the run ends:
+    # normally, on an exception, on Ctrl-C, SIGTERM or SIGHUP. It sits under ~/.local/share, not /tmp,
+    # because the sandbox mounts an empty /tmp. Results and transcripts stay in --out.
     scratch = tempfile.mkdtemp(prefix="e12-", dir=str(ve.ENV_PARENT.parent))
+    atexit.register(shutil.rmtree, scratch, True)
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, lambda signum, _f: sys.exit(128 + signum))
+    try:
+        _run_in(a, bank, outdir, logs, arms, bins, scratch, tdir)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+def _run_in(a, bank, outdir, logs, arms, bins, scratch, tdir):
     token = ve.oauth_token()
     calls = plan(bank, logs, arms, bins, a.runs, scratch, tdir)
     answers = {}
@@ -399,7 +412,6 @@ def run(a):
             "claude_cli": subprocess.run(["claude", "--version"], capture_output=True, text=True).stdout.strip(),
             "harness_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
     (outdir / "meta.json").write_text(json.dumps(meta, indent=1))
-    shutil.rmtree(scratch, ignore_errors=True)
     analyze(outdir, arms, bank)
 
 
