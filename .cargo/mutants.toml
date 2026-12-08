@@ -81,7 +81,7 @@ exclude_re = [
     'replace && with \|\| in pci_addresses$',
     # At format_total == 0, nonnegative dominant_count < 0.0 is false
     # regardless of the first guard, so mixed remains false.
-    '^src/folder/render\.rs:464:34: replace > with >= in PatternFolder::build_briefing$',
+    '^src/folder/render\.rs:499:34: replace > with >= in PatternFolder::build_briefing$',
 
     # lessence-e8v: at a mismatch the current LCS cell is max(down, right).
     # down >= max(down, right) and down >= right choose the same branch.
@@ -151,9 +151,22 @@ exclude_re = [
     # group's newest member; every placed line takes the next position and
     # joins one group only, so two groups never hold the same last_position
     # and `>` and `>=` decide alike.
-    '^src/folder/mod\.rs:288:50: replace > with >= in PatternGroup::absorb$',
+    '^src/folder/mod\.rs:312:50: replace > with >= in PatternGroup::absorb$',
     # assert_members_held holds only a debug_assert_eq! (lines held equal the
     # count): a debug-only invariant check that returns nothing and changes no
     # state, so with the invariant holding no output can differ without it.
-    '^src/folder/mod\.rs:281:9: replace PatternGroup::assert_members_held with \(\)$',
+    '^src/folder/mod\.rs:304:9: replace PatternGroup::assert_members_held with \(\)$',
+    # Change::at_epoch: the slice is x * 24 / (span + 1) with 0 <= x <= span
+    # (x is clamped to the span first), so it is at most 23 and the clamp to
+    # SLICES - 1 never binds; clamping to 25 or 24 instead gives the same slice.
+    '^src/folder/timeline\.rs:393:41: replace - with (\+|/) in Change::at_epoch$',
+    # draw_cells: the cell is x * 12 / (span + 1) with 0 <= x <= span, so it is
+    # 0..=11: usize::try_from never fails and at.min(TIMELINE_CELLS - 1) never
+    # binds, whatever the fallback or the bound is mutated to.
+    '^src/folder/timeline\.rs:469:35: replace - with (\+|/) in draw_cells$',
+    '^src/folder/timeline\.rs:470:37: replace - with (\+|/) in draw_cells$',
+    # classify_change_within widens a burst window with `right += 1`; `*= 1` never
+    # advances it, so the loop cannot end. The timeline tests run this loop, so the
+    # mutant shows only as a hang (a cargo-mutants timeout), never as a quiet pass.
+    '^src/folder/timeline\.rs:549:19: replace \+= with \*= in classify_change_within$',
 ]

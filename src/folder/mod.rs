@@ -65,12 +65,17 @@ struct PatternGroup {
     nearest: Option<Nearest>,
     members: Membership,
     timeline: timeline::Timeline,
+    /// The source streams (kubectl prefixes) its lines come from.
+    sources: timeline::Sources,
     /// Founded by a line an earlier group fit but could not show truly.
     /// Such a group takes exact copies of its founder and lines that differ
     /// from it only in bare numbers (`differs_only_in_numbers`): any other
     /// line it took would be a join the line's first fitting group never made.
     refugee: bool,
     level: Option<crate::briefing::Level>,
+    /// Every member that carries the group's level got it by inference
+    /// from the shape of its message.
+    level_inferred: bool,
 }
 
 #[derive(Debug)]
@@ -210,6 +215,7 @@ impl PatternGroup {
         Self {
             template: Template::new(line.normalized()),
             level: line.level,
+            level_inferred: line.level_inferred,
             lines: vec![line],
             position,
             first_line_no: location.line_no,
@@ -220,6 +226,7 @@ impl PatternGroup {
             nearest: None,
             members: Membership::founded(recording, location.line_no),
             timeline: timeline::Timeline::default(),
+            sources: timeline::Sources::default(),
             refugee: false,
         }
     }
@@ -263,13 +270,29 @@ impl PatternGroup {
     ) {
         self.template.apply(edits);
         self.assert_claim_holds(line.normalized());
-        self.level = crate::briefing::Level::most_severe(self.level, line.level);
+        self.merge_level(line.level, line.level_inferred);
         self.lines.push(line);
         self.last_line_no = location.line_no;
         self.last_position = position;
         self.last_source_id = location.source_id;
         self.members.add(location.line_no);
         self.assert_members_held();
+    }
+
+    /// Takes another member's level: the most severe wins, and it counts as
+    /// inferred only while every member that carries it inferred it.
+    fn merge_level(&mut self, level: Option<crate::briefing::Level>, inferred: bool) {
+        let Some(level) = level else {
+            return;
+        };
+        match self.level {
+            Some(mine) if mine == level => self.level_inferred &= inferred,
+            _ if crate::briefing::Level::most_severe(self.level, Some(level)) == Some(level) => {
+                self.level = Some(level);
+                self.level_inferred = inferred;
+            }
+            _ => {}
+        }
     }
 
     fn is_error_or_warn(&self) -> bool {
@@ -283,8 +306,9 @@ impl PatternGroup {
 
     fn absorb(&mut self, mut other: PatternGroup) {
         debug_assert_eq!(self.template.text(), other.template.text());
-        self.level = crate::briefing::Level::most_severe(self.level, other.level);
+        self.merge_level(other.level, other.level_inferred);
         self.timeline.absorb(std::mem::take(&mut other.timeline));
+        self.sources.absorb(std::mem::take(&mut other.sources));
         let other_is_later = other.last_position > self.last_position;
         let at = self.members.absorb(other.members, other_is_later);
         if other_is_later {
@@ -406,6 +430,8 @@ pub struct PatternFolder {
     distill_groups: Vec<DistillGroup>,
     key_map: Option<crate::keymap::KeyMap>,
     key_map_groups: ahash::AHashSet<usize>,
+    /// Positions of the singletons in a run of singletons (`mark_one_off_runs`).
+    one_off_positions: ahash::AHashSet<usize>,
     #[cfg(any(test, feature = "test-hooks"))]
     reports_members: bool,
 }
@@ -465,6 +491,10 @@ pub struct FoldingStats {
     pub span: crate::briefing::SpanBuilder,
     pub template_counts: crate::briefing::TemplateCounts,
     pub(crate) timeline_grid: Option<(crate::briefing::Clock, crate::briefing::Grid)>,
+    /// The earliest and the latest stamp on the grid's clock.
+    pub(crate) timeline_span: Option<(i64, i64)>,
+    /// Each kubectl source stream's own span, when the log has such prefixes.
+    pub(crate) sources: timeline::SourceSpans,
     pub(crate) cardinality: ahash::AHashMap<StatsBucket, crate::briefing::ExactThenHll>,
 }
 
@@ -481,9 +511,10 @@ impl FoldingStats {
         &mut self,
         tokens: &[Token],
         line: &str,
-    ) -> Option<crate::briefing::Level> {
+    ) -> Option<(crate::briefing::Level, bool)> {
         let format = crate::briefing::format_from_line(tokens, line);
-        let level = crate::briefing::level_from_tokens(tokens, line);
+        let detected = crate::briefing::line_level(tokens, line);
+        let level = detected.map(|(level, _)| level);
         match format {
             crate::briefing::FormatClass::Json => self.format_json += 1,
             crate::briefing::FormatClass::Logfmt => self.format_logfmt += 1,
@@ -500,7 +531,7 @@ impl FoldingStats {
                 crate::briefing::Level::Trace => self.level_trace += 1,
             }
         }
-        level
+        detected
     }
 
     fn record_span(&mut self, tokens: &[Token], line: &str) -> Option<crate::briefing::Reading> {
@@ -658,12 +689,20 @@ struct TimeRange {
     last_seen: Option<String>,
     first_line: Option<String>,
     last_line: Option<String>,
+    /// The members' stamps read on more than one clock: no first-to-last
+    /// range holds for them.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    mixed_clocks: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     bucket_seconds: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     buckets: Option<Vec<u64>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     bunched: Option<timeline::Bunched>,
+    /// The group's lines over the log's span in 12 cells, as the text map
+    /// draws them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    timeline: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -673,6 +712,11 @@ struct GroupRecord {
     count: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     level: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    level_inferred: Option<bool>,
+    section: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    change: Option<timeline::Change>,
     token_types: Vec<&'static str>,
     normalized: String,
     first: LineRef,
@@ -1924,6 +1968,7 @@ impl PatternFolder {
             distill_groups: Vec::new(),
             key_map,
             key_map_groups: ahash::AHashSet::new(),
+            one_off_positions: ahash::AHashSet::new(),
             #[cfg(any(test, feature = "test-hooks"))]
             reports_members: std::env::var_os("LESSENCE_TEST_MEMBERS").is_some_and(|v| v == "1"),
         }
@@ -2069,6 +2114,7 @@ impl PatternFolder {
         normalized_line: LogLine,
         location: Option<LineLocation>,
         epoch: Option<crate::briefing::Reading>,
+        source: Option<u32>,
     ) {
         let mut edits = Vec::new();
         let mut false_claim = false;
@@ -2120,6 +2166,7 @@ impl PatternFolder {
                     .timeline
                     .record(epoch.seconds, epoch.clock);
             }
+            self.buffer[index].sources.add(source);
             let location = location
                 .unwrap_or_else(|| LineLocation::new(SourceId::STDIN, self.position_counter));
             self.buffer[index].add_line_at(
@@ -2158,6 +2205,7 @@ impl PatternFolder {
             if let Some(epoch) = epoch {
                 group.timeline.record(epoch.seconds, epoch.clock);
             }
+            group.sources.add(source);
             self.buffer.push(group);
             let prev = self.group_index.insert(rep_hash, self.buffer.len() - 1);
             debug_assert!(prev.is_none(), "duplicate representative hash in buffer");
@@ -2398,6 +2446,18 @@ impl PatternFolder {
 
     fn fix_timeline_grid(&mut self) {
         self.stats.timeline_grid = self.stats.span.grid();
+        self.stats.timeline_span = self.stats.span.grid_range();
+    }
+
+    /// Marks the singletons that sit in a run of singletons (the ranked
+    /// map's one-off runs), by group position.
+    fn mark_one_off_runs(&mut self, groups: &[PatternGroup]) {
+        let singles = groups
+            .iter()
+            .filter(|g| g.count() == 1 && !g.is_error_or_warn())
+            .map(|g| (g.first_source_id.0, g.first_line_no, g.position))
+            .collect();
+        self.one_off_positions = crate::overview::one_off_runs(singles);
     }
 
     pub fn finish(&mut self) -> Result<Vec<String>> {
@@ -2441,6 +2501,7 @@ impl PatternFolder {
         let mut groups: Vec<PatternGroup> = std::mem::take(&mut self.buffer);
         groups.sort_by_key(|group| group.position);
         let groups = self.merge_converged(groups);
+        self.mark_one_off_runs(&groups);
 
         for group in groups {
             if let Dispatched::Shown(rendered) = self.format_group_dispatch(&group)? {
@@ -2494,6 +2555,7 @@ impl PatternFolder {
         let mut all_groups: Vec<PatternGroup> = std::mem::take(&mut self.buffer);
         all_groups.sort_by_key(|group| group.position);
         let all_groups = self.merge_converged(all_groups);
+        self.mark_one_off_runs(&all_groups);
         let mut groups_with_counts: Vec<(usize, PatternGroup)> =
             all_groups.into_iter().map(|g| (g.count(), g)).collect();
 
@@ -2635,18 +2697,23 @@ impl PatternFolder {
             self.stats.patterns_detected += 1;
             self.count_line_pattern_types(&normalized_line.tokens, &normalized_line.original);
         }
-        normalized_line.level = self
+        let detected = self
             .stats
             .record_briefing_line(&normalized_line.tokens, &normalized_line.original);
+        normalized_line.level = detected.map(|(level, _)| level);
+        normalized_line.level_inferred = detected.is_some_and(|(_, inferred)| inferred);
         if let Some(key_map) = &mut self.key_map {
             let line_no = location.map_or(self.position_counter, |l| l.line_no);
-            normalized_line.json_record = key_map.observe(&normalized_line.original, line_no);
+            normalized_line.json_record =
+                key_map.observe_leveled(&normalized_line.original, line_no, normalized_line.level);
         }
         let epoch = self
             .stats
             .record_span(&normalized_line.tokens, &normalized_line.original);
+        let source = timeline::source_prefix(&normalized_line.original)
+            .map(|prefix| self.stats.sources.record(prefix, epoch));
 
-        self.cluster_line_timed(normalized_line, location, epoch);
+        self.cluster_line_timed(normalized_line, location, epoch, source);
         Ok(())
     }
 
@@ -2662,6 +2729,8 @@ impl PatternFolder {
         crate::keymap::KeyMapSection {
             text: key_map.render(self.stats.total_lines),
             kinds: key_map.kinds(),
+            records: key_map.records(),
+            entries: key_map.entries(),
             hidden_groups: std::mem::take(&mut self.key_map_groups),
         }
     }

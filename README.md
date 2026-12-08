@@ -5,17 +5,30 @@ Your pod is crash-looping. `kubectl logs` dumps 70,000 lines. What's actually br
 <!-- gen:example:begin -->
 ```
 $ lessence kubelet.log
-
---- lessence briefing: kubelet_2k.log (2,000 lines)
-map: 68 events below, every one on its own line (errors and warnings first); if you cut this output with head, the rest is missing — read it all, or read the raw log at the L<n> line numbers; report: no report saved; --report DIR keeps one
+--- lessence: kubelet_2k.log 2,000 lines, time (stamps of 1,172 of 2,000 lines): E0909 13:07:09.181236 → E0909 13:21:46.847407 (14m 37s); 30 lines on another clock (a year and a zone stated), not compared: 0001-01-01 00:00:00 +0000 → 2025-09-07 02:52:07.061394631 +0000, 68 events (56 error, 2 warning)
+dominant:
+  [261x] L16..L1981 rpc error: code = Unknown desc = failed to setup network for sandbox "<HASH>": plugin type=<QUOTED_STRING> fa…
+  [261x] L17..L1982 Is the agent running?
+  [174x] L22..L1983 > pod="<NAMESPACE>/<POD_NAME>"
+  [139x] L6..L1986 scope.go:117] "RemoveContainer" containerID="<HASH>"
+  [102x] L14..L1975 >
+errors:
+  [88x] error L15..L2000 log.go:32] "RunPodSandbox from runtime service failed" err=<
+  [87x] error L19..L1976 kuberuntime_sandbox.go:72] "Failed to create sandbox for pod" err=<
+  [87x] error L23..L1980 kuberuntime_manager.go:1170] "CreatePodSandbox for pod failed" err=<
+  [71x] error L54..L1932 projected.go:194] Error preparing data for projected volume <VARIES> for pod <NAMESPACE>/<POD_NAME>: failed t…
+  [69x] error L1..L1935 nestedpendingoperations.go:348] Operation for "{volumeName:<K8S_NAME> podName:<UUID> nodeName:}" failed. No r…
+moments: none (no event of 5 or more lines starts, stops or bursts)
+more: every event follows below, ranked: errors, warnings, changes over time, rare, frequent, one-off runs
 format:  plain 2,000 (100%)
 levels:  1,172 of 2,000 lines carry a level: error 925, warn 68, info 179; the other 828 carry none
+sections: errors 56, warnings 2, changes over time 0, rare 0, frequent 10, one-off runs 0 — all 68 events follow, most useful first; if this output is cut, what is missing is the lower sections
 ---
-report: no report saved; --report DIR keeps one  input: complete  groups: 68 total, 68 selected, 68 printed, 0 omitted
-[1x] id=48 error L401 E0909 13:09:50.908718 → E0909 13:09:50.908718  <TIMESTAMP>    <PID> event.go:307] "Unable to write event (retry limit exceeded!)" event=<  variation: not recorded (not computed for this group, or none)
-[1x] id=60 error L837 E0909 13:13:19.169101 → E0909 13:13:19.169101  <TIMESTAMP>    <PID> event.go:307] "Unable to write event (retry limit exceeded!)" event="<EVENT_OBJECT>,InvolvedObject:ObjectReference{Kind:Pod,Namespace:<NAMESPACE>,Name:<POD_NAME>,UID:<UUID>,APIVersion:v1,ResourceVersion:<NUMBER>,FieldPath:spec.initContainers{config},},Reason:BackOff,Message:Back-off restarting failed container config in pod cilium-kh8lj_kube-system(<UUID>),Source:EventSource{Component:kubelet,Host:epyc,},FirstTimestamp:<TIMESTAMP> UTC m=+<DECIMAL>,LastTimestamp:<TIMESTAMP> UTC m=+<DECIMAL>,Count:1,Type:Warning,EventTime:<TIMESTAMP> UTC,Series:nil,Action:,Related:nil,ReportingController:kubelet,ReportingInstance:epyc,}"  variation: not recorded (not computed for this group, or none)
+## errors (56 events)
+[69x] id=0 error L1..L1935 E0909 13:07:09.181236 → E0909 13:21:02.461198 |▄▆█▃▃▅▆▂▆▄▆▄| <TIMESTAMP> <PID> nestedpendingoperations.go:348] Operation for "{volumeName:<K8S_NAME> podName:<UUID> nodeName:}" failed. No retries permitted until <TIMESTAMP> UTC m=+<DECIMAL> (durationBeforeRetry <DURATION>). Error: MountVolume.SetUp failed for volume <VARIES> (UniqueName: "<K8S_NAME>") pod <VARIES> (UID: "<UUID>") : failed to fetch token: Post "<PATH>": read tcp <IP>:<PORT>-><IP>:<PORT>: read: connection reset by peer  DURATION>=64 values  IPV4=127.0.0.1  K8S_NAME=15 values, most kubernetes.io/projected/<UUID>-kube-api-access-52r58×10  K8S_VOLUME=oidc-token  NAME=28 values, most csi-rbdplugin-sr56f×8  PATH=14 values, most https://127.0.0.1:6443/api/v1/namespaces/rook-ceph/serviceaccounts/rook-csi-rbd-…×8  PID=1 value  PORT>=64 values  QUOTED_STRING=20 values, most "<K8S_NAME>"×69  UUID=14 values, most 01af48d9-3471-4acf-93aa-689c01b31dff×32  VARIES#1="kube-api-access-<SUFFIX>"×65|"<VOLUME_NAME>"×4  VARIES#2=14 values, most "csi-rbdplugin-<SUFFIX>"×8
+[4x] id=2 error L4..L803 E0909 13:07:12.237519 → E0909 13:12:55.734992 |█ ███       | <TIMESTAMP> <PID> controller.go:145] "Failed to ensure lease exists, will retry" err="Get \"<PATH>\": net/http: request canceled while waiting for connection (Client.Timeout exceeded while awaiting headers)" interval="<DURATION>"  DURATION=1 value  PATH=https://127.0.0.1:6443/apis/coordination.k8s.io/v1/namespaces/kube-node-lease/le…  PID=1 value  QUOTED_STRING="<DURATION>"×4|"Get \"<PATH>\": net/http: request canceled while waiting for connection (Client…×4
+[58x] id=3 error L5..L1999 E0909 13:07:13.551706 → E0909 13:21:46.550865 |███ █▇██ █▇█| <TIMESTAMP> <PID> pod_workers.go:1301] "Error syncing pod, skipping" err="failed to \"StartContainer\" for \"config\" with CrashLoopBackOff: \"back-off <DURATION> restarting failed container=config pod=cilium-kh8lj_<NAMESPACE>(<UUID>)\"" pod="<NAMESPACE>/<POD_NAME>" podUID="<UUID>"  DURATION=1 value  K8S_NAMESPACE=kube-system  K8S_POD=cilium-kh8lj  PID=1 value  QUOTED_STRING="<NAMESPACE>/<POD_NAME>"×58|"<UUID>"×58|"failed to \"StartContainer\" for \"config\" with CrashLoopBackOff: \"back-off <…×58  UUID=996e7a82-2090-4744-8791-2d9339162b79
 ...
-report: no report saved; --report DIR keeps one  input: complete  groups: 68 total, 68 selected, 68 printed, 0 omitted
 ```
 <!-- gen:example:end -->
 
@@ -25,9 +38,10 @@ every CI build so the example is always real output.
 ## What a run gives you
 
 `lessence app.log` prints an **overview** on stdout, the complete map of the
-log: the **briefing** (the summary block at the top), the **locator** (the line
-counting the groups), and every **group** (one distinct event) on one line.
-Error and warn groups come first, then the rarest, then the rest. Each line
+log: the **headline** (the dominant events, the top errors and the moments
+where an event starts, stops or bursts), the **briefing** (format, levels and
+section counts), and every **group** (one distinct event) on one line, ranked in
+sections: errors, warnings, changes over time, rare, frequent, one-off runs. Each line
 carries the count, the level, the first source line (`L1234`, ready for
 `sed -n 1234p`), the timestamps of its first and last line as written, the whole template and the top values of each
 varying slot. Folding makes it short; nothing is left out. A default run saves

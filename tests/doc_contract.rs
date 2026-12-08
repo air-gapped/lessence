@@ -203,24 +203,20 @@ fn readme_headline_example() {
         .nth(2)
         .map(|(i, _)| i)
         .expect("at least three groups");
-    let last_locator = lines
-        .iter()
-        .rposition(|l| l.starts_with("report: "))
-        .expect("a closing locator");
+    assert!(
+        lines[0].starts_with("--- lessence: ")
+            && lines[..third_group].iter().any(|l| l == "dominant:"),
+        "the default output no longer opens with its headline:\n{}",
+        lines[..third_group].join("\n")
+    );
 
     let mut block = String::from("$ lessence kubelet.log\n");
-    let show = |block: &mut String, range: std::ops::Range<usize>| {
-        for line in &lines[range] {
-            block.push_str(line);
-            block.push('\n');
-        }
-    };
-    let briefing_locator_and_first_two_groups = 0..third_group;
-    let locator_again = last_locator..last_locator + 1;
-    show(&mut block, briefing_locator_and_first_two_groups);
-    block.push_str("...\n");
-    show(&mut block, locator_again);
-    block.pop();
+    let headline_and_first_three_events = &lines[..=third_group];
+    for line in headline_and_first_three_events {
+        block.push_str(line);
+        block.push('\n');
+    }
+    block.push_str("...");
     let want = format!("```\n{block}\n```");
     assert_generated_region("README.md", "example", &want, None);
 }

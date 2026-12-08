@@ -15,12 +15,15 @@ are the records `--format json` would have printed, byte for byte, except
 every distilled corpus. Nothing here changes when a run saves a report —
 the schema, the record order and the version are the same.
 
-The overview a default run prints is read back from the finished report (a
-temporary file, removed before exit, when no `--report` was given) in
-two passes (`src/overview.rs`): the first keeps only id, count and byte offset
-per record in two bounded heaps (the rarest and the most frequent), the second
-seeks to the chosen offsets in id order and renders one record at a time;
-`--overview all` streams every record with no heap. Its memory bound is
+The map a default run prints is read back from the finished report (a
+temporary file, removed before exit, when no `--report` was given)
+(`src/overview.rs`). The default (`--overview all`) renders every record once,
+one line each, and prints them ranked by each record's `section`: errors,
+warnings, changes over time, rare, frequent, one-off runs, under a
+`## <section> (<n> events)` heading. `--overview N` reads in two passes: the
+first keeps only id, count and byte offset per record in two bounded heaps
+(the rarest and the most frequent), the second seeks to the chosen offsets in
+id order and renders one record at a time. Its memory bound is
 `RECORD_GUARD` (no record is read past 16 MiB) and the entry limit, not a
 measured RSS figure.
 
@@ -109,6 +112,9 @@ Two record types, discriminated by the `type` field:
 | `id` | integer | Monotonic counter within a run. Stable: 0 for the first group flushed, 1 for the second, and so on. Resets per invocation. |
 | `count` | integer | Number of input lines that joined this group. For a group of 1, this is 1 (no folding). |
 | `level` | string, optional | The most severe level among the group's members (`fatal`, `error`, `warn`, `info`, `debug`, `trace`), by the same per-line classifier as `briefing.levels`. Absent when no member carries a level. |
+| `level_inferred` | boolean, optional | Present with `level`. `true` when every member that carries the group's level got it from the shape of its message rather than from a level the line states: a level word opening the message followed by `:` (`error:`, `Warning:`, `error[E0308]:`, `fatal error:`), a bracketed level or `level=` field past the first bytes, GitHub Actions `##[error]`/`##[warning]`, test-runner `FAILED`, `FAIL:`, `--- FAIL`, Rust `thread '…' panicked at`, Python `Traceback (most recent call last)`, or an exception name (`ValueError:`, `java.io.IOException:`) opening the message. The message starts after leading `[...]` prefixes, a timestamp, a CI log's tab-separated prefix before its timestamp, and after a timestamp a syslog `host tag:` header. A level word inside a sentence never counts. |
+| `section` | string | Where the default text map ranks the group, the first that matches: `errors` (level error or fatal), `warnings`, `changes` (a `change` below), `one-off` (a singleton whose first line is within 2 lines of another singleton's, in a run of 4 or more in one source: boot sequences, dumps, banners), `rare` (3 lines or fewer), `frequent`. |
+| `change` | object, optional | How the group's activity changes over the log's span (earliest to latest stamp on the briefing's clock), for a group of 5 or more members stamped on that clock. `kind`: `burst` (at least 80% of its stamped members inside a window of 2/24 of the span; `at` and `until` bound the window those members fall in, `members` counts them), else `new` (first member after the first 25% of the span; `at` the earliest member's own stamp, `until` the latest member's when the group also stopped, else `null`), else `stopped` (last member before the last 25%; `at` the latest member's own stamp, `until` `null`). `slice` (0..=23) is the 24th of the span the change falls in, and `moment` / `moment_end` that slice's first and last minute: the window the headline's `moments:` names. Times as `time_range.bunched` prints them: `HH:MM` (a burst's window, a slice) or `HH:MM:SS` (a member's own stamp), with seconds when the log spans under an hour, with the date when the log spans more than one day. Present on a group of any section; a group with no change has none. |
 | `token_types` | array of strings | Sorted list of token type discriminant names that appeared in the group's first or last line. UPPERCASE convention. Deterministic across runs. |
 | `normalized` | string | The first line's normalized form (variable parts replaced with `<TOKEN>` placeholders). This is the "template" that agents group lines by. A placeholder replaces a field's value and keeps its name (`timeout=<KEY_VALUE>`, `podStartSLOduration=<DURATION_FIELD>`), and a generated name keeps its component (`nginx-<SUFFIX>`); a log level (`[error]`, `level=info`) is never replaced. PII-masked if `--sanitize-pii` is set. |
 | `first.source` | string \| null | Explicit input filename exactly as supplied to lessence, or null for stdin. |
@@ -120,10 +126,12 @@ Two record types, discriminated by the `type` field:
 | `time_range.first_seen` | string \| null | The group's earliest stamp, as written: each member's own stamp (see `first_line`) is read, and the earliest to the second is kept. `null` when no member's stamp can be read, when the members' stamps read on two clocks (one states a zone or a year the other does not), or when yearless stamps lie more than 182 days apart, so that they may cross a year end. |
 | `time_range.last_seen` | string \| null | The group's latest stamp, as written; `null` with `first_seen`. |
 | `time_range.first_line` | string \| null | The stamp on the group's first line, exactly as written; the text map and the folded text print it. A line with two or more stamps is stamped by the one a time field holds (`time`, `ts`, `timestamp`, `@timestamp`, `@t`, `datetime`, `asctime`, any case), else by its first. `null` when the line has no stamp. |
+| `time_range.mixed_clocks` | bool, optional | `true` when the members' stamps read on two clocks (one states a zone or a year the other does not); absent otherwise. The text map then prints no time range for the group: no first-to-last range holds across two clocks. |
 | `time_range.last_line` | string \| null | The same for the group's last line. |
 | `time_range.bucket_seconds` | integer, optional | Width of a bucket in `time_range.buckets`: always the briefing's `histogram.bucket_seconds`. Present together with `buckets`. |
 | `time_range.buckets` | array of integers, optional | The group's timestamped members per bucket, on the briefing histogram's grid: same length, and `buckets[i]` covers the same seconds as `briefing.histogram.buckets[i]` (from the earliest stamp `span.first`). Only a group whose members' stamps all read on the briefing's clock has buckets. Never exceeds the log-wide count in any bucket; sums to the members whose timestamp places on a clock. Absent when fewer than 3 members do, or when they all fall in one bucket. |
 | `time_range.bunched` | object, optional | Present only when the group is bunched: at least 10 timestamped members over at least 4 buckets of its own span (first to last non-empty bucket), and the shortest run of consecutive buckets holding ≥ 90% of them covers at most a quarter of that span — in buckets, and in the seconds between the run's first and last member against the group's. Fields: `first_bucket`, `last_bucket` (inclusive indices into `buckets`), `members` (in the run), `pct` (`members` as a percentage of timestamped members, rounded down), `from`, `to` (the run's first and last member's time: `HH:MM` when the group stays on one date, else with the date, the year only when the stamps state one; seconds when the two would otherwise read the same; in UTC when the stamps state a zone, else the log's own wall clock). The text prints no run. |
+| `time_range.timeline` | string, optional | The group's stamped members over the log's span (earliest to latest stamp on the briefing's clock) in 12 cells, as the default text map draws it between `|`: a space for a cell with none, else `▁▂▃▄▅▆▇█` scaled to the group's own fullest cell. Absent for a group of fewer than 3 members, when the log has no span, or when the group's stamps read on another clock. |
 | `variation` | object | Per-token-type rollup metadata. See below. |
 
 ### `variation` sub-schema
@@ -574,6 +582,7 @@ both gone; `Briefing` replaces them everywhere.
 | `span.compared_lines` | integer | The stamped lines the span compares: those whose stamps read on one clock, the one most stamped lines read on. A stamp states a year or not, and a zone or not; stamps that differ in either are never compared, and a stamp with no date at all (`01:11:19.28`) is read on none. |
 | `span.in_time_order` | boolean | `false` when a compared stamp is earlier than the one before it. Absent with no compared line. |
 | `span.year_known` / `span.zone_known` | boolean | Whether the compared stamps state a year and a zone. lessence supplies neither: with `year_known: false` the durations hold, and no date is absolute. Absent with no compared line. See "Stamps without a year or a zone". |
+| `span.other_clocks` | array | Absent when every compared stamp reads on one clock. Otherwise one entry per other clock with stamped lines: `lines`, `first` and `last` (that clock's own earliest and latest stamp, as written; `null` when its stamps do not compare, as for yearless stamps over half a year apart), `year_known`, `zone_known`. These stamps are never compared with the span's; the text time line names them after it. |
 | `span.duration_seconds` | integer \| null | `last - first` in seconds. `null` with `first`. |
 | `span.lines_per_second` | number \| null | `compared_lines / duration_seconds`. `null` when duration is `null` or 0. A low rate on a long span (kubelet: 0.004 lines/s over 11 days) says this is a sparse control-plane log, not a busy one — don't expect a hot loop. |
 | `format.json` / `.logfmt` / `.plain` | integer | Line counts by surface format. |

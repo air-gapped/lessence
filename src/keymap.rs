@@ -509,7 +509,19 @@ struct Kind {
     count: usize,
     first_line: usize,
     last_line: usize,
+    level: Option<crate::briefing::Level>,
     tree: Node,
+}
+
+/// One kind of record as the ranked map places it: its count, line range,
+/// the most severe level among its records, and its merged key tree.
+#[derive(Debug, Clone)]
+pub struct KindEntry {
+    pub count: usize,
+    pub first_line: usize,
+    pub last_line: usize,
+    pub level: Option<crate::briefing::Level>,
+    pub text: String,
 }
 
 /// Every JSON object record of a run, by kind.
@@ -541,6 +553,17 @@ impl KeyMap {
     /// Takes the line into its kind when it is a JSON object record, and says
     /// whether it was.
     pub fn observe(&mut self, line: &str, line_no: usize) -> bool {
+        self.observe_leveled(line, line_no, None)
+    }
+
+    /// `observe`, with the level the line carries (the kind keeps the most
+    /// severe of its records').
+    pub fn observe_leveled(
+        &mut self,
+        line: &str,
+        line_no: usize,
+        level: Option<crate::briefing::Level>,
+    ) -> bool {
         if !line.contains('{') {
             return false;
         }
@@ -561,6 +584,7 @@ impl KeyMap {
                 count: 0,
                 first_line: line_no,
                 last_line: line_no,
+                level: None,
                 tree: Node::default(),
             });
             self.kind_of_keys.insert(signature, self.kinds.len() - 1);
@@ -569,6 +593,7 @@ impl KeyMap {
         let kind = &mut self.kinds[at];
         kind.count += 1;
         kind.last_line = line_no;
+        kind.level = crate::briefing::Level::most_severe(kind.level, level);
         kind.tree.merge(pairs, &self.hasher);
         self.records += 1;
         true
@@ -580,6 +605,24 @@ impl KeyMap {
 
     pub fn kinds(&self) -> usize {
         self.kinds.len()
+    }
+
+    /// Every kind in first-seen order, for the ranked map.
+    pub fn entries(&self) -> Vec<KindEntry> {
+        self.kinds
+            .iter()
+            .map(|kind| {
+                let mut text = String::new();
+                kind.tree.render(&mut text, kind.count);
+                KindEntry {
+                    count: kind.count,
+                    first_line: kind.first_line,
+                    last_line: kind.last_line,
+                    level: kind.level,
+                    text,
+                }
+            })
+            .collect()
     }
 
     /// The section the map prints before its other lines: a header, then one
@@ -620,6 +663,9 @@ impl KeyMap {
 pub struct KeyMapSection {
     pub text: String,
     pub kinds: usize,
+    /// How many lines are JSON records, and every kind, for the ranked map.
+    pub records: usize,
+    pub entries: Vec<KindEntry>,
     pub hidden_groups: ahash::AHashSet<usize>,
 }
 

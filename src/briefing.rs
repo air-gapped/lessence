@@ -41,6 +41,21 @@ pub struct Span {
     pub year_known: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zone_known: Option<bool>,
+    /// Stamps read on another clock than the span's, which are never
+    /// compared with it (a stamp with no zone or no year cannot be placed
+    /// against one that states it): each clock's own earliest and latest.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub other_clocks: Vec<OtherClock>,
+}
+
+/// The stamps of one clock the span is not read on.
+#[derive(Serialize, Debug, Clone, PartialEq, Default)]
+pub struct OtherClock {
+    pub lines: usize,
+    pub first: Option<String>,
+    pub last: Option<String>,
+    pub year_known: bool,
+    pub zone_known: bool,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -269,12 +284,221 @@ pub(crate) fn format_from_line(tokens: &[Token], line: &str) -> FormatClass {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn level_from_tokens(tokens: &[Token], line: &str) -> Option<Level> {
+    line_level(tokens, line).map(|(level, _)| level)
+}
+
+/// The line's level, and whether it was inferred from the shape of the
+/// message (`level_from_message_shape`) rather than read from a level field
+/// or word the line states where levels are written.
+pub(crate) fn line_level(tokens: &[Token], line: &str) -> Option<(Level, bool)> {
     klog_letter_in_a_timestamp_token(tokens, line)
         .or_else(|| level_field_of_a_json_record(line))
         .or_else(|| level_field_of_a_module_or_structured_token(tokens))
         .or_else(|| level_word_in_a_bracket_context(tokens))
         .or_else(|| classify_level(line))
+        .map(|level| (level, false))
+        .or_else(|| level_from_message_shape(tokens, line).map(|level| (level, true)))
+        .or_else(|| bracketed_level_anywhere(line).map(|level| (level, false)))
+}
+
+/// The upper-case level tokens a logger writes in brackets anywhere on its
+/// line (Ceph: `... log [WRN] : 256 slow requests`). Only the bracketed,
+/// upper-case form counts: a plain word such as "error" inside a sentence
+/// is what the message talks about, never its level.
+const BRACKETED_LEVELS: [(&str, Level); 8] = [
+    ("[ERR]", Level::Error),
+    ("[ERROR]", Level::Error),
+    ("[WRN]", Level::Warn),
+    ("[WARN]", Level::Warn),
+    ("[WARNING]", Level::Warn),
+    ("[FTL]", Level::Fatal),
+    ("[FATAL]", Level::Fatal),
+    ("[CRIT]", Level::Fatal),
+];
+
+/// The first bracketed upper-case level token on the line, if any.
+fn bracketed_level_anywhere(line: &str) -> Option<Level> {
+    line.match_indices('[').find_map(|(at, _)| {
+        let rest = &line[at..];
+        BRACKETED_LEVELS
+            .iter()
+            .find(|(token, _)| rest.starts_with(token))
+            .map(|&(_, level)| level)
+    })
+}
+
+/// How far into a line its message start is looked for.
+const MESSAGE_PREFIX_SCAN_BYTES: usize = 256;
+
+/// The level a line's message states by its shape when no level field or
+/// level word marks it: a level word that opens the message followed by `:`
+/// (`error:`, `Warning:`, `error[E0308]:`, `fatal error:`), a bracketed level
+/// or a `level=` field past the first bytes, GitHub Actions `##[error]`, a test
+/// runner's `FAILED`, `FAIL:`, `--- FAIL`, a Rust `thread '…' panicked at`, a
+/// Python `Traceback (most recent call last)`, or an exception name
+/// (`ValueError:`, `java.io.IOException:`) opening the message. The message
+/// starts after leading brackets, a timestamp, and, after a timestamp, a
+/// syslog `host tag:` header. A level word inside a sentence is what the
+/// message talks about, never its level.
+fn level_from_message_shape(tokens: &[Token], line: &str) -> Option<Level> {
+    let line = &line[..floor_char_boundary(line, MESSAGE_PREFIX_SCAN_BYTES)];
+    let (message, stamped) = match message_start(tokens, line) {
+        Ok(found) => found,
+        Err(level) => return Some(level),
+    };
+    if let Some(level) = shape_level(message) {
+        return Some(level);
+    }
+    if let Some(level) = explicit_level_field(line) {
+        return Some(level);
+    }
+    if !stamped {
+        return None;
+    }
+    skip_word_ending_in_colon(message)
+        .and_then(shape_level)
+        .or_else(|| {
+            let (_, after_host) = message.split_once(' ')?;
+            shape_level(skip_word_ending_in_colon(after_host)?)
+        })
+}
+
+fn floor_char_boundary(s: &str, max: usize) -> usize {
+    if s.len() <= max {
+        return s.len();
+    }
+    let mut end = max;
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    end
+}
+
+/// The text where the message opens: past leading whitespace, `[...]`
+/// prefixes and a timestamp, at most a few of them; whether a timestamp was
+/// passed. A bracketed level word met on the way is the level (`Err`).
+fn message_start<'a>(tokens: &[Token], line: &'a str) -> Result<(&'a str, bool), Level> {
+    let mut rest = line;
+    let mut stamped = false;
+    if let Some((at, stamp)) = tokens.iter().find_map(|token| match token {
+        Token::Timestamp(s) => line.find(s.as_str()).map(|at| (at, s.as_str())),
+        _ => None,
+    }) && at > 0
+        && line[..at].ends_with('\t')
+    {
+        rest = &line[at + stamp.len()..];
+        stamped = true;
+    }
+    for _ in 0..6 {
+        let t = rest.trim_start();
+        if t.starts_with('[')
+            && let Some(close) = t.find(']')
+        {
+            if let Some(level) = word_to_level(t[1..close].trim().as_bytes()) {
+                return Err(level);
+            }
+            rest = &t[close + 1..];
+            continue;
+        }
+        if let Some(stamp) = tokens.iter().find_map(|token| match token {
+            Token::Timestamp(s) if !s.is_empty() && t.starts_with(s.as_str()) => Some(s),
+            _ => None,
+        }) {
+            rest = &t[stamp.len()..];
+            stamped = true;
+            continue;
+        }
+        return Ok((t, stamped));
+    }
+    Ok((rest.trim_start(), stamped))
+}
+
+/// The text after a first word that ends in `:` (a syslog tag, `sshd[42]:`).
+fn skip_word_ending_in_colon(s: &str) -> Option<&str> {
+    let (word, rest) = s.split_once(' ')?;
+    (word.len() > 1 && word.ends_with(':')).then(|| rest.trim_start())
+}
+
+/// A `level=`, `severity=` or `"level":` field anywhere in the scanned prefix.
+fn explicit_level_field(line: &str) -> Option<Level> {
+    let window = line.as_bytes();
+    let mut scan = LevelScan::default();
+    for (i, &b) in window.iter().enumerate() {
+        if !matches!(b, b'l' | b'L' | b's' | b'S' | b'"') {
+            continue;
+        }
+        scan_level_at(window, i, b, &mut scan);
+        if let Some(level) = scan.level_eq.or(scan.severity_eq).or(scan.level_key) {
+            return Some(level);
+        }
+    }
+    None
+}
+
+fn starts_with_ignore_case(s: &str, prefix: &str) -> bool {
+    s.len() >= prefix.len() && s.as_bytes()[..prefix.len()].eq_ignore_ascii_case(prefix.as_bytes())
+}
+
+/// The level the shape of a message's opening states, if any.
+fn shape_level(message: &str) -> Option<Level> {
+    let m = message.trim_start();
+    for (marker, level) in [
+        ("##[error]", Level::Error),
+        ("##[warning]", Level::Warn),
+        ("::error", Level::Error),
+        ("::warning", Level::Warn),
+        ("fatal error:", Level::Fatal),
+        ("Traceback (most recent call last)", Level::Error),
+        ("--- FAIL", Level::Error),
+    ] {
+        if starts_with_ignore_case(m, marker) {
+            return Some(level);
+        }
+    }
+    let word_end = m
+        .bytes()
+        .position(|b| !b.is_ascii_alphabetic())
+        .unwrap_or(m.len());
+    let word = &m[..word_end];
+    let after = &m[word_end..];
+    if word == "FAILED" && (after.is_empty() || after.starts_with([' ', ':', '\t'])) {
+        return Some(Level::Error);
+    }
+    if word == "FAIL" && (after.is_empty() || after.starts_with([' ', ':', '\t'])) {
+        return Some(Level::Error);
+    }
+    if let Some(level) = word_to_level(word.as_bytes()) {
+        let after = match after.strip_prefix('[') {
+            Some(code) => code.find(']').map_or(after, |close| &code[close + 1..]),
+            None => after,
+        };
+        if after.starts_with(':') {
+            return Some(level);
+        }
+    }
+    if m.strip_prefix("thread '")
+        .is_some_and(|name| name.contains("' panicked at"))
+    {
+        return Some(Level::Fatal);
+    }
+    exception_name_level(m)
+}
+
+/// `ValueError:`, `java.lang.IllegalStateException:` opening a message.
+fn exception_name_level(m: &str) -> Option<Level> {
+    let end = m
+        .bytes()
+        .position(|b| !(b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'$')))
+        .unwrap_or(m.len());
+    let name = &m[..end];
+    if !m[end..].starts_with(':') || !name.bytes().next().is_some_and(|b| b.is_ascii_alphabetic()) {
+        return None;
+    }
+    let last = name.rsplit('.').next().unwrap_or(name);
+    let named = |suffix: &str| last.len() >= suffix.len() && last.ends_with(suffix);
+    (named("Error") || named("Exception")).then_some(Level::Error)
 }
 
 fn klog_letter_in_a_timestamp_token(tokens: &[Token], line: &str) -> Option<Level> {
@@ -607,7 +831,7 @@ pub(crate) fn word_to_level(word: &[u8]) -> Option<Level> {
         b"PANIC",
     ];
     const ERROR: &[&[u8]] = &[b"ERROR", b"ERR"];
-    const WARN: &[&[u8]] = &[b"WARN", b"WARNING"];
+    const WARN: &[&[u8]] = &[b"WARN", b"WARNING", b"WRN"];
     const INFO: &[&[u8]] = &[b"INFO", b"NOTICE", b"INFORMATION"];
     const DEBUG: &[&[u8]] = &[b"DEBUG"];
     const TRACE: &[&[u8]] = &[b"TRACE"];
@@ -742,7 +966,7 @@ pub(crate) struct Clock {
 }
 
 impl Clock {
-    const COUNT: usize = 4;
+    pub(crate) const COUNT: usize = 4;
     const ALL: [Clock; Clock::COUNT] = [
         Clock {
             year: false,
@@ -762,8 +986,18 @@ impl Clock {
         },
     ];
 
-    fn index(self) -> usize {
+    pub(crate) fn index(self) -> usize {
         usize::from(self.year) * 2 + usize::from(self.zone)
+    }
+
+    /// What a stamp on this clock leaves out, for a reader.
+    fn missing(self) -> &'static str {
+        match (self.year, self.zone) {
+            (true, true) => "a year and a zone stated",
+            (true, false) => "no zone",
+            (false, true) => "no year",
+            (false, false) => "no year or zone",
+        }
     }
 
     pub(crate) fn states_an_instant(self) -> bool {
@@ -803,12 +1037,37 @@ pub(crate) fn read_stamp(ts: &str) -> Option<Reading> {
         });
     }
 
+    if let Some(reading) = fractional_epoch(trimmed) {
+        return Some(reading);
+    }
+
     parse_klog(bytes)
         .or_else(|| parse_iso(bytes))
         .or_else(|| parse_slash_date(bytes))
         .or_else(|| parse_clf(bytes))
         .or_else(|| parse_compact(bytes))
         .or_else(|| parse_syslog_or_asctime(trimmed))
+}
+
+/// An epoch with a fraction, `1787739884.1907396` (seconds) or
+/// `1787739884190.5` (milliseconds): the whole part reads as a bare epoch.
+fn fractional_epoch(s: &str) -> Option<Reading> {
+    let (whole, fraction) = s.split_once('.')?;
+    if fraction.is_empty()
+        || !fraction.bytes().all(|b| b.is_ascii_digit())
+        || !whole.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    let units = bare_epoch_units_per_second(whole.len())?;
+    let n: i64 = whole.parse().ok()?;
+    Some(Reading {
+        seconds: n / units,
+        clock: Clock {
+            year: true,
+            zone: true,
+        },
+    })
 }
 
 fn d2(b: &[u8]) -> Option<u32> {
@@ -1134,6 +1393,12 @@ impl SpanBuilder {
             .max_by_key(|(clock, span)| (span.lines, clock.index()))
     }
 
+    /// The earliest and the latest stamp on the clock the grid is drawn on.
+    pub(crate) fn grid_range(&self) -> Option<(i64, i64)> {
+        let (clock, span) = self.compared()?;
+        span.range(clock)
+    }
+
     pub(crate) fn grid(&self) -> Option<(Clock, Grid)> {
         let (clock, span) = self.compared()?;
         let (earliest, latest) = span.range(clock)?;
@@ -1153,6 +1418,21 @@ impl SpanBuilder {
             return (out, None);
         };
         out.compared_lines = span.lines;
+        out.other_clocks = Clock::ALL
+            .into_iter()
+            .filter(|&other| other != clock)
+            .filter_map(|other| {
+                let theirs = &self.by_clock[other.index()];
+                let stated = theirs.range(other).is_some();
+                (theirs.lines > 0).then(|| OtherClock {
+                    lines: theirs.lines,
+                    first: stated.then(|| theirs.earliest_text.clone()),
+                    last: stated.then(|| theirs.latest_text.clone()),
+                    year_known: other.year,
+                    zone_known: other.zone,
+                })
+            })
+            .collect();
         out.year_known = Some(clock.year);
         out.zone_known = Some(clock.zone);
         out.in_time_order = Some(!span.backwards);
@@ -1358,6 +1638,79 @@ fn render_levels_line(levels: &Levels, total_lines: usize) -> String {
     line
 }
 
+/// `time:    <earliest> → <latest> (<duration>)`, when every line's stamp
+/// reads on the span's clock; `time (stamps of <n> of <total> lines): …`
+/// when some lines carry no stamp lessence reads or one on another clock,
+/// so the span is never taken for the whole log's.
+fn render_time_line(span: &Span, total_lines: usize) -> Option<String> {
+    let (first, last) = (span.first.as_deref()?, span.last.as_deref()?);
+    let (first, last) = (readable_stamp(first), readable_stamp(last));
+    let mut line = if span.compared_lines < total_lines {
+        format!(
+            "time (stamps of {} of {} lines): {first} → {last}",
+            fmt_count(span.compared_lines),
+            fmt_count(total_lines)
+        )
+    } else {
+        format!("time:    {first} → {last}")
+    };
+    if let Some(seconds) = span.duration_seconds {
+        line.push_str(&format!(" ({})", fmt_duration(seconds)));
+    }
+    for other in &span.other_clocks {
+        let (Some(first), Some(last)) = (other.first.as_deref(), other.last.as_deref()) else {
+            continue;
+        };
+        let clock = Clock {
+            year: other.year_known,
+            zone: other.zone_known,
+        };
+        line.push_str(&format!(
+            "; {} lines on another clock ({}), not compared: {first}",
+            other.lines,
+            clock.missing()
+        ));
+        if last != first {
+            line.push_str(&format!(" → {last}"));
+        }
+    }
+    Some(line)
+}
+
+/// A stamp as a reader takes it in: an epoch (`1787739884.1907396`) as
+/// its UTC time, any other stamp as written.
+fn readable_stamp(stamp: &str) -> std::borrow::Cow<'_, str> {
+    let trimmed = stamp.trim();
+    let is_epoch = trimmed.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+        && trimmed.bytes().filter(|&b| b == b'.').count() <= 1;
+    match is_epoch
+        .then(|| read_stamp(trimmed))
+        .flatten()
+        .and_then(|r| jiff::Timestamp::from_second(r.seconds).ok())
+    {
+        Some(at) => std::borrow::Cow::Owned(at.to_string()),
+        None => std::borrow::Cow::Borrowed(stamp),
+    }
+}
+
+fn fmt_duration(seconds: u64) -> String {
+    let (d, h, m, s) = (
+        seconds / 86_400,
+        seconds / 3600 % 24,
+        seconds / 60 % 60,
+        seconds % 60,
+    );
+    if d > 0 {
+        format!("{d}d {h}h")
+    } else if h > 0 {
+        format!("{h}h {m}m")
+    } else if m > 0 {
+        format!("{m}m {s}s")
+    } else {
+        format!("{s}s")
+    }
+}
+
 pub fn render_text(b: &Briefing) -> String {
     let mut out = String::new();
     out.push('\n');
@@ -1366,6 +1719,10 @@ pub fn render_text(b: &Briefing) -> String {
         b.source.as_deref().unwrap_or("stdin"),
         fmt_count(b.lines)
     ));
+    if let Some(line) = render_time_line(&b.span, b.lines) {
+        out.push_str(&line);
+        out.push('\n');
+    }
     out.push_str(&render_format_line(&b.format));
     out.push('\n');
     out.push_str(&render_levels_line(&b.levels, b.lines));
@@ -1886,6 +2243,7 @@ mod tests {
             span: Span {
                 first: Some("E0909 13:07:09.181236".to_string()),
                 last: Some("E0920 14:52:55.728948".to_string()),
+                compared_lines: 3951,
                 ..Span::default()
             },
             format: FormatSniff {
@@ -2496,18 +2854,250 @@ mod tests {
     }
 
     #[test]
-    fn the_text_briefing_states_no_time_and_no_tables() {
+    fn the_text_briefing_states_its_time_span_and_no_tables() {
         let out = render_text(&fixture_briefing());
-        for gone in [
-            "span:",
-            "shape:",
-            "top templates",
-            "rare:",
-            "tokens:",
-            "E0909",
-        ] {
+        for gone in ["span:", "shape:", "top templates", "rare:", "tokens:"] {
             assert!(!out.contains(gone), "{gone} left the text briefing: {out}");
         }
-        assert_eq!(out.lines().count(), 5, "{out}");
+        let b = fixture_briefing();
+        let time = out
+            .lines()
+            .find(|l| l.starts_with("time:"))
+            .unwrap_or_else(|| panic!("{out}"));
+        assert!(
+            time.contains(&format!(
+                "{} → {}",
+                b.span.first.as_deref().unwrap(),
+                b.span.last.as_deref().unwrap()
+            )),
+            "{out}"
+        );
+        assert_eq!(out.lines().count(), 6, "{out}");
+    }
+
+    fn inferred(tokens: &[Token], line: &str) -> Option<(Level, bool)> {
+        line_level(tokens, line)
+    }
+
+    #[test]
+    fn a_level_is_inferred_from_the_shape_that_opens_the_message() {
+        for (line, want) in [
+            ("error: could not compile `app`", Level::Error),
+            ("error[E0308]: mismatched types", Level::Error),
+            ("warning: unused variable: `x`", Level::Warn),
+            ("Warning: deprecated option", Level::Warn),
+            (
+                "fatal error: stdio.h: No such file or directory",
+                Level::Fatal,
+            ),
+            (
+                "FAILED tests/test_io.py::test_read - AssertionError",
+                Level::Error,
+            ),
+            ("FAIL: test_parse (tests.test_x.TestX)", Level::Error),
+            ("FAIL\tgithub.com/acme/app\t0.012s", Level::Error),
+            ("--- FAIL: TestParse (0.00s)", Level::Error),
+            ("thread 'main' panicked at src/main.rs:3:5:", Level::Fatal),
+            ("Traceback (most recent call last):", Level::Error),
+            ("ValueError: invalid literal for int()", Level::Error),
+            ("java.lang.IllegalStateException: closed", Level::Error),
+            ("Exception: boom", Level::Error),
+            ("panic: runtime error: index out of range", Level::Fatal),
+        ] {
+            assert_eq!(inferred(&[], line), Some((want, true)), "{line}");
+        }
+    }
+
+    #[test]
+    fn the_message_opens_after_brackets_a_stamp_a_ci_prefix_or_a_syslog_header() {
+        let stamp = |s: &str| vec![Token::Timestamp(s.into())];
+        let long_prefix = format!("[pod/{}/app] [warn] slow request", "n".repeat(70));
+        assert_eq!(
+            inferred(&[], &long_prefix),
+            Some((Level::Warn, true)),
+            "a bracketed level past the first bytes"
+        );
+        assert_eq!(
+            inferred(
+                &stamp("Dec 07 10:00:00"),
+                "Dec 07 10:00:00 host sshd[42]: error: PAM authentication failure"
+            ),
+            Some((Level::Error, true))
+        );
+        assert_eq!(
+            inferred(
+                &stamp("2025-01-02T03:04:05.1234567Z"),
+                "build\tRun tests\t2025-01-02T03:04:05.1234567Z Error: Process completed with exit code 1."
+            ),
+            Some((Level::Error, true))
+        );
+        assert_eq!(
+            inferred(
+                &stamp("2025-01-02T03:04:05Z"),
+                "[pod/a-1/app] 2025-01-02T03:04:05Z Traceback (most recent call last):"
+            ),
+            Some((Level::Error, true))
+        );
+        assert_eq!(
+            inferred(&[], "##[error]Process completed with exit code 1.").map(|(l, _)| l),
+            Some(Level::Error)
+        );
+    }
+
+    #[test]
+    fn a_level_word_inside_a_sentence_is_no_level() {
+        for line in [
+            "the request failed with error: timeout",
+            "an error occurred while reading the socket",
+            "retrying after Error in handler",
+            "no warnings: config 7 accepted",
+            "Disk error: retrying",
+            "FAILEDX is a test name",
+            "FAILURES were counted",
+            "checked 3 tests, 0 FAIL",
+            "MyErrorHandler started",
+            "thread 'main' started",
+            "Errors: 0",
+        ] {
+            assert_eq!(inferred(&[], line), None, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_level_the_line_states_is_not_inferred() {
+        assert_eq!(
+            inferred(&[], "[ERROR] connection refused"),
+            Some((Level::Error, false))
+        );
+        assert_eq!(
+            inferred(&[], "WRN: disk almost full"),
+            Some((Level::Warn, false))
+        );
+        assert_eq!(
+            inferred(&[], "time=1 level=warn msg=\"error: x\""),
+            Some((Level::Warn, false))
+        );
+    }
+
+    #[test]
+    fn a_bracketed_upper_case_level_anywhere_on_the_line_is_its_level() {
+        for (line, want) in [
+            (
+                "debug 2026-08-29T01:10:39.842+0000 7df74e9e0640  0 log_channel(cluster) log [WRN] : 256 slow requests",
+                Level::Warn,
+            ),
+            (
+                "mon.a scrub log [ERR] : 1 inconsistent object",
+                Level::Error,
+            ),
+            ("osd.3 heartbeat [ERROR] no reply", Level::Error),
+            ("agent poll [WARN] retrying", Level::Warn),
+            ("agent poll [WARNING] retrying", Level::Warn),
+            ("worker 7 [FTL] cannot continue", Level::Fatal),
+            ("worker 7 [FATAL] cannot continue", Level::Fatal),
+            ("disk check [CRIT] array degraded", Level::Fatal),
+        ] {
+            assert_eq!(inferred(&[], line), Some((want, false)), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_level_word_in_a_sentence_or_a_lower_case_bracket_is_no_level() {
+        for line in [
+            "mon.a scrub found an error in pg 2.1",
+            "the request saw a warning from upstream",
+            "mon.a scrub log [ERRORS] : 3 counted",
+            "mon.a scrub log [DBG] : from admin socket",
+        ] {
+            assert_eq!(inferred(&[], line), None, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_fractional_epoch_reads_as_its_whole_seconds_on_a_clock_that_states_an_instant() {
+        let r = read_stamp("1787739884.1907396").unwrap();
+        assert_eq!(r.seconds, 1_787_739_884);
+        assert!(r.clock.states_an_instant());
+        assert_eq!(
+            read_stamp("1787739884190.5").unwrap().seconds,
+            1_787_739_884
+        );
+        assert_eq!(read_stamp("12.5"), None, "a short decimal is no epoch");
+        assert_eq!(read_stamp("1787739884."), None);
+        assert_eq!(read_stamp("1787739884.1a"), None);
+    }
+
+    #[test]
+    fn stamps_on_another_clock_are_stated_beside_the_span_never_inside_it() {
+        let (span, _) = span_of(
+            &[
+                "2026-08-27T00:14:04.985+0000",
+                "2026-08-26 10:18:03.800708",
+                "2026-08-29T07:51:34.420+0000",
+                "2026-08-26 11:00:00.000001",
+                "2026-08-28T01:00:00.000+0000",
+            ],
+            5,
+        );
+        assert_eq!(span.first.as_deref(), Some("2026-08-27T00:14:04.985+0000"));
+        assert_eq!(span.last.as_deref(), Some("2026-08-29T07:51:34.420+0000"));
+        assert_eq!(span.compared_lines, 3);
+        assert_eq!(
+            span.other_clocks,
+            vec![OtherClock {
+                lines: 2,
+                first: Some("2026-08-26 10:18:03.800708".to_string()),
+                last: Some("2026-08-26 11:00:00.000001".to_string()),
+                year_known: true,
+                zone_known: false,
+            }]
+        );
+        assert_eq!(
+            render_time_line(&span, 5).as_deref(),
+            Some(
+                "time (stamps of 3 of 5 lines): 2026-08-27T00:14:04.985+0000 → 2026-08-29T07:51:34.420+0000 (2d 7h); \
+                 2 lines on another clock (no zone), not compared: \
+                 2026-08-26 10:18:03.800708 → 2026-08-26 11:00:00.000001"
+            )
+        );
+        let (one_clock, _) = span_of(&["2026-08-27T00:14:04Z", "2026-08-27T00:15:04Z"], 2);
+        assert!(one_clock.other_clocks.is_empty());
+        assert!(
+            !serde_json::to_string(&one_clock)
+                .unwrap()
+                .contains("other_clocks")
+        );
+    }
+
+    #[test]
+    fn the_time_line_states_an_epoch_as_its_utc_time() {
+        let (span, _) = span_of(&["1787739884.1907396", "1787990197"], 2);
+        assert_eq!(
+            render_time_line(&span, 2).as_deref(),
+            Some("time:    2026-08-26T10:24:44Z → 2026-08-29T07:56:37Z (2d 21h)")
+        );
+    }
+
+    #[test]
+    fn a_fractional_epoch_field_joins_the_span_of_iso_stamps() {
+        let (span, _) = span_of(
+            &[
+                "2026-08-27T15:01:21.521Z",
+                "1787739884.1907396",
+                "2026-08-29T07:54:42.690Z",
+            ],
+            3,
+        );
+        assert_eq!(span.first.as_deref(), Some("1787739884.1907396"));
+        assert_eq!(span.last.as_deref(), Some("2026-08-29T07:54:42.690Z"));
+        assert_eq!(span.zone_known, Some(true));
+    }
+
+    #[test]
+    fn a_duration_reads_in_its_two_largest_units() {
+        assert_eq!(fmt_duration(42), "42s");
+        assert_eq!(fmt_duration(3 * 60 + 5), "3m 5s");
+        assert_eq!(fmt_duration(2 * 3600 + 7 * 60 + 9), "2h 7m");
+        assert_eq!(fmt_duration(3 * 86_400 + 4 * 3600 + 1), "3d 4h");
     }
 }
