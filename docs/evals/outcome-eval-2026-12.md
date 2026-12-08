@@ -12,8 +12,8 @@ Preregistered before the first scored run:
 [preregistration](https://github.com/air-gapped/lessence/blob/eadd652/docs/evals/2026-12-07-preregistration.md)
 (commit bd638bf, frozen with the method review in eadd652).
 
-- **Arms.** R: raw shell tools. L: lessence with ranked output (a build not yet
-  in a release) and its skill. L0: lessence 0.9.0 as released. C: raw tools plus a
+- **Arms.** R: raw shell tools. L: lessence with the ranked default output (now
+  on main, not yet in a release) and its skill. L0: lessence 0.9.0 as released. C: raw tools plus a
   log-reading guide as long as the skill, to control for "any guidance helps".
   Every arm had a general shell.
 - **Solver.** Sonnet 5.5 at medium effort, in a sandbox with an empty home, 5 runs

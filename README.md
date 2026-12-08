@@ -73,8 +73,8 @@ What that does for an agent, measured in a preregistered test on 10 held-out log
 - **As accurate as raw shell tools**, not more: score difference +0.018
   (95% interval -0.034 to +0.070).
 - **About a third fewer tokens**: ratio 0.69 (95% interval 0.59 to 0.81), with
-  the ranked output of a build not yet released. lessence 0.9.0 showed no clear
-  saving (0.93, interval 0.76 to 1.13).
+  the ranked default output that is on main, not yet in a release. lessence
+  0.9.0 showed no clear saving (0.93, interval 0.76 to 1.13).
 
 Method and results: [`docs/evals/outcome-eval-2026-12.md`](docs/evals/outcome-eval-2026-12.md).
 
