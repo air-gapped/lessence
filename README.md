@@ -65,7 +65,18 @@ changes nothing there.
 
 ## For Coding Agents & LLMs
 
-70,000 log lines burn context and bury the signal. Pipe through lessence first: the agent sees each distinct event once, with its count, and can keep a queryable report with `--report DIR`.
+lessence shows an agent each distinct event of a log once, with its count, and can keep a queryable report with `--report DIR`.
+
+What that does for an agent, measured in a preregistered test on 10 held-out logs
+(December 2026, Sonnet 5.5, 5 runs per arm):
+
+- **As accurate as raw shell tools**, not more: score difference +0.018
+  (95% interval -0.034 to +0.070).
+- **About a third fewer tokens**: ratio 0.69 (95% interval 0.59 to 0.81), with
+  the ranked output of a build not yet released. lessence 0.9.0 showed no clear
+  saving (0.93, interval 0.76 to 1.13).
+
+Method and results: [`docs/evals/outcome-eval-2026-12.md`](docs/evals/outcome-eval-2026-12.md).
 
 ```bash
 kubectl logs pod/api | lessence | claude -p "what's wrong?"
