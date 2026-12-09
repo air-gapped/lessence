@@ -170,6 +170,49 @@ fn long_lines_of_different_length_scales_linearly() {
 }
 
 #[test]
+fn many_groups_of_one_shape_scales_linearly() {
+    const MESSAGES: [&str; 5] = [
+        "parity fault corrected in instruction buffer",
+        "alignment exceptions counted for task",
+        "memory scrub pass finished with retries",
+        "link training restarted after timeout",
+        "thermal sensor reading over limit",
+    ];
+    let build = |n: usize| {
+        let nodes = n / 4;
+        lines(n, |i| {
+            let k = i * 7919 % nodes;
+            let node = format!(
+                "Q{:02}-H{}-B{:X}-U:P{:02}-V{:02}",
+                k % 40,
+                k % 3,
+                k / 3 % 16,
+                k / 48 % 24,
+                k % 17
+            );
+            let secs = 1000 + i;
+            format!(
+                "- {} 2031.04.17 {node} 2031-04-17-{:02}.{:02}.{:02}.{:06} {node} SYS CORE NOTE {}",
+                1_900_000_000 + secs,
+                secs / 3600 % 24,
+                secs / 60 % 60,
+                secs % 60,
+                i * 104_729 % 1_000_000,
+                MESSAGES[i % MESSAGES.len()]
+            )
+        })
+    };
+    let small = build(1000);
+    let large = build(4000);
+    crate::common::assert_linear_scaling(
+        "fold_many_groups_one_shape (a group per node and message: each line was read against every group, each widening re-read every founder's units)",
+        &small,
+        &large,
+        fold,
+    );
+}
+
+#[test]
 fn quadratic_work_fails_the_scales_linearly_guard() {
     let quadratic = |input: &str| {
         let bytes = input.as_bytes();

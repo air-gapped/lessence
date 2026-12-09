@@ -7,6 +7,7 @@ use crate::patterns::word_spans;
 pub(super) struct Template {
     text: String,
     units: Option<Vec<(usize, usize)>>,
+    units_key: u64,
 }
 
 impl Template {
@@ -15,13 +16,19 @@ impl Template {
         Self {
             text: founder.to_string(),
             units: None,
+            units_key: 0,
         }
     }
 
     /// A widened template, its units read now.
     pub(super) fn widened(text: String) -> Self {
-        let units = Some(unit_spans(&text));
-        Self { text, units }
+        let units = unit_spans(&text);
+        let units_key = unit_texts_key(&text, &units);
+        Self {
+            text,
+            units: Some(units),
+            units_key,
+        }
     }
 
     pub(super) fn text(&self) -> &str {
@@ -35,6 +42,11 @@ impl Template {
     /// The units of a widened template; None while it is its founder's line.
     pub(super) fn widened_units(&self) -> Option<&[(usize, usize)]> {
         self.units.as_deref()
+    }
+
+    /// `unit_texts_key` of the widened template's units.
+    pub(super) fn units_key(&self) -> u64 {
+        self.units_key
     }
 
     pub(super) fn holds(&self, member: &str) -> bool {
@@ -75,7 +87,9 @@ impl Template {
             return;
         }
         apply_edits(&mut self.text, edits);
-        self.units = Some(unit_spans(&self.text));
+        let units = unit_spans(&self.text);
+        self.units_key = unit_texts_key(&self.text, &units);
+        self.units = Some(units);
     }
 
     /// Widens the template to hold `member` against `founder` in one step;
@@ -1536,6 +1550,17 @@ fn split_units_at(
         }
     }
     split
+}
+
+/// A hash of the texts of `units` in order: two unit lists that read the
+/// same text unit by unit have the same key.
+pub(super) fn unit_texts_key(s: &str, units: &[(usize, usize)]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = ahash::AHasher::default();
+    for &(at, len) in units {
+        s[at..at + len].hash(&mut hasher);
+    }
+    hasher.finish()
 }
 
 pub(super) fn unit_spans(s: &str) -> Vec<(usize, usize)> {

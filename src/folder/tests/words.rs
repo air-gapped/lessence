@@ -567,7 +567,11 @@ fn a_guest_that_reads_through_the_slots_but_differs_from_the_host_founder_in_two
     f.buffer
         .push(group(r#"job "beta" done in 5"#, r#"job "beta" done in 5"#));
     let guest = f.buffer[1].first();
-    assert!(f.buffer[0].joins_through_slots(guest, &mut None, f.config.threshold));
+    assert!(f.buffer[0].joins_through_slots(
+        guest,
+        &mut ArrivingUnits::default(),
+        f.config.threshold
+    ));
     assert!(!within_plain_word_allowance(guest, f.buffer[0].first()));
     assert_eq!(f.template_covering(0, 1), None);
 }

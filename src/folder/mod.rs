@@ -51,6 +51,80 @@ fn mask_credentials(text: &str) -> String {
     Sanitizer::pii_alias().mask_text(text)
 }
 
+/// The units of a line on its way into a group, read once for every group
+/// it meets.
+#[derive(Debug, Default)]
+struct ArrivingUnits {
+    spans: Option<Vec<(usize, usize)>>,
+    key: UnitsKey,
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+enum UnitsKey {
+    #[default]
+    Unread,
+    Quoted,
+    Plain(u64),
+}
+
+impl UnitsKey {
+    fn without_quotes(self) -> Option<u64> {
+        match self {
+            UnitsKey::Plain(key) => Some(key),
+            UnitsKey::Unread | UnitsKey::Quoted => None,
+        }
+    }
+}
+
+impl ArrivingUnits {
+    /// Whether the line, its units read, holds no quote and reads other unit
+    /// texts than `template`: with no quoted value for a slot to take, it
+    /// joins through slots only where every unit reads the same.
+    fn read_other_units_than(&mut self, line: &LogLine, template: &Template) -> bool {
+        self.read_key(line);
+        self.reads_other_units_than(template)
+    }
+
+    fn reads_other_units_than(&self, template: &Template) -> bool {
+        self.key
+            .without_quotes()
+            .is_some_and(|key| key != template.units_key())
+    }
+
+    fn read_key(&mut self, line: &LogLine) {
+        if let (UnitsKey::Unread, Some(spans)) = (self.key, &self.spans) {
+            self.key = if line.normalized().contains('"') {
+                UnitsKey::Quoted
+            } else {
+                UnitsKey::Plain(unit_texts_key(line.normalized(), spans))
+            };
+        }
+    }
+
+    fn read(line: &LogLine) -> Self {
+        let mut units = Self {
+            spans: Some(unit_spans(line.normalized())),
+            key: UnitsKey::Unread,
+        };
+        units.read_key(line);
+        units
+    }
+
+    fn spans(&self) -> &[(usize, usize)] {
+        self.spans.as_deref().unwrap_or_default()
+    }
+
+    fn units_key_without_quotes(&mut self, line: &LogLine) -> Option<u64> {
+        if line.normalized().contains('"') {
+            return None;
+        }
+        self.spans
+            .get_or_insert_with(|| unit_spans(line.normalized()));
+        self.read_key(line);
+        self.key.without_quotes()
+    }
+}
+
 #[derive(Debug)]
 struct PatternGroup {
     lines: Vec<LogLine>,
@@ -72,6 +146,7 @@ struct PatternGroup {
     /// from it only in bare numbers (`differs_only_in_numbers`): any other
     /// line it took would be a join the line's first fitting group never made.
     refugee: bool,
+    founder_units: std::sync::OnceLock<ArrivingUnits>,
     level: Option<crate::briefing::Level>,
     /// Every member that carries the group's level got it by inference
     /// from the shape of its message.
@@ -228,6 +303,7 @@ impl PatternGroup {
             timeline: timeline::Timeline::default(),
             sources: timeline::Sources::default(),
             refugee: false,
+            founder_units: std::sync::OnceLock::new(),
         }
     }
 
@@ -325,17 +401,47 @@ impl PatternGroup {
     fn joins_through_slots(
         &self,
         line: &LogLine,
-        line_units: &mut Option<Vec<(usize, usize)>>,
+        arriving: &mut ArrivingUnits,
         threshold: u8,
     ) -> bool {
+        let Some(units) = self.template.widened_units() else {
+            return false;
+        };
+        if line.anchor != self.first().anchor
+            || arriving.read_other_units_than(line, &self.template)
+            || !first_difference_may_vary(self.template.text(), line.normalized())
+        {
+            return false;
+        }
+        arriving
+            .spans
+            .get_or_insert_with(|| unit_spans(line.normalized()));
+        !arriving.read_other_units_than(line, &self.template)
+            && joins_through_slots(
+                self.template.text(),
+                units,
+                line.normalized(),
+                arriving.spans.as_deref().expect("read just above"),
+                threshold,
+            )
+    }
+
+    fn founder_units(&self) -> &ArrivingUnits {
+        self.founder_units
+            .get_or_init(|| ArrivingUnits::read(self.first()))
+    }
+
+    fn takes_founder_of(&self, guest: &PatternGroup, threshold: u8) -> bool {
+        let founder = guest.first();
         self.template.widened_units().is_some_and(|units| {
-            line.anchor == self.first().anchor
-                && first_difference_may_vary(self.template.text(), line.normalized())
+            founder.anchor == self.first().anchor
+                && !guest.founder_units().reads_other_units_than(&self.template)
+                && first_difference_may_vary(self.template.text(), founder.normalized())
                 && joins_through_slots(
                     self.template.text(),
                     units,
-                    line.normalized(),
-                    line_units.get_or_insert_with(|| unit_spans(line.normalized())),
+                    founder.normalized(),
+                    guest.founder_units().spans(),
                     threshold,
                 )
         })
@@ -406,6 +512,7 @@ pub struct PatternFolder {
     detection: LineDetection,
     buffer: Vec<PatternGroup>,
     group_index: ahash::AHashMap<u64, usize>,
+    candidates: candidates::Candidates,
     /// Refugee groups by `number_skeleton` of their founder, as founder
     /// hashes resolved through `group_index`, which stays in step with the
     /// buffer.
@@ -1946,6 +2053,7 @@ impl PatternFolder {
             detection,
             buffer: Vec::new(),
             group_index: ahash::AHashMap::new(),
+            candidates: candidates::Candidates::default(),
             refugee_twins: ahash::AHashMap::new(),
             stats: FoldingStats::default(),
             position_counter: 0,
@@ -2122,20 +2230,40 @@ impl PatternFolder {
         let match_index = if let Some(&idx) = self.group_index.get(&normalized_line.hash) {
             Some(idx)
         } else {
-            let mut line_units: Option<Vec<(usize, usize)>> = None;
+            let mut arriving = ArrivingUnits::default();
             let mut line_objects = None;
             let threshold = self.config.threshold;
-            let found = self.buffer.iter().position(|group| {
+            if !self.candidates.engaged() && self.buffer.len() >= candidates::GROUPS_BEFORE_INDEXING
+            {
+                self.candidates.engage(self.buffer.iter().map(|group| {
+                    (
+                        group.position,
+                        group.first(),
+                        group
+                            .template
+                            .widened_units()
+                            .map(|_| group.template.units_key()),
+                    )
+                }));
+            }
+            let candidates = self.candidates.for_line(&normalized_line, threshold, || {
+                arriving.units_key_without_quotes(&normalized_line)
+            });
+            let mut takes = |group: &PatternGroup| {
                 if group.refugee {
                     return false;
                 }
                 let first = group.first();
                 let similar = self.normalizer.are_similar(&normalized_line, first)
                     || (group.template.widened_units().is_some()
-                        && group.joins_through_slots(&normalized_line, &mut line_units, threshold));
+                        && group.joins_through_slots(&normalized_line, &mut arriving, threshold));
                 similar
                     && same_event_words(&normalized_line, first)
-                    && match group.edits_for(&normalized_line, &mut line_units, &mut line_objects) {
+                    && match group.edits_for(
+                        &normalized_line,
+                        &mut arriving.spans,
+                        &mut line_objects,
+                    ) {
                         Ok(found) => {
                             edits = found;
                             true
@@ -2146,7 +2274,18 @@ impl PatternFolder {
                         }
                         Err(Refused::Unfit) => false,
                     }
-            });
+            };
+            let found = match candidates {
+                None => self.buffer.iter().position(takes),
+                Some(positions) => positions
+                    .into_iter()
+                    .filter_map(|position| {
+                        self.buffer
+                            .binary_search_by_key(&position, |group| group.position)
+                            .ok()
+                    })
+                    .find(|&at| takes(&self.buffer[at])),
+            };
             refused_by = found.filter(|_| false_claim);
             match found.filter(|_| !false_claim) {
                 None if false_claim => {
@@ -2175,8 +2314,13 @@ impl PatternFolder {
                 self.position_counter,
                 &edits,
             );
-            if !edits.is_empty() && !self.config.group_sink.is_distilling() {
-                self.absorb_groups_the_slots_cover(index);
+            if !edits.is_empty() {
+                let widened = &self.buffer[index];
+                self.candidates
+                    .widened(widened.position, widened.template.units_key());
+                if !self.config.group_sink.is_distilling() {
+                    self.absorb_groups_the_slots_cover(index);
+                }
             }
         } else {
             let nearest = self
@@ -2206,6 +2350,7 @@ impl PatternFolder {
                 group.timeline.record(epoch.seconds, epoch.clock);
             }
             group.sources.add(source);
+            self.candidates.found(group.position, group.first());
             self.buffer.push(group);
             let prev = self.group_index.insert(rep_hash, self.buffer.len() - 1);
             debug_assert!(prev.is_none(), "duplicate representative hash in buffer");
@@ -2229,6 +2374,8 @@ impl PatternFolder {
             let survivor = &mut self.buffer[keep];
             survivor.template = template;
             survivor.absorb(merged);
+            self.candidates
+                .widened(survivor.position, survivor.template.units_key());
             for index in self.group_index.values_mut() {
                 if *index == gone {
                     *index = keep;
@@ -2247,10 +2394,8 @@ impl PatternFolder {
         if host.refugee || guest.refugee {
             return None;
         }
-        let founder = guest.first();
-        let mut founder_units = None;
-        let covered = host.joins_through_slots(founder, &mut founder_units, self.config.threshold)
-            && same_event_words(founder, host.first());
+        let covered = host.takes_founder_of(guest, self.config.threshold)
+            && same_event_words(guest.first(), host.first());
         if !covered {
             return None;
         }
@@ -2327,7 +2472,7 @@ impl PatternFolder {
     ) -> Option<String> {
         let founder = guest.first();
         let joins = self.normalizer.are_similar(founder, host.first())
-            || host.joins_through_slots(founder, &mut None, self.config.threshold);
+            || host.takes_founder_of(guest, self.config.threshold);
         if !joins || !within_plain_word_allowance(founder, host.first()) {
             return None;
         }
@@ -2744,6 +2889,7 @@ impl PatternFolder {
     }
 }
 
+mod candidates;
 mod census;
 mod members;
 mod render;
@@ -2757,7 +2903,7 @@ use members::{Membership, Recording};
 
 use render::{Dispatched, MaskedRollup, Rendered};
 pub use render::{MarkdownEntry, SummaryRequest};
-use template::{Edit, Refused, Template, read_slot_values, slot_affix, unit_spans};
+use template::{Edit, Refused, Template, read_slot_values, slot_affix, unit_spans, unit_texts_key};
 use words::{quoted_words_differ, same_event_words};
 
 #[cfg(test)]

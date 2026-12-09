@@ -1846,10 +1846,12 @@ impl Normalizer {
             SimTokens::Lcs {
                 toks: a,
                 sorted_hashes: ha,
+                presence: pa,
             },
             SimTokens::Lcs {
                 toks: b,
                 sorted_hashes: hb,
+                presence: pb,
             },
         ) = (line1.sim(), line2.sim())
             && !a.is_empty()
@@ -1865,6 +1867,12 @@ impl Normalizer {
             }
 
             let total = (a.len() + b.len()) as f64;
+            let shared_at_most = pa
+                .shared_at_most(ha.len(), *pb)
+                .min(pb.shared_at_most(hb.len(), *pa));
+            if (2.0 * shared_at_most as f64 / total) * 100.0 < threshold {
+                return false;
+            }
             if (2.0 * Self::multiset_intersection(ha, hb) as f64 / total) * 100.0 < threshold {
                 return false;
             }

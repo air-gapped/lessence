@@ -468,10 +468,10 @@ fn a_line_joins_a_group_through_its_slots_only_under_the_same_anchor() {
     let mut group = PatternGroup::new(make_line("mount <VARIES> done", vec![]), 0);
     group.template = Template::widened(group.template().to_string());
     let line = make_line(r#"mount "vol-a" done"#, vec![]);
-    assert!(group.joins_through_slots(&line, &mut None, 83));
+    assert!(group.joins_through_slots(&line, &mut ArrivingUnits::default(), 83));
     let mut elsewhere = line.clone();
     elsewhere.anchor = 7;
-    assert!(!group.joins_through_slots(&elsewhere, &mut None, 83));
+    assert!(!group.joins_through_slots(&elsewhere, &mut ArrivingUnits::default(), 83));
 }
 
 #[test]
@@ -789,4 +789,84 @@ fn a_slot_reads_one_value_and_never_a_key_a_separator_or_a_second_word() {
         "{range_end:<VARIES>; }",
         "a semicolon both values end with stays beside the slot"
     );
+}
+
+#[test]
+fn unit_texts_key_reads_unit_texts_not_separators() {
+    let key = |s: &str| unit_texts_key(s, &unit_spans(s));
+    assert_eq!(key("mount <VARIES> done"), key("mount  <VARIES>   done"));
+    assert_ne!(key("mount <VARIES> done"), key("mount <VARIES> failed"));
+    let template = Template::widened("mount <VARIES> done".to_string());
+    assert_eq!(template.units_key(), key("mount <VARIES> done"));
+    assert_ne!(
+        template.units_key(),
+        Template::widened("umount <VARIES> done".to_string()).units_key()
+    );
+}
+
+#[test]
+fn an_arriving_line_without_quotes_reads_other_units_than_a_template_it_differs_from() {
+    let template = Template::widened("mount <VARIES> done".to_string());
+    let plain = make_line("mount vol-a done", vec![]);
+    let mut arriving = ArrivingUnits::default();
+    assert!(!arriving.read_other_units_than(&plain, &template));
+    assert_eq!(
+        arriving.units_key_without_quotes(&plain),
+        Some(unit_texts_key(
+            plain.normalized(),
+            &unit_spans(plain.normalized())
+        ))
+    );
+    assert!(arriving.read_other_units_than(&plain, &template));
+
+    let same = make_line("mount <VARIES> done", vec![]);
+    let mut arriving = ArrivingUnits::read(&same);
+    assert!(!arriving.read_other_units_than(&same, &template));
+
+    let quoted = make_line(r#"mount "vol-a" done"#, vec![]);
+    let mut arriving = ArrivingUnits::read(&quoted);
+    assert_eq!(arriving.units_key_without_quotes(&quoted), None);
+    assert!(!arriving.read_other_units_than(&quoted, &template));
+}
+
+#[test]
+fn a_quoted_line_with_another_plain_word_does_not_join_through_slots() {
+    let mut group = PatternGroup::new(make_line("mount <VARIES> done", vec![]), 0);
+    group.template = Template::widened(group.template().to_string());
+    let line = make_line(r#"mount "vol-a" failed"#, vec![]);
+    assert!(!group.joins_through_slots(&line, &mut ArrivingUnits::default(), 83));
+    let mut read = ArrivingUnits::read(&line);
+    assert!(!group.joins_through_slots(&line, &mut read, 83));
+}
+
+#[test]
+fn a_host_takes_a_founder_through_its_slots_only_under_the_same_anchor() {
+    let mut host = PatternGroup::new(make_line("mount <VARIES> done", vec![]), 0);
+    host.template = Template::widened(host.template().to_string());
+    let guest = PatternGroup::new(make_line(r#"mount "vol-a" done"#, vec![]), 1);
+    assert!(host.takes_founder_of(&guest, 83));
+    let mut elsewhere = make_line(r#"mount "vol-a" done"#, vec![]);
+    elsewhere.anchor = 7;
+    assert!(!host.takes_founder_of(&PatternGroup::new(elsewhere, 1), 83));
+}
+
+#[test]
+fn the_candidate_index_engages_once_the_groups_pass_its_size() {
+    let mut f = make_folder();
+    let line = |i: usize| {
+        format!(
+            "{} {} {}",
+            distinct_word(3 * i),
+            distinct_word(3 * i + 1),
+            distinct_word(3 * i + 2)
+        )
+    };
+    for i in 0..candidates::GROUPS_BEFORE_INDEXING {
+        f.process_line(&line(i)).unwrap();
+    }
+    assert_eq!(f.buffer.len(), candidates::GROUPS_BEFORE_INDEXING);
+    assert!(!f.candidates.engaged());
+    f.process_line(&line(candidates::GROUPS_BEFORE_INDEXING))
+        .unwrap();
+    assert!(f.candidates.engaged());
 }

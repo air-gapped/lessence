@@ -324,12 +324,41 @@ pub(crate) enum SimTokens {
     Lcs {
         toks: Vec<SimTok>,
         sorted_hashes: Vec<u64>,
+        presence: TokenPresence,
     },
     Multiset {
         lead: [u64; MULTISET_LEAD],
         sorted_hashes: Vec<u64>,
     },
     ByteOverlap,
+}
+
+/// Which of 256 bins a line's token hashes fall in: a cheap upper bound on
+/// how many tokens two lines share, read before the exact count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TokenPresence([u64; 4]);
+
+impl TokenPresence {
+    pub(crate) fn of(hashes: &[u64]) -> Self {
+        let mut bins = [0u64; 4];
+        for &hash in hashes {
+            let bin = (hash >> 56) as usize;
+            bins[bin / 64] |= 1 << (bin % 64);
+        }
+        Self(bins)
+    }
+
+    /// At most how many of `ours` tokens `theirs` holds: a token whose bin
+    /// `theirs` leaves empty is not among them.
+    pub(crate) fn shared_at_most(self, ours: usize, theirs: Self) -> usize {
+        let bins_only_ours: u32 = self
+            .0
+            .iter()
+            .zip(theirs.0)
+            .map(|(mine, their)| (mine & !their).count_ones())
+            .sum();
+        ours - bins_only_ours as usize
+    }
 }
 
 impl SimTokens {
@@ -451,6 +480,7 @@ impl SimTokens {
         let mut sorted_hashes: Vec<u64> = toks.iter().map(|t| t.hash).collect();
         sorted_hashes.sort_unstable();
         SimTokens::Lcs {
+            presence: TokenPresence::of(&sorted_hashes),
             toks,
             sorted_hashes,
         }
@@ -709,6 +739,17 @@ mod similarity_token_boundaries {
             vec![r#"k="a,\"b,c""#, "w"],
             "an odd escaped quote is still one string; the comma stays inside"
         );
+    }
+
+    #[test]
+    fn token_presence_bounds_the_shared_tokens_by_the_bins_only_one_side_fills() {
+        let bin = |b: u64| b << 56;
+        let ours = [bin(0), bin(1), bin(70), bin(200), bin(200)];
+        let theirs = [bin(1), bin(70), bin(255)];
+        let (p, q) = (TokenPresence::of(&ours), TokenPresence::of(&theirs));
+        assert_eq!(p.shared_at_most(ours.len(), q), 3);
+        assert_eq!(q.shared_at_most(theirs.len(), p), 2);
+        assert_eq!(p.shared_at_most(ours.len(), p), ours.len());
     }
 
     #[test]
