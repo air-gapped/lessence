@@ -1449,33 +1449,27 @@ fn apply_edits(template: &mut String, edits: &[Edit]) {
 fn word_unit_spans(s: &str) -> Vec<(usize, usize)> {
     const VALUE_WORDS: usize = 3;
     let mut units: Vec<(usize, usize)> = Vec::with_capacity(16);
-    let mut open: Vec<(usize, usize)> = Vec::new();
-    let close = |units: &mut Vec<(usize, usize)>, open: &mut Vec<(usize, usize)>| {
-        if open.len() <= VALUE_WORDS {
-            let (start, _) = open[0];
-            let (at, len) = open[open.len() - 1];
-            units.push((start, at + len - start));
-        } else {
-            units.extend(open.iter().copied());
+    let mut open = None;
+    let close = |units: &mut Vec<(usize, usize)>, first: usize| {
+        let quoted = &mut units[first..];
+        if quoted.len() <= VALUE_WORDS {
+            let &(at, len) = quoted.last().unwrap();
+            quoted[0].1 = at + len - quoted[0].0;
+            units.truncate(first + 1);
         }
-        open.clear();
     };
     for (at, len, odd_raw_quotes) in crate::patterns::word_spans_with_quote_parity(s) {
-        if open.is_empty() {
-            if odd_raw_quotes {
-                open.push((at, len));
+        units.push((at, len));
+        if odd_raw_quotes {
+            if let Some(first) = open.take() {
+                close(&mut units, first);
             } else {
-                units.push((at, len));
-            }
-        } else {
-            open.push((at, len));
-            if odd_raw_quotes {
-                close(&mut units, &mut open);
+                open = Some(units.len() - 1);
             }
         }
     }
-    if !open.is_empty() {
-        close(&mut units, &mut open);
+    if let Some(first) = open {
+        close(&mut units, first);
     }
     units
 }
@@ -1577,7 +1571,9 @@ pub(super) fn unit_spans(s: &str) -> Vec<(usize, usize)> {
         }
     }
     units = cli_option_units(s, units);
-    units = number_before_bracket_units(s, units);
+    if s.contains('(') {
+        units = number_before_bracket_units(s, units);
+    }
     let mut pci = crate::normalize::pci_addresses(s).peekable();
     if pci.peek().is_none() {
         return units;
@@ -1965,8 +1961,31 @@ mod tests {
     }
 
     #[test]
+    fn short_quoted_runs_share_one_unit_even_when_the_last_is_unclosed() {
+        let s = r#"x y "a b c" "d e f g" "h i"#;
+        let words: Vec<_> = word_unit_spans(s)
+            .into_iter()
+            .map(|(at, len)| &s[at..at + len])
+            .collect();
+        assert_eq!(
+            words,
+            [
+                "x",
+                "y",
+                r#""a b c""#,
+                r#""d"#,
+                "e",
+                "f",
+                r#"g""#,
+                r#""h i"#
+            ]
+        );
+    }
+
+    #[test]
     fn a_number_glued_to_a_bracket_is_a_unit_of_its_own() {
         let s = "port 1(enp3s0f1) up";
+        assert_eq!(unit_spans(s), [(0, 4), (5, 1), (6, 10), (17, 2)]);
         assert_eq!(
             number_before_bracket_units(s, vec![(0, 4), (5, 11), (17, 2)]),
             vec![(0, 4), (5, 1), (6, 10), (17, 2)]
