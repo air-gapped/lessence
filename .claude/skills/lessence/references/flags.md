@@ -220,6 +220,10 @@ When a line carries two clocks, its own is the one a time field holds
 (`time`, `ts`, `timestamp`, `@timestamp`, `@t`, `datetime`, `asctime`);
 otherwise the first stamp on the line.
 
+Compact timestamps such as `20240229235802` (`YYYYMMDDHHMMSS`) carry a year
+and no time zone. The briefing compares them on that clock and keeps the
+digits as written.
+
 Everything computed from the stamps is in the JSON. `time_range.first_seen`
 and `last_seen` are the group's earliest and latest stamp. `time_range.buckets`
 counts members per bucket on the briefing histogram's grid (same
