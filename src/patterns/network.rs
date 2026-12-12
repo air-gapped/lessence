@@ -281,19 +281,36 @@ impl NetworkDetector {
         let mut result = text.to_string();
         let mut tokens = Vec::new();
 
+        let has_colon = text.contains(':');
         if normalize_ips {
-            Self::fold_macs_before_ports_and_sizes_can_split_them(text, &mut result, &mut tokens);
-            Self::fold_ipv4_with_port(&mut result, &mut tokens, normalize_ports);
-            Self::fold_ipv6_literal_with_port(&mut result, &mut tokens, normalize_ports);
+            let may_have_ipv4 = text.matches('.').nth(2).is_some();
+            let may_have_ipv6 = text.matches(':').nth(1).is_some();
+            if may_have_ipv6 {
+                Self::fold_macs_before_ports_and_sizes_can_split_them(
+                    text,
+                    &mut result,
+                    &mut tokens,
+                );
+            }
+            if may_have_ipv4 {
+                Self::fold_ipv4_with_port(&mut result, &mut tokens, normalize_ports);
+            }
+            if text.contains("]:") {
+                Self::fold_ipv6_literal_with_port(&mut result, &mut tokens, normalize_ports);
+            }
             Self::fold_port_after_an_address_tag(&mut result, &mut tokens, normalize_ports);
-            Self::fold_ipv4_mapped_before_ipv4_takes_its_tail(&mut result, &mut tokens);
-            Self::fold_ipv4(&mut result, &mut tokens);
-            Self::fold_ipv6(&mut result, &mut tokens);
+            if may_have_ipv4 {
+                Self::fold_ipv4_mapped_before_ipv4_takes_its_tail(&mut result, &mut tokens);
+                Self::fold_ipv4(&mut result, &mut tokens);
+            }
+            if may_have_ipv6 {
+                Self::fold_ipv6(&mut result, &mut tokens);
+            }
         }
-        if normalize_ports {
+        if normalize_ports && has_colon {
             Self::fold_host_ports(&mut result, &mut tokens);
         }
-        if normalize_fqdns {
+        if normalize_fqdns && text.contains('.') {
             Self::fold_endpoint_names(&mut result, &mut tokens);
         }
 
@@ -638,6 +655,14 @@ impl NetworkDetector {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn address_only_mode_leaves_hostnames_and_their_ports_alone() {
+        let text = "host=demo.example.com:8443";
+        let (result, tokens) = NetworkDetector::detect_and_replace(text, true, false, false);
+        assert_eq!(result, text);
+        assert!(tokens.is_empty());
+    }
 
     #[test]
     fn an_ipv4_address_folds_to_ip() {
