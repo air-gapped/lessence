@@ -147,7 +147,7 @@ Example: `--disable-patterns timestamp,uuid` to keep timestamps and UUIDs litera
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--frame-continuations` | off | Attach indented lines to the record above them, so a stack trace folds as one event instead of one group per frame. |
+| `--frame-continuations` | off | Attach indented lines to the record above them, so a stack trace folds as one event instead of one group per frame. Coverage in `--top` and `--summary` counts records. The `input_lines` statistic still counts physical lines. |
 
 Reach for it when a log carries multi-line records — Python/Java tracebacks,
 `Caused by:` chains, indented YAML — and the fold has split one exception into

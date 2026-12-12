@@ -216,6 +216,30 @@ fn run_stdin(args: &[&str], input: &str) -> (String, String) {
     )
 }
 
+#[test]
+fn framed_coverage_counts_records_but_stats_keep_physical_lines() {
+    let input = "ERROR receipt rejected\n  reason unknown\nERROR receipt rejected\n  reason unknown\nINFO archive ready\n";
+    for (top, coverage) in [("0", 100), ("1", 66)] {
+        for format in ["text", "json"] {
+            let mut args = vec!["--frame-continuations", "--top", top, "--format", format];
+            if format == "text" {
+                args.push("--stats-json");
+            }
+            let (out, err) = run_stdin(&args, input);
+            assert!(
+                err.contains(&format!("covering {coverage}% of input records")),
+                "{format} --top {top}: {err}"
+            );
+            let stream = if format == "json" { out } else { err };
+            let stats: serde_json::Value =
+                serde_json::from_str(stream.lines().last().unwrap()).unwrap();
+            assert_eq!(stats["input_lines"], 5);
+        }
+    }
+    let (_, summary) = run_stdin(&["--frame-continuations", "--summary", "--top", "1"], input);
+    assert!(summary.contains("2 of 3 records"), "{summary}");
+}
+
 fn count_text_groups(s: &str) -> usize {
     s.lines()
         .filter(|l| l.starts_with('[') && l.contains("x]"))

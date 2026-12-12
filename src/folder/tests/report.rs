@@ -715,6 +715,27 @@ fn finish_top_n_coverage_counts_only_the_groups_shown_after_fit() {
 }
 
 #[test]
+fn framed_top_coverage_after_fit_excludes_continuations_from_the_denominator() {
+    let mut f = make_folder();
+    f.config.frame_continuations = true;
+    for line in ["alpha", "alpha", "bravo", "charlie"] {
+        f.process_line(line).unwrap();
+    }
+    f.absorb_ingest_report(
+        &IngestReport {
+            continuation_lines_to_add_back: 6,
+            ..IngestReport::default()
+        },
+        0,
+    );
+    let top = f.finish_top_n(3, Some(2), false).unwrap();
+    assert_eq!(top.fit_truncated, 2);
+    assert_eq!(top.coverage_pct, 50, "two of four records fit");
+    assert_eq!(f.coverage_unit(), "records");
+    assert_eq!(f.stats.total_lines, 10);
+}
+
+#[test]
 fn finish_top_n_summary_cap_classifies_omissions() {
     let mut f = make_folder_json();
     for i in 0..3 {
@@ -1534,7 +1555,7 @@ fn summary_line_truncates_on_multibyte_char_boundary() {
 
 #[test]
 fn coverage_msg_zero_lines() {
-    let msg = PatternFolder::format_coverage_message(0, 0, 0, 0, false);
+    let msg = make_folder().format_coverage_message(0, 0, 0, 0, false);
     assert!(msg.contains("0% coverage"));
 }
 
