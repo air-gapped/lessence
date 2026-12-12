@@ -50,48 +50,46 @@ impl ProcessDetector {
             });
         }
 
-        for (regex, form) in [
-            (&*SYSLOG_PID_TAG, "${tag}[<PID>]:"),
-            (&*LEADING_PID, "[<PID>]"),
-            (&*PID_FIELD, "[pid=<PID>]"),
-        ] {
-            super::fold_matches(&mut result, &mut tokens, regex, |caps| {
-                let pid = Self::likely_pid(&caps["pid"])?;
-                let mut replacement = String::new();
-                caps.expand(form, &mut replacement);
-                Some((Token::Pid(pid), replacement))
+        if result.contains('[') {
+            for (regex, form) in [
+                (&*SYSLOG_PID_TAG, "${tag}[<PID>]:"),
+                (&*LEADING_PID, "[<PID>]"),
+                (&*PID_FIELD, "[pid=<PID>]"),
+            ] {
+                super::fold_matches(&mut result, &mut tokens, regex, |caps| {
+                    let pid = Self::likely_pid(&caps["pid"])?;
+                    let mut replacement = String::new();
+                    caps.expand(form, &mut replacement);
+                    Some((Token::Pid(pid), replacement))
+                });
+            }
+        }
+        if result.contains("pid=") {
+            Self::fold_pids_once(&mut result, &mut tokens, &PID_EQUALS_REGEX, |_| {
+                "pid=<PID>".to_string()
             });
         }
 
-        Self::fold_pids_once(&mut result, &mut tokens, &PID_EQUALS_REGEX, |_| {
-            "pid=<PID>".to_string()
-        });
-
-        for cap in THREAD_ID_REGEX.captures_iter(&result) {
-            let thread_str = cap.get(1).unwrap().as_str();
-            tokens.push(Token::ThreadID(format!("Thread-{thread_str}")));
+        for (prefix, regex, replacement, group) in [
+            ("Thread-", &THREAD_ID_REGEX, "Thread-<TID>", 0usize),
+            ("tid=0x", &TID_HEX_REGEX, "tid=<TID>", 1),
+            ("[thread:", &THREAD_NAME_REGEX, "[thread:<TID>]", 1),
+        ] {
+            if result.contains(prefix) {
+                super::fold_matches(&mut result, &mut tokens, regex, |caps| {
+                    Some((
+                        Token::ThreadID(caps[group].to_string()),
+                        replacement.to_string(),
+                    ))
+                });
+            }
         }
-        result = THREAD_ID_REGEX
-            .replace_all(&result, "Thread-<TID>")
-            .to_string();
 
-        for cap in TID_HEX_REGEX.captures_iter(&result) {
-            let tid_str = cap.get(1).unwrap().as_str();
-            tokens.push(Token::ThreadID(tid_str.to_string()));
+        if result.contains('(') {
+            Self::fold_pids_once(&mut result, &mut tokens, &PROCESS_NAME_PAREN_PID, |caps| {
+                format!("{}(<PID>)", &caps["process"])
+            });
         }
-        result = TID_HEX_REGEX.replace_all(&result, "tid=<TID>").to_string();
-
-        for cap in THREAD_NAME_REGEX.captures_iter(&result) {
-            let thread_name = cap.get(1).unwrap().as_str();
-            tokens.push(Token::ThreadID(thread_name.to_string()));
-        }
-        result = THREAD_NAME_REGEX
-            .replace_all(&result, "[thread:<TID>]")
-            .to_string();
-
-        Self::fold_pids_once(&mut result, &mut tokens, &PROCESS_NAME_PAREN_PID, |caps| {
-            format!("{}(<PID>)", &caps["process"])
-        });
 
         (result, tokens)
     }
@@ -207,6 +205,17 @@ mod tests {
         assert_eq!(result, "[<PID>] Error occurred");
         assert_eq!(tokens.len(), 1);
         assert!(matches!(tokens[0], Token::Pid(12345)));
+    }
+
+    #[test]
+    fn thread_forms_keep_their_values_in_detector_order() {
+        let (text, tokens) =
+            ProcessDetector::detect_and_replace("[thread:render-2] tid=0x1af Thread-17 Thread-23");
+        assert_eq!(text, "[thread:<TID>] tid=<TID> Thread-<TID> Thread-<TID>");
+        assert_eq!(
+            tokens,
+            ["Thread-17", "Thread-23", "0x1af", "render-2"].map(|s| Token::ThreadID(s.to_string()))
+        );
     }
 
     #[test]
