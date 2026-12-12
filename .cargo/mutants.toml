@@ -38,7 +38,7 @@ exclude_re = [
     # lessence-c1p4: one_atom only picks a fast path that returns what the
     # general atoms() path returns for the same words; with its leading !
     # deleted the fast path is never taken and every answer is the same.
-    '^src/folder/words\.rs:661:5: delete ! in one_atom$',
+    '^src/folder/words\.rs:659:5: delete ! in one_atom$',
     # The same proof for one_atom returning false: every caller then takes the
     # general atoms() path, which answers the same for a one-atom word.
     'replace one_atom -> bool with false$',
@@ -104,10 +104,10 @@ exclude_re = [
 
     # lessence-e8v: at a mismatch the current LCS cell is max(down, right).
     # down >= max(down, right) and down >= right choose the same branch.
-    '^src/folder/template\.rs:318:54: replace \+ with \* in align_exact$',
+    '^src/folder/template\.rs:312:54: replace \+ with \* in align_exact$',
     # An opening quote and an option's leading dash cannot occupy the same
     # byte, so option.start() == opening_quote is impossible.
-    '^src/folder/template\.rs:1500:85: replace < with <= in cli_option_units$',
+    '^src/folder/template\.rs:1494:85: replace < with <= in cli_option_units$',
 
     # --- lessence-e8v: non-folder equivalents, measured MISSED on 4029625
     # (evidence: /var/tmp/lessence-claude-nonfolder/mutants.out) and excluded

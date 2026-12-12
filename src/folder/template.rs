@@ -262,25 +262,19 @@ fn alignable(left: usize, right: usize) -> bool {
         || left.abs_diff(right) <= ALIGN_BAND
 }
 
-/// Two lines read as word units, with the alignment of the first's units
-/// onto the second's; None when their lengths are too far apart to align.
-pub(super) fn aligned_word_units<'a, 'b>(
+/// Keep the same length limits as template alignment, even when comparing by membership.
+pub(super) fn comparable_word_units<'a, 'b>(
     a: &'a str,
     b: &'b str,
-) -> Option<(Vec<&'a str>, Vec<&'b str>, Vec<Option<usize>>)> {
-    let ua: Vec<&str> = word_unit_spans(a)
-        .into_iter()
-        .map(|(at, len)| &a[at..at + len])
-        .collect();
-    let ub: Vec<&str> = word_unit_spans(b)
-        .into_iter()
-        .map(|(at, len)| &b[at..at + len])
-        .collect();
-    if !alignable(ua.len(), ub.len()) {
-        return None;
+) -> Option<(Vec<&'a str>, Vec<&'b str>)> {
+    fn units(s: &str) -> Vec<&str> {
+        word_unit_spans(s)
+            .into_iter()
+            .map(|(at, len)| &s[at..at + len])
+            .collect()
     }
-    let aligned = align_words(&ua, &ub);
-    Some((ua, ub, aligned))
+    let (ua, ub) = (units(a), units(b));
+    alignable(ua.len(), ub.len()).then_some((ua, ub))
 }
 
 fn align_words(left: &[&str], right: &[&str]) -> Vec<Option<usize>> {

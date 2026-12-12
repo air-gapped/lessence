@@ -4,7 +4,7 @@
 //! (`event_words_differ`) and the word families (`word_seats`) both read a
 //! line through `EventWords`, so the two cannot disagree on what a word is.
 
-use super::template::aligned_word_units;
+use super::template::comparable_word_units;
 use crate::patterns::{LogLine, Token};
 
 /// A line read into its event words: the text the word test reads
@@ -99,8 +99,8 @@ impl<'a> Spot<'a> {
 
 /// Whether two lines of as many words hold, at one atom, two different
 /// words (`Spot::says_other_words`). Lines of other lengths are left to
-/// `line_word_diffs`, which aligns them: read by position, an inserted
-/// value would set every later word against its neighbour.
+/// `line_word_diffs`. An inserted value would otherwise set every later
+/// word against its neighbour.
 fn event_words_differ(a: &LogLine, b: &LogLine) -> bool {
     let (xs, ys) = (EventWords::of(a).spots(), EventWords::of(b).spots());
     xs.clone().count() == ys.clone().count() && xs.zip(ys).any(|(x, y)| x.says_other_words(y))
@@ -147,6 +147,10 @@ pub(super) fn line_word_diffs(a: &LogLine, b: &LogLine) -> Option<usize> {
     })
 }
 
+/// At equal lengths we compare by position. At unequal lengths the template
+/// alignment only pairs identical units. Every word in such a pair is already
+/// present on both sides, so the count of units with a new word is independent
+/// of which identical units the alignment pairs.
 fn plain_word_diffs_valued(a: &str, b: &str, value: &dyn Fn(&str) -> bool) -> Option<usize> {
     let mark = |w: &str| !w.bytes().any(|b| b.is_ascii_alphanumeric());
     let numbers_differ = |x: &str, y: &str| {
@@ -166,7 +170,7 @@ fn plain_word_diffs_valued(a: &str, b: &str, value: &dyn Fn(&str) -> bool) -> Op
             atoms(x).iter().any(|atom| is_word(atom))
         }
     };
-    let (ua, ub, aligned) = aligned_word_units(a, b)?;
+    let (ua, ub) = comparable_word_units(a, b)?;
     let unit_diffs = |x: &str, y: &str| -> usize {
         let xs: Vec<&str> = x.split_whitespace().collect();
         let ys: Vec<&str> = y.split_whitespace().collect();
@@ -181,34 +185,28 @@ fn plain_word_diffs_valued(a: &str, b: &str, value: &dyn Fn(&str) -> bool) -> Op
         }
         d
     };
-    let lone_unit = |u: &str, other: &[&str]| {
-        u.split_whitespace()
-            .any(|w| lone(w) && !other.iter().any(|o| o.split_whitespace().any(|x| x == w)))
-    };
-    let mut matched_b = vec![false; ub.len()];
-    let mut diffs = 0;
-    for (i, &x) in ua.iter().enumerate() {
-        match aligned[i] {
-            Some(j) => {
-                matched_b[j] = true;
-                if x != ub[j] {
-                    if component_names_differ(x, ub[j]) {
-                        return None;
-                    }
-                    diffs += unit_diffs(x, ub[j]);
+    if ua.len() == ub.len() {
+        let mut diffs = 0;
+        for (x, y) in ua.into_iter().zip(ub) {
+            if x != y {
+                if component_names_differ(x, y) {
+                    return None;
                 }
+                diffs += unit_diffs(x, y);
             }
-            None if lone_unit(x, &ub) => diffs += 1,
-            None => {}
         }
+        return Some(diffs);
     }
-    Some(
-        diffs
-            + ub.iter()
-                .zip(&matched_b)
-                .filter(|(u, m)| !**m && lone_unit(u, &ua))
-                .count(),
-    )
+
+    let lone_units = |units: &[&str], other: &[&str]| {
+        let mut words = ahash::AHashSet::with_capacity(other.len());
+        words.extend(other.iter().flat_map(|u| u.split_whitespace()));
+        units
+            .iter()
+            .filter(|u| u.split_whitespace().any(|w| !words.contains(w) && lone(w)))
+            .count()
+    };
+    Some(lone_units(&ua, &ub) + lone_units(&ub, &ua))
 }
 
 fn named_component(w: &str) -> Option<(&str, &str)> {
@@ -1770,6 +1768,26 @@ mod tests {
         assert_eq!(
             plain_word_diffs("Fork CoW for RDB", "Fork CoW for AOF rewrite"),
             Some(3)
+        );
+    }
+
+    #[test]
+    fn several_new_words_in_one_added_unit_count_once() {
+        let with_note = r#"x "first second third" y"#;
+        assert_eq!(plain_word_diffs("x y", with_note), Some(1));
+        assert_eq!(plain_word_diffs(with_note, "x y"), Some(1));
+    }
+
+    #[test]
+    fn a_repeated_word_inside_another_unit_counts_only_as_a_whole_word() {
+        let quoted = r#"a "go ready now" b"#;
+        assert_eq!(
+            plain_word_diffs(quoted, r#"a "go ready now" b ready"#),
+            Some(0)
+        );
+        assert_eq!(
+            plain_word_diffs(quoted, r#"a "go ready now" b read"#),
+            Some(1)
         );
     }
 
