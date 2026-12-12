@@ -16,24 +16,19 @@ fn hex_run(width: impl std::fmt::Display) -> Regex {
     Regex::new(&format!(r"\b[a-fA-F0-9]{{{width}}}\b")).unwrap()
 }
 
-static FIXED_HEX_WIDTHS_LONGEST_FIRST: LazyLock<Vec<(Regex, HashType)>> = LazyLock::new(|| {
-    let mut widths = vec![
-        (SHA512_HEX_LEN, HashType::SHA512),
-        (SHA256_HEX_LEN, HashType::SHA256),
-        (SHA1_HEX_LEN, HashType::SHA1),
-        (MD5_HEX_LEN, HashType::MD5),
-    ];
-    widths.extend(
-        GENERIC_HEX_WIDTHS
-            .iter()
-            .map(|&len| (len, HashType::Generic { len })),
-    );
-    widths.sort_by_key(|&(width, _)| std::cmp::Reverse(width));
-    widths
-        .into_iter()
-        .map(|(width, kind)| (hex_run(width), kind))
-        .collect()
-});
+static FIXED_HEX_RUN: LazyLock<Regex> =
+    LazyLock::new(|| hex_run(format!("{},", GENERIC_HEX_WIDTHS[0])));
+
+fn fixed_kind(len: usize) -> Option<HashType> {
+    match len {
+        SHA512_HEX_LEN => Some(HashType::SHA512),
+        SHA256_HEX_LEN => Some(HashType::SHA256),
+        SHA1_HEX_LEN => Some(HashType::SHA1),
+        MD5_HEX_LEN => Some(HashType::MD5),
+        _ if GENERIC_HEX_WIDTHS.contains(&len) => Some(HashType::Generic { len }),
+        _ => None,
+    }
+}
 
 static DEVICE_TREE_NODE_ADDR: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b(?P<addr>[0-9a-f]{8})(?P<node>\.[a-z])").unwrap());
@@ -125,23 +120,27 @@ impl HashDetector {
             })
         });
 
-        let ssh_md5 = (&*SSH_MD5_FINGERPRINT, HashType::MD5);
-        let fixed_widths = FIXED_HEX_WIDTHS_LONGEST_FIRST
-            .iter()
-            .map(|(r, k)| (r, k.clone()));
-        for (regex, hash_type) in std::iter::once(ssh_md5).chain(fixed_widths) {
-            super::fold_matches(&mut result, &mut tokens, regex, |caps| {
-                let m = &caps[0];
-                let longer_chain =
-                    caps.name("pair_before").is_some() || caps.name("pair_after").is_some();
-                (!longer_chain && !Self::is_number(m)).then(|| {
-                    (
-                        Token::Hash(hash_type.clone(), m.to_string()),
-                        "<HASH>".to_string(),
-                    )
-                })
-            });
-        }
+        super::fold_matches(&mut result, &mut tokens, &SSH_MD5_FINGERPRINT, |caps| {
+            let longer_chain =
+                caps.name("pair_before").is_some() || caps.name("pair_after").is_some();
+            (!longer_chain).then(|| {
+                (
+                    Token::Hash(HashType::MD5, caps[0].to_string()),
+                    "<HASH>".to_string(),
+                )
+            })
+        });
+
+        let first = tokens.len();
+        super::fold_matches(&mut result, &mut tokens, &FIXED_HEX_RUN, |caps| {
+            let m = &caps[0];
+            let kind = fixed_kind(m.len())?;
+            (!Self::is_number(m)).then(|| (Token::Hash(kind, m.to_string()), "<HASH>".to_string()))
+        });
+        tokens[first..].sort_by_key(|token| match token {
+            Token::Hash(_, value) => std::cmp::Reverse(value.len()),
+            _ => unreachable!(),
+        });
 
         super::fold_matches(&mut result, &mut tokens, &DEVICE_TREE_NODE_ADDR, |caps| {
             Some((
@@ -389,17 +388,41 @@ mod tests {
 
     #[test]
     fn the_fixed_widths_run_longest_first() {
-        let widths: Vec<usize> = FIXED_HEX_WIDTHS_LONGEST_FIRST
+        let text = [16, 24, 32, 40, 48, 56, 64, 128]
+            .map(|width| "a".repeat(width))
+            .join(" ");
+        let (_, tokens) = HashDetector::detect_and_replace(&text);
+        let widths: Vec<usize> = tokens
             .iter()
-            .map(|(_, kind)| match kind {
-                HashType::MD5 => MD5_HEX_LEN,
-                HashType::SHA1 => SHA1_HEX_LEN,
-                HashType::SHA256 => SHA256_HEX_LEN,
-                HashType::SHA512 => SHA512_HEX_LEN,
-                HashType::Generic { len } => *len,
+            .map(|token| match token {
+                Token::Hash(HashType::MD5, _) => MD5_HEX_LEN,
+                Token::Hash(HashType::SHA1, _) => SHA1_HEX_LEN,
+                Token::Hash(HashType::SHA256, _) => SHA256_HEX_LEN,
+                Token::Hash(HashType::SHA512, _) => SHA512_HEX_LEN,
+                Token::Hash(HashType::Generic { len }, _) => *len,
+                _ => panic!("expected a hash"),
             })
             .collect();
         assert_eq!(widths, [128, 64, 56, 48, 40, 32, 24, 16]);
+    }
+
+    #[test]
+    fn fixed_hashes_keep_ties_in_input_order_and_leave_other_widths_for_later() {
+        let first = "b".repeat(16);
+        let second = "a".repeat(16);
+        let longer = "d".repeat(32);
+        let other = "e".repeat(17);
+        let text = format!("{first} {other} {longer} {second}");
+        let (normalized, tokens) = HashDetector::detect_and_replace(&text);
+        assert_eq!(normalized, format!("<HASH> {other} <HASH> <HASH>"));
+        assert_eq!(
+            tokens,
+            [
+                Token::Hash(HashType::MD5, longer),
+                Token::Hash(HashType::Generic { len: 16 }, first),
+                Token::Hash(HashType::Generic { len: 16 }, second),
+            ]
+        );
     }
 
     #[test]
