@@ -129,24 +129,28 @@ impl Candidates {
             }
         }
         let mut positions = Vec::new();
-        let mut rarest: Vec<(usize, u64, usize)> = Vec::with_capacity(distinct.len());
-        for &size in &self.founder_sizes {
-            let Some(may_miss) = most_tokens_missed(tokens.len(), size, threshold) else {
+        let mut rarest = Vec::with_capacity(distinct.len());
+        'sizes: for &size in &self.founder_sizes {
+            let Some(mut may_miss) = most_tokens_missed(tokens.len(), size, threshold) else {
                 continue;
             };
             rarest.clear();
-            rarest.extend(distinct.iter().map(|&(token, count)| {
-                let holders = self.by_token.get(&(size, token)).map_or(0, Vec::len);
-                (holders, token, count)
-            }));
-            rarest.sort_unstable();
-            let mut to_cover = may_miss + 1;
-            for &(_, token, count) in &rarest {
-                if to_cover == 0 {
+            for &(token, count) in &distinct {
+                if let Some(holders) = self.by_token.get(&(size, token)) {
+                    rarest.push((holders, count));
+                } else if count > may_miss {
+                    continue 'sizes;
+                } else {
+                    may_miss -= count;
+                }
+            }
+            rarest.sort_by_key(|(holders, _)| holders.len());
+            for &(holders, count) in &rarest {
+                positions.extend_from_slice(holders);
+                if count > may_miss {
                     break;
                 }
-                positions.extend(self.by_token.get(&(size, token)).into_iter().flatten());
-                to_cover = to_cover.saturating_sub(count);
+                may_miss -= count;
             }
         }
         positions
@@ -260,6 +264,17 @@ mod tests {
         candidates.found(7, &line_of(&[2, 3, 4, 5, 6, 7, 8, 9, 70, 71]));
         let line = line_of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
         assert_eq!(sharing(&candidates, &line), vec![1, 4]);
+    }
+
+    #[test]
+    fn missing_tokens_use_up_the_allowance_before_the_rarest_hit() {
+        let mut candidates = engaged();
+        candidates.found(3, &line_of(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
+        candidates.found(8, &line_of(&[2, 3, 4, 5, 6, 7, 8, 9, 11, 12]));
+        let one = line_of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        let two = line_of(&[0, 0, 2, 3, 4, 5, 6, 7, 8, 9]);
+        assert_eq!(sharing(&candidates, &one), vec![3]);
+        assert!(sharing(&candidates, &two).is_empty());
     }
 
     #[test]
