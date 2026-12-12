@@ -639,6 +639,31 @@ pub(crate) static EVENT_OBJECT_META: std::sync::LazyLock<regex::Regex> =
             .expect("Failed to compile event object regex")
     });
 
+/// Use whole matches when the detector needs no capture groups. A rejected
+/// candidate remains in the next untouched slice of the input.
+pub(crate) fn fold_whole_matches<R: AsRef<str>>(
+    text: &mut String,
+    tokens: &mut Vec<Token>,
+    regex: &regex::Regex,
+    recognise: impl Fn(&str, regex::Match<'_>) -> Option<(Token, R)>,
+) {
+    let mut rewritten = None;
+    let mut copied = 0;
+    for m in regex.find_iter(text) {
+        if let Some((token, replacement)) = recognise(text, m) {
+            let out = rewritten.get_or_insert_with(|| String::with_capacity(text.len()));
+            out.push_str(&text[copied..m.start()]);
+            out.push_str(replacement.as_ref());
+            copied = m.end();
+            tokens.push(token);
+        }
+    }
+    if let Some(mut out) = rewritten {
+        out.push_str(&text[copied..]);
+        *text = out;
+    }
+}
+
 pub(crate) fn fold_matches(
     text: &mut String,
     tokens: &mut Vec<Token>,

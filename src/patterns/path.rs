@@ -6,10 +6,7 @@ use super::Token;
 const PATH_SEGMENT_CHAR: &str = r"a-zA-Z0-9_.\-~";
 
 static FILE_PATH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(
-        r"(/[{PATH_SEGMENT_CHAR}/]+(?:\.[a-zA-Z0-9]+)?(?:/[{PATH_SEGMENT_CHAR}]*)*/?)"
-    ))
-    .expect("Failed to compile file path regex")
+    Regex::new(&format!(r"/[{PATH_SEGMENT_CHAR}/]+")).expect("Failed to compile file path regex")
 });
 
 static RELATIVE_PATH_CANDIDATE: LazyLock<Regex> = LazyLock::new(|| {
@@ -18,7 +15,7 @@ static RELATIVE_PATH_CANDIDATE: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 static URL_PATH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"((?:/[a-zA-Z0-9_.\-~%]*)+(?:\?[a-zA-Z0-9_.\-~%&=]*)?(?:#[a-zA-Z0-9_.\-~%]*)?)")
+    Regex::new(r"(?:/[a-zA-Z0-9_.\-~%]*)+(?:\?[a-zA-Z0-9_.\-~%&=]*)?(?:#[a-zA-Z0-9_.\-~%]*)?")
         .expect("Failed to compile URL path regex")
 });
 
@@ -29,8 +26,7 @@ static FULL_URL: LazyLock<Regex> = LazyLock::new(|| {
 const SENTENCE_PUNCTUATION_AFTER_A_URL: [char; 6] = [')', ']', ',', '.', ';', '\''];
 
 static WINDOWS_PATH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"([A-Za-z]:\\[a-zA-Z0-9_.\-\\]+(?:\\[a-zA-Z0-9_.\-]*)*\\?)")
-        .expect("Failed to compile Windows path regex")
+    Regex::new(r"[A-Za-z]:\\[a-zA-Z0-9_.\-\\]+").expect("Failed to compile Windows path regex")
 });
 
 static QUERY_PARAMS: LazyLock<Regex> = LazyLock::new(|| {
@@ -168,21 +164,13 @@ impl PathDetector {
         tokens: &mut Vec<Token>,
         tag: Option<SyslogProgramTag>,
     ) {
-        let folded = FILE_PATH.replace_all(result, |caps: &regex::Captures| {
-            let path = caps.get(1).unwrap().as_str();
-            if Self::is_likely_file_path(path)
-                && !Self::is_glued_to_word(result, &caps.get(0).unwrap())
-                && !Self::in_syslog_tag(tag, &caps.get(0).unwrap())
-            {
-                tokens.push(Token::Path(path.to_string()));
-                "<PATH>".to_string()
-            } else {
-                caps[0].to_string()
-            }
+        super::fold_whole_matches(result, tokens, &FILE_PATH, |line, m| {
+            let path = m.as_str();
+            (Self::is_likely_file_path(path)
+                && !Self::is_glued_to_word(line, &m)
+                && !Self::in_syslog_tag(tag, &m))
+            .then(|| (Token::Path(path.to_string()), "<PATH>"))
         });
-        if let std::borrow::Cow::Owned(s) = folded {
-            *result = s;
-        }
     }
 
     fn fold_relative_paths(
@@ -190,18 +178,10 @@ impl PathDetector {
         tokens: &mut Vec<Token>,
         tag: Option<SyslogProgramTag>,
     ) {
-        let folded = RELATIVE_PATH_CANDIDATE.replace_all(result, |caps: &regex::Captures| {
-            let m = caps.get(0).unwrap();
-            if Self::is_relative_path(result, &m) && !Self::in_syslog_tag(tag, &m) {
-                tokens.push(Token::Path(m.as_str().to_string()));
-                "<PATH>".to_string()
-            } else {
-                m.as_str().to_string()
-            }
+        super::fold_whole_matches(result, tokens, &RELATIVE_PATH_CANDIDATE, |line, m| {
+            (Self::is_relative_path(line, &m) && !Self::in_syslog_tag(tag, &m))
+                .then(|| (Token::Path(m.as_str().to_string()), "<PATH>"))
         });
-        if let std::borrow::Cow::Owned(s) = folded {
-            *result = s;
-        }
     }
 
     fn fold_windows_paths(
@@ -209,33 +189,24 @@ impl PathDetector {
         tokens: &mut Vec<Token>,
         _: Option<SyslogProgramTag>,
     ) {
-        let folded = WINDOWS_PATH.replace_all(result, |caps: &regex::Captures| {
-            let path = caps.get(1).unwrap().as_str();
-            tokens.push(Token::Path(path.to_string()));
-            "<PATH>".to_string()
+        super::fold_whole_matches(result, tokens, &WINDOWS_PATH, |_, m| {
+            Some((Token::Path(m.as_str().to_string()), "<PATH>"))
         });
-        if let std::borrow::Cow::Owned(s) = folded {
-            *result = s;
-        }
     }
 
     fn fold_url_paths(result: &mut String, tokens: &mut Vec<Token>, tag: Option<SyslogProgramTag>) {
-        let folded = URL_PATH.replace_all(result, |caps: &regex::Captures| {
-            let path = caps.get(1).unwrap().as_str();
-            if Self::is_likely_url_path(path)
-                && !Self::is_glued_to_word(result, &caps.get(0).unwrap())
-                && !Self::in_syslog_tag(tag, &caps.get(0).unwrap())
-            {
-                let normalized = Self::normalize_url_path(path);
-                tokens.push(Token::Path(path.to_string()));
-                normalized
-            } else {
-                caps[0].to_string()
-            }
+        super::fold_whole_matches(result, tokens, &URL_PATH, |line, m| {
+            let path = m.as_str();
+            (Self::is_likely_url_path(path)
+                && !Self::is_glued_to_word(line, &m)
+                && !Self::in_syslog_tag(tag, &m))
+            .then(|| {
+                (
+                    Token::Path(path.to_string()),
+                    Self::normalize_url_path(path),
+                )
+            })
         });
-        if let std::borrow::Cow::Owned(s) = folded {
-            *result = s;
-        }
     }
 
     fn has_multiple_segments(path: &str) -> bool {
@@ -651,6 +622,21 @@ mod tests {
         assert!(
             result.contains("/health"),
             "health should be preserved, got: {result}"
+        );
+    }
+
+    #[test]
+    fn rejected_slashes_stay_between_whole_paths_and_tokens_keep_pass_order() {
+        let line = r"read C:\logs\api.txt /a//b.log HTTP/1.1 /x/y/ done";
+        let (shown, tokens) = PathDetector::detect_and_replace(line);
+        assert_eq!(shown, "read <PATH> <PATH> HTTP/1.1 <PATH> done");
+        assert_eq!(
+            tokens,
+            [
+                Token::Path("/a//b.log".into()),
+                Token::Path("/x/y/".into()),
+                Token::Path(r"C:\logs\api.txt".into()),
+            ]
         );
     }
 
