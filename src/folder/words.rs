@@ -172,18 +172,17 @@ fn plain_word_diffs_valued(a: &str, b: &str, value: &dyn Fn(&str) -> bool) -> Op
     };
     let (ua, ub) = comparable_word_units(a, b)?;
     let unit_diffs = |x: &str, y: &str| -> usize {
-        let xs: Vec<&str> = x.split_whitespace().collect();
-        let ys: Vec<&str> = y.split_whitespace().collect();
-        let n = xs.len().min(ys.len());
-        let mut d = xs
-            .iter()
-            .zip(&ys)
-            .filter(|(p, q)| p != q && differs(p, q))
-            .count();
-        if xs.len() != ys.len() {
-            d += usize::from(xs[n..].iter().chain(&ys[n..]).any(|w| lone(w)));
+        let mut xs = x.split_whitespace();
+        let mut ys = y.split_whitespace();
+        let mut diffs = 0;
+        loop {
+            match (xs.next(), ys.next()) {
+                (Some(p), Some(q)) => diffs += usize::from(p != q && differs(p, q)),
+                (None, None) => return diffs,
+                (Some(w), None) => return diffs + usize::from(lone(w) || xs.any(lone)),
+                (None, Some(w)) => return diffs + usize::from(lone(w) || ys.any(lone)),
+            }
         }
-        d
     };
     if ua.len() == ub.len() {
         let mut diffs = 0;
@@ -1764,6 +1763,7 @@ mod tests {
         assert_eq!(plain_word_diffs("p q", "p q q"), Some(0));
         assert_eq!(plain_word_diffs("p q", "p q r"), Some(1));
         assert_eq!(plain_word_diffs(r#"m="a b""#, r#"m="a b c""#), Some(1));
+        assert_eq!(plain_word_diffs(r#"m="a b c""#, r#"m="a b""#), Some(1));
         assert_eq!(plain_word_diffs(r#"m="a b""#, r#"m="a c""#), Some(1));
         assert_eq!(
             plain_word_diffs("Fork CoW for RDB", "Fork CoW for AOF rewrite"),
