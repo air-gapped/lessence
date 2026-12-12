@@ -182,16 +182,19 @@ impl DurationDetector {
 
     fn fold_iso_durations(result: &mut String, tokens: &mut Vec<Token>) {
         if Self::has_iso_duration_indicators(result) {
-            for found in ISO_DURATION_REGEX.find_iter(result) {
-                tokens.push(Token::Duration(found.as_str().to_string()));
-            }
-            *result = ISO_DURATION_REGEX
-                .replace_all(result, "<DURATION>")
-                .to_string();
+            super::fold_matches(result, tokens, &ISO_DURATION_REGEX, |caps| {
+                Some((
+                    Token::Duration(caps[0].to_string()),
+                    "<DURATION>".to_string(),
+                ))
+            });
         }
     }
 
     fn fold_duration_fields_keeping_their_key(result: &mut String, tokens: &mut Vec<Token>) {
+        if !result.contains("uration=") {
+            return;
+        }
         super::fold_matches(result, tokens, &K8S_DURATION_FIELD_REGEX, |caps| {
             let key = caps.get(1).unwrap().as_str();
             let value = caps.get(2).unwrap().as_str();
@@ -229,37 +232,38 @@ impl DurationDetector {
 
     fn fold_registered_http_statuses(result: &mut String, tokens: &mut Vec<Token>) {
         let source: &str = result;
-        let folded = HTTP_STATUS_REGEX
-            .replace_all(source, |caps: &Captures| {
-                let full = caps.get(0).unwrap();
-                let code = caps.get(1).unwrap();
-                let rest = &source[full.end()..];
-                if rest.starts_with('%')
-                    || rest.starts_with('.') && rest[1..].starts_with(|c: char| c.is_ascii_digit())
-                {
-                    return full.as_str().to_string();
-                }
-                let Some(status_code) = code
-                    .as_str()
-                    .parse::<u16>()
-                    .ok()
-                    .filter(|c| Self::is_registered_http_status(*c))
-                else {
-                    return full.as_str().to_string();
-                };
-                tokens.push(Token::HttpStatus(status_code));
-                let context_ending_at_the_code = &full.as_str()[..code.start() - full.start()];
-                format!("{context_ending_at_the_code}<HTTP_STATUS>")
-            })
-            .to_string();
-        *result = folded;
+        let folded = HTTP_STATUS_REGEX.replace_all(source, |caps: &Captures| {
+            let full = caps.get(0).unwrap();
+            let code = caps.get(1).unwrap();
+            let rest = &source[full.end()..];
+            if rest.starts_with('%')
+                || rest.starts_with('.') && rest[1..].starts_with(|c: char| c.is_ascii_digit())
+            {
+                return full.as_str().to_string();
+            }
+            let Some(status_code) = code
+                .as_str()
+                .parse::<u16>()
+                .ok()
+                .filter(|c| Self::is_registered_http_status(*c))
+            else {
+                return full.as_str().to_string();
+            };
+            tokens.push(Token::HttpStatus(status_code));
+            let context_ending_at_the_code = &full.as_str()[..code.start() - full.start()];
+            format!("{context_ending_at_the_code}<HTTP_STATUS>")
+        });
+        if let std::borrow::Cow::Owned(s) = folded {
+            *result = s;
+        }
     }
 
     fn fold_percentages(result: &mut String, tokens: &mut Vec<Token>) {
-        for found in PERCENTAGE_REGEX.find_iter(result) {
-            tokens.push(Token::Number(found.as_str().to_string()));
+        if result.contains('%') {
+            super::fold_matches(result, tokens, &PERCENTAGE_REGEX, |caps| {
+                Some((Token::Number(caps[0].to_string()), "<PCT>".to_string()))
+            });
         }
-        *result = PERCENTAGE_REGEX.replace_all(result, "<PCT>").to_string();
     }
 
     fn fold_unless(
@@ -285,6 +289,9 @@ impl DurationDetector {
     }
 
     fn fold_decimals_except_versions(result: &mut String, tokens: &mut Vec<Token>) {
+        if !result.contains('.') {
+            return;
+        }
         Self::fold_unless(
             result,
             tokens,
@@ -307,6 +314,9 @@ impl DurationDetector {
     }
 
     fn fold_json_field_integers_and_audit_sequences(result: &mut String, tokens: &mut Vec<Token>) {
+        if !result.contains(':') {
+            return;
+        }
         super::fold_matches(result, tokens, &JSON_FIELD_INTEGER_REGEX, |caps| {
             let key = caps.get(1).unwrap().as_str();
             let value = caps.get(2).unwrap().as_str();
@@ -864,6 +874,26 @@ mod dashed_tuple_dotted_version_iso_edges {
         let (result, _) = DurationDetector::detect_and_replace("waited 1.5m");
         assert!(!result.contains("<DURATION>"), "{result}");
         assert!(result.contains("1.5m"), "{result}");
+    }
+
+    #[test]
+    fn mixed_measurements_keep_pass_order_and_status_punctuation() {
+        let (shown, tokens) =
+            DurationDetector::detect_and_replace("20% in PT1H, status 404. 12.5% in PT2M");
+        assert_eq!(
+            shown,
+            "<PCT> in <DURATION>, status <HTTP_STATUS>. <PCT> in <DURATION>"
+        );
+        assert!(matches!(
+            tokens.as_slice(),
+            [
+                Token::Duration(a),
+                Token::Duration(b),
+                Token::HttpStatus(404),
+                Token::Number(c),
+                Token::Number(d)
+            ] if a == "PT1H" && b == "PT2M" && c == "20%" && d == "12.5%"
+        ));
     }
 
     #[test]
