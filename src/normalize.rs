@@ -194,7 +194,7 @@ static DETECTOR_ORDER: &[DetectorEntry] = &[
         ],
         enabled: |c| c.normalize_kubernetes,
         only_when: None,
-        prefilter: None,
+        prefilter: Some(|_, _, s| KubernetesDetector::may_match(s)),
         run: |_, s| KubernetesDetector::detect_and_replace(s),
     },
     DetectorEntry {

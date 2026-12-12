@@ -4,20 +4,15 @@ use std::sync::LazyLock;
 
 const DNS_LABEL: &str = "[a-z0-9](?:[a-z0-9-]*[a-z0-9])?";
 
-static NS_REGEXES: LazyLock<[Regex; 5]> = LazyLock::new(|| {
-    let namespace_field_upper = format!("Namespace:({DNS_LABEL})");
-    let namespace_field = format!("namespace:({DNS_LABEL})");
-    let pod_slash_ref = format!("pod ({DNS_LABEL})/");
-    let klog_pod_ref = format!(r#"pod="({DNS_LABEL})/"#);
-    let kubelet_container_ref = format!(r"pod=[^\s_]+_({DNS_LABEL})\(");
+static NS_REGEXES: LazyLock<[(&str, Regex); 5]> = LazyLock::new(|| {
     [
-        namespace_field_upper,
-        namespace_field,
-        pod_slash_ref,
-        klog_pod_ref,
-        kubelet_container_ref,
+        ("Namespace:", format!("({DNS_LABEL})")),
+        ("namespace:", format!("({DNS_LABEL})")),
+        ("pod ", format!("({DNS_LABEL})/")),
+        (r#"pod=""#, format!("({DNS_LABEL})/")),
+        ("pod=", format!(r"[^\s_]+_({DNS_LABEL})\(")),
     ]
-    .map(|pattern| Regex::new(&pattern).unwrap())
+    .map(|(marker, rest)| (marker, Regex::new(&format!("{marker}{rest}")).unwrap()))
 });
 
 static VOLUME_REGEXES: LazyLock<[Regex; 3]> = LazyLock::new(|| {
@@ -31,11 +26,22 @@ static VOLUME_REGEXES: LazyLock<[Regex; 3]> = LazyLock::new(|| {
 static PLUGIN_REGEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"plugin type="([^"]+)""#).unwrap());
 
-static POD_REGEXES: LazyLock<[Regex; 3]> = LazyLock::new(|| {
-    let name_field = format!(r"\bName:(?P<pod>{DNS_LABEL}-[a-z0-9]+)");
-    let pod_slash_ref = format!("pod ({DNS_LABEL})/(?P<pod>(?:[a-z0-9-]|<[A-Z_]+>)+)");
-    let klog_pod_ref = format!(r#"pod="({DNS_LABEL})/(?P<pod>[^"]+)""#);
-    [name_field, pod_slash_ref, klog_pod_ref].map(|pattern| Regex::new(&pattern).unwrap())
+static POD_REGEXES: LazyLock<[(&str, Regex); 3]> = LazyLock::new(|| {
+    [
+        (r"\b", "Name:", format!(r"(?P<pod>{DNS_LABEL}-[a-z0-9]+)")),
+        (
+            "",
+            "pod ",
+            format!("({DNS_LABEL})/(?P<pod>(?:[a-z0-9-]|<[A-Z_]+>)+)"),
+        ),
+        ("", r#"pod=""#, format!(r#"({DNS_LABEL})/(?P<pod>[^"]+)""#)),
+    ]
+    .map(|(boundary, marker, rest)| {
+        (
+            marker,
+            Regex::new(&format!("{boundary}{marker}{rest}")).unwrap(),
+        )
+    })
 });
 
 static GROUP_VERSION_REGEX: LazyLock<Regex> = LazyLock::new(|| {
@@ -64,6 +70,13 @@ static NAME_FIELD_REGEXES: LazyLock<[(&str, Regex); 4]> = LazyLock::new(|| {
 pub struct KubernetesDetector;
 
 impl KubernetesDetector {
+    pub(crate) fn may_match(text: &str) -> bool {
+        static MARKER: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"ame[:=]|amespace:|pod[ =]|volume |plugin type=|/v\d").unwrap()
+        });
+        MARKER.is_match(text)
+    }
+
     pub fn detect_and_replace(text: &str) -> (String, Vec<Token>) {
         let mut tokens = Vec::new();
         let mut result = if Self::has_kubernetes_indicators(text) {
@@ -128,7 +141,10 @@ impl KubernetesDetector {
         let mut result = text;
         let mut tokens = Vec::new();
 
-        for re in NS_REGEXES.iter() {
+        for &(marker, ref re) in NS_REGEXES.iter() {
+            if !result.contains(marker) {
+                continue;
+            }
             super::fold_matches(&mut result, &mut tokens, re, |caps| {
                 Some((
                     Token::KubernetesNamespace(caps[1].to_string()),
@@ -167,7 +183,10 @@ impl KubernetesDetector {
         let mut result = text;
         let mut tokens = Vec::new();
 
-        for re in POD_REGEXES.iter() {
+        for &(marker, ref re) in POD_REGEXES.iter() {
+            if !result.contains(marker) {
+                continue;
+            }
             super::fold_matches(&mut result, &mut tokens, re, |caps| {
                 Some((
                     Token::PodName(caps["pod"].to_string()),
@@ -229,6 +248,31 @@ impl KubernetesDetector {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prefilter_admits_each_field_form_on_its_own() {
+        for line in [
+            "jobName:shop-2",
+            "filename=app.log",
+            "Namespace:blue",
+            "namespace:blue",
+            "pod blue/db-2",
+            r#"pod="blue/db-2""#,
+            "volume oidc-token",
+            r#"kube plugin type="disk""#,
+            "apps/v1",
+            "apps/v٣",
+        ] {
+            assert!(KubernetesDetector::may_match(line), "{line}");
+            assert!(
+                !KubernetesDetector::detect_and_replace(line).1.is_empty(),
+                "{line}"
+            );
+        }
+        assert!(!KubernetesDetector::may_match(
+            r#"{"pod":{"name":"x","namespace":"y"},"path":"/var"}"#
+        ));
+    }
 
     #[test]
     fn group_version_is_one_name() {
@@ -488,6 +532,30 @@ mod tests {
             vec![
                 Token::PodName("nginx-abc123".into()),
                 Token::KubernetesNamespace("kube-system".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn mixed_pod_and_namespace_fields_keep_pass_order() {
+        let (out, tokens) = KubernetesDetector::detect_and_replace(
+            r#"pod="east/two" namespace:green pod west/one Name:web-0 Namespace:blue pod=cmd_core(<UUID>)"#,
+        );
+        assert_eq!(
+            out,
+            r#"pod="<NAMESPACE>/<POD_NAME>" namespace:<NAMESPACE> pod <NAMESPACE>/<POD_NAME> Name:<POD_NAME> Namespace:<NAMESPACE> pod=cmd_<NAMESPACE>(<UUID>)"#
+        );
+        assert_eq!(
+            tokens,
+            vec![
+                Token::PodName("web-0".into()),
+                Token::PodName("one".into()),
+                Token::PodName("two".into()),
+                Token::KubernetesNamespace("blue".into()),
+                Token::KubernetesNamespace("green".into()),
+                Token::KubernetesNamespace("west".into()),
+                Token::KubernetesNamespace("east".into()),
+                Token::KubernetesNamespace("core".into()),
             ]
         );
     }

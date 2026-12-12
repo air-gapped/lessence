@@ -68,8 +68,7 @@ impl NameDetector {
         for m in HYPHENATED_NAMES.find_iter(&result) {
             let name = m.as_str();
             let (prefix, suffix) = name.rsplit_once('-').unwrap();
-            let preceding_segment = prefix.rsplit('-').next().unwrap();
-            if Self::is_variable_suffix(preceding_segment, suffix)
+            if Self::is_variable_suffix(prefix, suffix)
                 || Self::is_always_generated_family_suffix(prefix, suffix)
             {
                 tokens.push(Token::Name(name.to_string()));
@@ -91,7 +90,7 @@ impl NameDetector {
                 .any(|family| Self::ends_with_segment(prefix, family))
     }
 
-    fn is_variable_suffix(preceding_segment: &str, suffix: &str) -> bool {
+    fn is_variable_suffix(prefix: &str, suffix: &str) -> bool {
         if suffix.len() < MIN_SUFFIX_LEN {
             return false;
         }
@@ -100,7 +99,7 @@ impl NameDetector {
             return false;
         }
 
-        if Self::is_rand_chunk_after_variable_segment(preceding_segment, suffix) {
+        if Self::is_rand_chunk_after_variable_segment(prefix, suffix) {
             return true;
         }
 
@@ -115,9 +114,12 @@ impl NameDetector {
         suffix.len() == K8S_RAND_SUFFIX_LEN && Self::is_k8s_rand(suffix)
     }
 
-    fn is_rand_chunk_after_variable_segment(preceding_segment: &str, suffix: &str) -> bool {
-        Self::is_k8s_rand_suffix(suffix)
-            && (preceding_segment.starts_with('<') || Self::is_pod_template_hash(preceding_segment))
+    fn is_rand_chunk_after_variable_segment(prefix: &str, suffix: &str) -> bool {
+        if !Self::is_k8s_rand_suffix(suffix) {
+            return false;
+        }
+        let last = prefix.rsplit('-').next().unwrap();
+        last.starts_with('<') || Self::is_pod_template_hash(last)
     }
 
     fn is_pod_template_hash(segment: &str) -> bool {
