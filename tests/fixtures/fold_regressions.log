@@ -7742,3 +7742,8 @@ HTTP response sTaTuS=503
 ##WHY A nested status object uses the same key case rules as a scalar status field.
 ##FROM invented structured HTTP response
 {"protocol":"HTTP","responseStaTuS":{"code":405}}
+
+##CASE unicode-route template_present=/crème/<N>/東京-<N>
+##WHY Route skeletons retain the original UTF-8 text around variable numbers.
+##FROM invented multilingual request
+method=GET path="/crème/715/東京-83"

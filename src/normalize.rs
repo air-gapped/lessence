@@ -1036,26 +1036,19 @@ fn classify_route_segment(segment: &str) -> RouteSegment {
     }
     let b = segment.as_bytes();
     let mut out = String::with_capacity(segment.len());
-    let mut i = 0;
-    while i < b.len() {
-        if !b[i].is_ascii_digit() {
-            out.push(b[i] as char);
-            i += 1;
-            continue;
-        }
-        let start = i;
-        while i < b.len() && b[i].is_ascii_digit() {
-            i += 1;
-        }
+    let mut start = 0;
+    for run in b.chunk_by(|left, right| left.is_ascii_digit() == right.is_ascii_digit()) {
+        let end = start + run.len();
         let inside_a_word = start > 0
             && b[start - 1].is_ascii_alphabetic()
-            && i < b.len()
-            && b[i].is_ascii_alphabetic();
-        if inside_a_word {
-            out.push_str(&segment[start..i]);
-        } else {
+            && end < b.len()
+            && b[end].is_ascii_alphabetic();
+        if run[0].is_ascii_digit() && !inside_a_word {
             out.push_str("<N>");
+        } else {
+            out.push_str(&segment[start..end]);
         }
+        start = end;
     }
     RouteSegment::Skeleton(out)
 }
@@ -5485,6 +5478,24 @@ mod e8v_normalize_2026_09_17 {
             assert!(may_hold_route_field(s), "{s}");
             assert_ne!(normalize(s).anchor, 0, "{s}");
         }
+    }
+
+    #[test]
+    fn route_numbers_leave_surrounding_utf8_intact() {
+        assert_eq!(render_route("/café/42"), "/café/<N>");
+        assert_eq!(
+            render_route("/🐋12-β９/92á/crème-34-day2night-76-東京?q=1"),
+            "/🐋<N>-β９/<N>á/crème-<N>-day2night-<N>-東京?<QUERY>"
+        );
+        let first = normalize(r#"method=GET path="/crème/715/東京-83""#);
+        let same = normalize(r#"method=GET path="/crème/416/東京-94""#);
+        let other = normalize(r#"method=GET path="/creme/715/東京-83""#);
+        assert_eq!(first.anchor, same.anchor);
+        assert_ne!(first.anchor, other.anchor);
+        assert_eq!(
+            first.normalized(),
+            r#"method=GET path="/crème/<N>/東京-<N>""#
+        );
     }
 
     #[test]
