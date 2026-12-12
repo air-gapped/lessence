@@ -2268,13 +2268,7 @@ impl PatternFolder {
             };
             let found = match candidates {
                 None => self.buffer.iter().position(takes),
-                Some(positions) => positions
-                    .into_iter()
-                    .filter_map(|position| {
-                        self.buffer
-                            .binary_search_by_key(&position, |group| group.position)
-                            .ok()
-                    })
+                Some(positions) => candidates::live_indices(&self.buffer, positions)
                     .find(|&at| takes(&self.buffer[at])),
             };
             refused_by = found.filter(|_| false_claim);

@@ -167,7 +167,9 @@ impl Candidates {
             }
             rarest.sort_by_key(|(holders, _)| holders.len());
             for &(holders, count) in &rarest {
-                positions.extend_from_slice(holders);
+                if !positions.ends_with(holders) {
+                    positions.extend_from_slice(holders);
+                }
                 if count > may_miss {
                     break;
                 }
@@ -176,6 +178,30 @@ impl Candidates {
         }
         positions
     }
+}
+
+/// Read each live group once in founding order. Search after the last
+/// hit, even for a repeated position. Dense lists often hit nearby,
+/// while positions left by absorbed groups can be missing altogether.
+pub(super) fn live_indices(
+    groups: &[PatternGroup],
+    positions: Vec<usize>,
+) -> impl Iterator<Item = usize> + '_ {
+    let mut cursor = 0;
+    positions.into_iter().filter_map(move |position| {
+        let tail = &groups[cursor..];
+        let offset = tail
+            .iter()
+            .take(4)
+            .position(|group| group.position == position)
+            .or_else(|| {
+                tail.binary_search_by_key(&position, |group| group.position)
+                    .ok()
+            })?;
+        let at = cursor + offset;
+        cursor = at + 1;
+        Some(at)
+    })
 }
 
 /// A line without quotes must match every unit exactly. A quoted value
@@ -370,6 +396,30 @@ mod tests {
         found.sort_unstable();
         found.dedup();
         found
+    }
+
+    #[test]
+    fn groups_holding_the_same_rare_tokens_are_copied_once_before_sorting() {
+        let line = line_of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        let mut candidates = engaged();
+        candidates.found(5, &line);
+        candidates.found(9, &line);
+        assert_eq!(
+            candidates.sharing_a_token(line.sim().sorted_hashes(), 83),
+            vec![5, 9]
+        );
+    }
+
+    #[test]
+    fn dense_and_sparse_candidates_skip_repeats_and_absorbed_groups_in_order() {
+        let groups: Vec<_> = (1..=16)
+            .map(|i| PatternGroup::new(line_of(&[i]), i * 10))
+            .collect();
+        let positions = vec![3, 20, 20, 30, 45, 70, 135, 140, 140, 160, 160, 170];
+        assert_eq!(
+            live_indices(&groups, positions).collect::<Vec<_>>(),
+            vec![1, 2, 6, 13, 15]
+        );
     }
 
     #[test]
