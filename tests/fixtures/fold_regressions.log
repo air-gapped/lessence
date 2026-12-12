@@ -7708,3 +7708,15 @@ ledger-sync-worker.log.2031-03-04_05:06:07 2031-03-04 02:10:11.123 4172 WARNING 
 ledger-api-gateway.log.1.2031-03-05_08:09:10 2031-03-05 00:00:04.500 9921 CRITICAL billing.auth.token [-] Unable to verify signature
 ledger-api-gateway.log.1.2031-03-05_08:09:10 2031-03-05 00:00:05.500 9921 ERROR billing.ledger.post [-] Posting rejected
 ledger-api-gateway.log.1.2031-03-05_08:09:10 2031-03-05 00:00:06.500 9921 billing.ledger.post retry failed with ERROR in step 3
+
+##CASE json-exe-identity groups=2
+##WHY Distinct executable paths in JSON identify distinct events, even without a binary field.
+##FROM invented process records
+{"exe":"/opt/parcel/bin/sorter"}
+{"exe":"/opt/parcel/bin/loader"}
+
+##CASE json-comm-identity groups=2
+##WHY A numeric part of a JSON command name belongs to the program identity.
+##FROM invented process records
+{"comm" : "queue-104"}
+{"comm" : "queue-809"}

@@ -1471,9 +1471,7 @@ fn protect_anchored_spans<'a>(
         ),
         (
             AnchorClass::Program,
-            original.contains("exe=")
-                || original.contains("comm=")
-                || original.contains("\"binary\""),
+            PROGRAM_FIELD.is_match(original),
             &*PROGRAM_FIELD,
         ),
     ] {
@@ -4651,6 +4649,23 @@ mod program_anchor_2026_08_29 {
         Normalizer::new(Config::default())
             .normalize_line(line.to_string())
             .unwrap()
+    }
+
+    #[test]
+    fn json_program_fields_keep_the_exact_program_without_a_binary_key() {
+        for (one, other) in [
+            (
+                r#"{"exe":"/opt/parcel/bin/sorter"}"#,
+                r#"{"exe":"/opt/parcel/bin/loader"}"#,
+            ),
+            (r#"{"comm" : "queue-104"}"#, r#"{"comm" : "queue-809"}"#),
+        ] {
+            let first = normalize(one);
+            let second = normalize(other);
+            assert_ne!(first.anchor, second.anchor);
+            assert_eq!(first.normalized(), one);
+            assert_eq!(second.normalized(), other);
+        }
     }
 
     #[test]
