@@ -85,13 +85,13 @@ type PathPass = fn(&mut String, &mut Vec<Token>, Option<SyslogProgramTag>);
 pub struct PathDetector;
 
 impl PathDetector {
-    const PASSES_FULL_URL_BEFORE_FILE_PATH: [PathPass; 6] = [
-        Self::fold_source_line_numbers,
-        Self::fold_full_urls,
-        Self::fold_file_paths,
-        Self::fold_relative_paths,
-        Self::fold_windows_paths,
-        Self::fold_url_paths,
+    const PASSES_FULL_URL_BEFORE_FILE_PATH: [(&str, PathPass); 6] = [
+        ("]", Self::fold_source_line_numbers),
+        ("://", Self::fold_full_urls),
+        ("/", Self::fold_file_paths),
+        ("/", Self::fold_relative_paths),
+        (":\\", Self::fold_windows_paths),
+        ("/", Self::fold_url_paths),
     ];
 
     pub fn detect_and_replace(text: &str) -> (String, Vec<Token>) {
@@ -105,7 +105,10 @@ impl PathDetector {
         if event_objects {
             Self::fold_event_object_meta(&mut result, &mut tokens, tag);
         }
-        for pass in Self::PASSES_FULL_URL_BEFORE_FILE_PATH {
+        for (required, pass) in Self::PASSES_FULL_URL_BEFORE_FILE_PATH {
+            if !result.contains(required) {
+                continue;
+            }
             let tag_now = tag.and_then(|_| Self::syslog_program_tag_span(&result));
             pass(&mut result, &mut tokens, tag_now);
         }
@@ -117,6 +120,9 @@ impl PathDetector {
         tokens: &mut Vec<Token>,
         _: Option<SyslogProgramTag>,
     ) {
+        if !result.contains("&Event{") {
+            return;
+        }
         let folded = super::EVENT_OBJECT_META.replace_all(result, |caps: &regex::Captures| {
             let event = caps.get(0).unwrap().as_str();
             tokens.push(Token::Path(event.to_string()));
@@ -184,9 +190,6 @@ impl PathDetector {
         tokens: &mut Vec<Token>,
         tag: Option<SyslogProgramTag>,
     ) {
-        if !result.contains('/') {
-            return;
-        }
         let folded = RELATIVE_PATH_CANDIDATE.replace_all(result, |caps: &regex::Captures| {
             let m = caps.get(0).unwrap();
             if Self::is_relative_path(result, &m) && !Self::in_syslog_tag(tag, &m) {
@@ -247,6 +250,9 @@ impl PathDetector {
     }
 
     fn syslog_program_tag_span(text: &str) -> Option<SyslogProgramTag> {
+        if !text.contains('[') {
+            return None;
+        }
         let caps = SYSLOG_PROGRAM_TAG_WRITTEN_AS_A_PATH.captures(text)?;
         let m = caps.get(1)?;
         Some(SyslogProgramTag {
