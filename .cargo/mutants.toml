@@ -54,16 +54,16 @@ exclude_re = [
     # token_lcs prefix/suffix trims and the early-exit bound are exact
     # optimizations: disabling a trim (< → == / >) or loosening the bound
     # (- → + / /) can never change the returned LCS or decision, only speed.
-    '^src/normalize\.rs:1795:17: replace < with (==|>) in Normalizer::token_lcs$',
-    '^src/normalize\.rs:1804:17: replace < with (==|>) in Normalizer::token_lcs$',
-    '^src/normalize\.rs:1825:42: replace - with \+ in Normalizer::token_lcs$',
-    '^src/normalize\.rs:1825:46: replace - with (\+|/) in Normalizer::token_lcs$',
+    '^src/normalize\.rs:1798:17: replace < with (==|>) in Normalizer::token_lcs$',
+    '^src/normalize\.rs:1807:17: replace < with (==|>) in Normalizer::token_lcs$',
+    '^src/normalize\.rs:1828:42: replace - with \+ in Normalizer::token_lcs$',
+    '^src/normalize\.rs:1828:46: replace - with (\+|/) in Normalizer::token_lcs$',
     # are_similar multiset bound: these mutations push the bound above any
     # admissible threshold (<= 100) so the reject never fires — decisions
     # unchanged, only the DP shortcut is lost.
-    '^src/normalize\.rs:1878:21: replace \* with \+ in Normalizer::are_similar$',
-    '^src/normalize\.rs:1878:66: replace / with \* in Normalizer::are_similar$',
-    '^src/normalize\.rs:1878:75: replace \* with \+ in Normalizer::are_similar$',
+    '^src/normalize\.rs:1881:21: replace \* with \+ in Normalizer::are_similar$',
+    '^src/normalize\.rs:1881:66: replace / with \* in Normalizer::are_similar$',
+    '^src/normalize\.rs:1881:75: replace \* with \+ in Normalizer::are_similar$',
     # PatternGroup::joins_through_slots: `a || b && !c` only skips the early
     # return where the line reads other units (refused again by the same
     # test below) or its first differing word is plain (the unit reading
@@ -80,16 +80,16 @@ exclude_re = [
     # are_similar token-presence bound: an upper bound on the shared tokens,
     # read before the exact multiset bound below; these mutations only make
     # it too loose to reject, and the exact bound then decides as before.
-    '^src/normalize\.rs:1875:21: replace \* with \+ in Normalizer::are_similar$',
-    '^src/normalize\.rs:1875:45: replace / with \* in Normalizer::are_similar$',
-    '^src/normalize\.rs:1875:54: replace \* with \+ in Normalizer::are_similar$',
+    '^src/normalize\.rs:1878:21: replace \* with \+ in Normalizer::are_similar$',
+    '^src/normalize\.rs:1878:45: replace / with \* in Normalizer::are_similar$',
+    '^src/normalize\.rs:1878:54: replace \* with \+ in Normalizer::are_similar$',
     # are_similar needed-LCS seed: ceil((T*total)/200) is only a starting
     # point — division by total (>= 2) can only undershoot it, and the
     # step-up loop walks `need` to the same authoritative value. Addition
     # is NOT equivalent at threshold 0; keep that mutant testable. The
     # bounds above need exact locations because their * -> + mutations
     # share a function name with this non-equivalent seed mutation.
-    '^src/normalize\.rs:1882:40: replace \* with / in Normalizer::are_similar$',
+    '^src/normalize\.rs:1885:40: replace \* with / in Normalizer::are_similar$',
 
     # lessence-e8v: widened prefilters only add inert detector calls.
     # cpu_quantities and the bracket detector repeat their own guards;

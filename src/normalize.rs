@@ -529,6 +529,12 @@ fn exact_anchor_fields<'a>(
         .flat_map(|caps| (1..caps.len()).filter_map(move |i| caps.get(i)))
 }
 
+static METHOD_KEY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)method|verb").expect("method key pattern must compile"));
+
+static STATUS_KEY_FRAGMENT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)tatu").expect("status key fragment must compile"));
+
 static FIELD_METHOD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?i)"?[a-z_.]*(method|verb)"?\s*[:=]\s*"?([A-Za-z][A-Za-z0-9_./-]*)"#)
         .expect("field method anchor pattern must compile")
@@ -1317,10 +1323,7 @@ fn protect_anchored_spans<'a>(
 
     let mut has_method = false;
     if gate(
-        original.contains("ethod")
-            || original.contains("ETHOD")
-            || original.contains("erb")
-            || original.contains("ERB"),
+        METHOD_KEY.is_match(original),
         "method field",
         original,
         || FIELD_METHOD.is_match(original),
@@ -1371,7 +1374,7 @@ fn protect_anchored_spans<'a>(
     }
 
     if gate(
-        original.contains("tatus") || original.contains("TATUS"),
+        STATUS_KEY_FRAGMENT.is_match(original),
         "status field",
         original,
         || {
@@ -5492,6 +5495,50 @@ mod e8v_normalize_2026_09_17 {
             render_route("/files/0011aabb.tar-gz"),
             "/files/<N>aabb.tar-gz"
         );
+    }
+
+    #[test]
+    fn mixed_case_method_keys_keep_relative_routes_and_http_classes() {
+        let line = normalize(r#"mEtHoD=POST path="shipments/715" status=502"#);
+        assert_eq!(
+            line.normalized(),
+            r#"mEtHoD=POST path="shipments/<N>" status=<STATUS_5XX>"#
+        );
+        assert_eq!(
+            line.anchor,
+            normalize(r#"method=POST path="shipments/921" status=500"#).anchor
+        );
+    }
+
+    #[test]
+    fn mixed_case_verb_keys_separate_operations_without_implying_http() {
+        assert_ne!(
+            normalize("request_vErB=sync-18").anchor,
+            normalize("request_vErB=sync-73").anchor
+        );
+        let line = normalize(r#"vErB=GET path="shipments/715" status=502"#);
+        assert_eq!(
+            line.normalized(),
+            r#"vErB=GET path="shipments/<NUMBER>" status=<NUMBER>"#
+        );
+    }
+
+    #[test]
+    fn mixed_case_status_keys_follow_http_context_and_class() {
+        let expected = normalize("HTTP response status=504").anchor;
+        for text in [
+            "HTTP response sTaTuS=503",
+            "HTTP response ſTatuſ=502",
+            r#"{"protocol":"HTTP","responseStaTuS":{"code":501}}"#,
+            "HtTp_sTaTuScOdE=500",
+        ] {
+            let line = normalize(text);
+            assert!(line.normalized().contains("<STATUS_5XX>"), "{text}");
+            assert_eq!(line.anchor, expected, "{text}");
+        }
+        let exit = normalize("Process exited sTaTuS=127");
+        assert_eq!(exit.normalized(), "Process exited sTaTuS=<NUMBER>");
+        assert_eq!(exit.anchor, 0);
     }
 
     #[test]

@@ -7720,3 +7720,25 @@ ledger-api-gateway.log.1.2031-03-05_08:09:10 2031-03-05 00:00:06.500 9921 billin
 ##FROM invented process records
 {"comm" : "queue-104"}
 {"comm" : "queue-809"}
+
+##CASE mixed-method-route template_present=path="shipments/<N>" status=<STATUS_5XX>
+##WHY A mixed-case method key makes a relative request path and its HTTP status visible.
+##FROM invented request completion
+mEtHoD=POST path="shipments/715" status=502
+
+##CASE mixed-verb-identity groups=2
+##WHY Distinct operations under a mixed-case verb key must stay separate.
+##FROM invented synchronization records
+request_vErB=sync-18
+request_vErB=sync-73
+
+##CASE mixed-status-class groups=2
+##WHY Different HTTP response classes remain distinct under a mixed-case status key.
+##FROM invented response records
+HTTP response sTaTuS=408
+HTTP response sTaTuS=503
+
+##CASE mixed-status-object template_present="code":<STATUS_4XX>
+##WHY A nested status object uses the same key case rules as a scalar status field.
+##FROM invented structured HTTP response
+{"protocol":"HTTP","responseStaTuS":{"code":405}}
