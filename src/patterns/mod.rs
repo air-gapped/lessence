@@ -379,24 +379,41 @@ impl SimTokens {
     }
 }
 
-const JSON_FIELD_SEPARATORS: &[u8] = b",{}";
-
 #[inline]
-pub(crate) fn is_word_sep(b: u8) -> bool {
-    b.is_ascii_whitespace() || JSON_FIELD_SEPARATORS.contains(&b)
+pub(crate) const fn is_word_sep(b: u8) -> bool {
+    b.is_ascii_whitespace() || matches!(b, b',' | b'{' | b'}')
 }
+
+const WORD_SEPARATORS: [[bool; 256]; 2] = {
+    let mut table = [[false; 256]; 2];
+    let mut byte = u8::MIN;
+    loop {
+        table[0][byte as usize] = is_word_sep(byte);
+        table[1][byte as usize] = byte.is_ascii_whitespace();
+        let Some(next) = byte.checked_add(1) else {
+            break;
+        };
+        byte = next;
+    }
+    table
+};
 
 pub(crate) fn toggles_quote(b: &[u8], i: usize) -> bool {
     b[i] == b'"' && b[..i].iter().rev().take_while(|&&c| c == b'\\').count() % 2 == 0
 }
 
 pub(crate) fn word_spans(s: &str) -> impl Iterator<Item = (usize, usize)> + '_ {
+    word_spans_with_quote_parity(s).map(|(start, len, _)| (start, len))
+}
+
+pub(crate) fn word_spans_with_quote_parity(
+    s: &str,
+) -> impl Iterator<Item = (usize, usize, bool)> + '_ {
     let b = s.as_bytes();
     let mut i = 0;
     let mut quoted = false;
     std::iter::from_fn(move || {
-        let sep =
-            |i: usize, quoted: bool| b[i].is_ascii_whitespace() || (!quoted && is_word_sep(b[i]));
+        let sep = |i: usize, quoted: bool| WORD_SEPARATORS[usize::from(quoted)][usize::from(b[i])];
         while i < b.len() && sep(i, quoted) {
             i += 1;
         }
@@ -404,13 +421,18 @@ pub(crate) fn word_spans(s: &str) -> impl Iterator<Item = (usize, usize)> + '_ {
             return None;
         }
         let start = i;
+        let mut odd_quotes = false;
         while i < b.len() && !sep(i, quoted) {
-            if toggles_quote(b, i) {
-                quoted = !quoted;
+            if b[i] == b'"' {
+                odd_quotes = !odd_quotes;
+                if toggles_quote(b, i) {
+                    quoted = !quoted;
+                }
             }
             i += 1;
         }
-        Some((start, i - start))
+        debug_assert_ne!(start, i, "each word must advance the scanner");
+        Some((start, i - start, odd_quotes))
     })
 }
 
@@ -780,6 +802,24 @@ mod similarity_token_boundaries {
             SimTokens::from_normalized(&capped),
             SimTokens::ByteOverlap
         ));
+    }
+
+    #[test]
+    fn escaped_quotes_count_for_units_without_toggling_json_separators() {
+        let line = r#"a\",b "c,d e",f}"#;
+        let words: Vec<_> = word_spans_with_quote_parity(line)
+            .map(|(at, len, odd)| (&line[at..at + len], odd))
+            .collect();
+        assert_eq!(
+            words,
+            [
+                (r#"a\""#, true),
+                ("b", false),
+                (r#""c,d"#, true),
+                (r#"e""#, true),
+                ("f", false)
+            ]
+        );
     }
 
     #[test]

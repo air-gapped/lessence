@@ -1466,17 +1466,16 @@ fn word_unit_spans(s: &str) -> Vec<(usize, usize)> {
         }
         open.clear();
     };
-    for (at, len) in word_spans(s) {
-        let quotes = s[at..at + len].bytes().filter(|&b| b == b'"').count();
+    for (at, len, odd_raw_quotes) in crate::patterns::word_spans_with_quote_parity(s) {
         if open.is_empty() {
-            if quotes % 2 == 1 {
+            if odd_raw_quotes {
                 open.push((at, len));
             } else {
                 units.push((at, len));
             }
         } else {
             open.push((at, len));
-            if quotes % 2 == 1 {
+            if odd_raw_quotes {
                 close(&mut units, &mut open);
             }
         }
