@@ -520,7 +520,7 @@ pub struct LogLine {
     pub(crate) level_inferred: bool,
     /// The line is a JSON object record the key map took (`crate::keymap`).
     pub(crate) json_record: bool,
-    sim_cache: std::sync::OnceLock<SimTokens>,
+    sim_cache: std::sync::OnceLock<Box<SimTokens>>,
     word_view: std::sync::OnceLock<Option<Box<str>>>,
     value_marks: std::sync::OnceLock<Box<[u64]>>,
 }
@@ -549,7 +549,7 @@ impl LogLine {
 
     pub(crate) fn sim(&self) -> &SimTokens {
         self.sim_cache
-            .get_or_init(|| SimTokens::from_normalized(&self.normalized))
+            .get_or_init(|| Box::new(SimTokens::from_normalized(&self.normalized)))
     }
 
     /// The normalized text as the folder's word test reads it, built once by

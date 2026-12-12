@@ -96,11 +96,11 @@ impl Candidates {
         threshold: u8,
         units_key_without_quotes: impl FnOnce() -> Option<u64>,
     ) -> Option<Vec<usize>> {
+        if !self.engaged || !(LOWEST_INDEXED_THRESHOLD..=100).contains(&threshold) {
+            return None;
+        }
         let tokens = line.sim().sorted_hashes();
-        if !self.engaged
-            || !(LOWEST_INDEXED_THRESHOLD..=100).contains(&threshold)
-            || tokens.is_empty()
-        {
+        if tokens.is_empty() {
             return None;
         }
         let mut positions = self.sharing_a_token(tokens, threshold);
