@@ -81,8 +81,8 @@ fn a_change_is_stated_from_five_lines_up() {
         );
         assert_eq!(
             (change["moment"].as_str(), change["moment_end"].as_str()),
-            (Some("18:30"), Some("18:59")),
-            "slice 19 runs from second 43201 x 19 / 24 = 34200 to 43201 x 20 / 24 - 1 = 35999"
+            (Some("18:30"), Some("19:00")),
+            "slice 19 covers seconds 34201 through 36000, including the burst at 19:00"
         );
     }
     assert!(
