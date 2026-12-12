@@ -369,6 +369,10 @@ impl Spool {
     }
 
     pub fn write_record(&mut self, record: &str) -> Result<()> {
+        self.write_record_bytes(record.as_bytes(), false)
+    }
+
+    pub(crate) fn write_record_bytes(&mut self, record: &[u8], hidden: bool) -> Result<()> {
         self.writes += 1;
         #[cfg(feature = "test-hooks")]
         if self.faults.fail_at_write == Some(self.writes) {
@@ -391,11 +395,14 @@ impl Spool {
             .as_mut()
             .ok_or_else(|| anyhow!("report spool already closed"))?;
         writer
-            .write_all(record.as_bytes())
+            .write_all(record)
             .and_then(|()| writer.write_all(b"\n"))
             .with_context(|| format!("writing {}", self.partial.display()))?;
-        if let OverviewIndex::Indexing(index) = &mut self.index
-            && index.record(record, self.written).is_err()
+        if !hidden
+            && let OverviewIndex::Indexing(index) = &mut self.index
+            && index
+                .record(std::str::from_utf8(record)?, self.written)
+                .is_err()
         {
             self.index = OverviewIndex::AbandonedOverviewRereadsTheFile;
         }

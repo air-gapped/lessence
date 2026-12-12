@@ -1569,14 +1569,14 @@ fn json_variation_samples_are_complete_only_when_exact_and_all_present() {
     for (distinct_count, capped, complete) in
         [(1, false, true), (2, false, false), (1, true, false)]
     {
-        let json = JsonVariationEntry::from(VariationEntry {
+        let entry = VariationEntry {
             distinct_count,
             samples: vec!["alpha".into()],
             capped,
             counts: None,
             slots: None,
-        });
-        assert_eq!(json.samples_complete, complete);
+        };
+        assert_eq!(JsonVariationEntry::from(&entry).samples_complete, complete);
     }
 }
 

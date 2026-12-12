@@ -784,18 +784,18 @@ struct PatternHits {
 }
 
 #[derive(Serialize)]
-struct LineRef {
-    source: Option<String>,
-    line: String,
+struct LineRef<'a> {
+    source: Option<&'a str>,
+    line: &'a str,
     line_no: usize,
 }
 
 #[derive(Serialize)]
-struct TimeRange {
-    first_seen: Option<String>,
-    last_seen: Option<String>,
-    first_line: Option<String>,
-    last_line: Option<String>,
+struct TimeRange<'a> {
+    first_seen: Option<&'a str>,
+    last_seen: Option<&'a str>,
+    first_line: Option<&'a str>,
+    last_line: Option<&'a str>,
     /// The members' stamps read on more than one clock: no first-to-last
     /// range holds for them.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -814,7 +814,7 @@ struct TimeRange {
 
 #[derive(Serialize)]
 #[serde(tag = "type", rename = "group")]
-struct GroupRecord {
+struct GroupRecord<'a> {
     id: usize,
     count: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -824,14 +824,14 @@ struct GroupRecord {
     section: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     change: Option<timeline::Change>,
-    token_types: Vec<&'static str>,
-    normalized: String,
-    first: LineRef,
-    last: LineRef,
-    time_range: TimeRange,
+    token_types: std::collections::BTreeSet<&'static str>,
+    normalized: &'a str,
+    first: LineRef<'a>,
+    last: LineRef<'a>,
+    time_range: TimeRange<'a>,
     variation: MaskedRollup,
     #[serde(skip_serializing_if = "Option::is_none")]
-    nearest: Option<Nearest>,
+    nearest: Option<&'a Nearest>,
     /// The 1-based line numbers of every input line the group holds, ascending,
     /// so a test reads membership instead of matching templates. Present only
     /// in a build with the `test-hooks` feature run with
@@ -936,8 +936,8 @@ fn own_timestamp_in<'t>(tokens: &'t [Token], line: &str) -> Option<&'t str> {
         .or(Some(first))
 }
 
-fn line_stamp(line: &LogLine) -> Option<String> {
-    own_timestamp_in(&line.tokens, &line.original).map(str::to_string)
+fn line_stamp(line: &LogLine) -> Option<&str> {
+    own_timestamp_in(&line.tokens, &line.original)
 }
 
 #[derive(Clone, Copy)]
@@ -996,8 +996,7 @@ pub(crate) struct DistillGroup {
 
 const ROLLUP_TEXT_SAMPLE_THRESHOLD: usize = 3;
 
-#[derive(Serialize, Debug, Clone, PartialEq)]
-#[serde(into = "JsonVariationEntry")]
+#[derive(Debug, Clone, PartialEq)]
 struct VariationEntry {
     pub distinct_count: usize,
     pub samples: Vec<String>,
@@ -1007,21 +1006,27 @@ struct VariationEntry {
 }
 
 #[derive(Serialize)]
-struct JsonVariationEntry {
+struct JsonVariationEntry<'a> {
     distinct_count: usize,
     distinct_count_kind: &'static str,
-    samples: Vec<String>,
+    samples: &'a [String],
     #[serde(skip_serializing_if = "Option::is_none")]
-    sample_counts: Option<Vec<usize>>,
+    sample_counts: Option<&'a [usize]>,
     capped: bool,
     samples_complete: bool,
     omitted_sample_values: Count,
     #[serde(skip_serializing_if = "Option::is_none")]
-    slots: Option<Vec<JsonVariationEntry>>,
+    slots: Option<&'a [VariationEntry]>,
 }
 
-impl From<VariationEntry> for JsonVariationEntry {
-    fn from(entry: VariationEntry) -> Self {
+impl Serialize for VariationEntry {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        JsonVariationEntry::from(self).serialize(serializer)
+    }
+}
+
+impl<'a> From<&'a VariationEntry> for JsonVariationEntry<'a> {
+    fn from(entry: &'a VariationEntry) -> Self {
         let omitted = entry.distinct_count.saturating_sub(entry.samples.len());
         Self {
             distinct_count: entry.distinct_count,
@@ -1032,12 +1037,10 @@ impl From<VariationEntry> for JsonVariationEntry {
             } else {
                 Count::exact(omitted)
             },
-            samples: entry.samples,
-            sample_counts: entry.counts,
+            samples: &entry.samples,
             capped: entry.capped,
-            slots: entry
-                .slots
-                .map(|slots| slots.into_iter().map(Self::from).collect()),
+            sample_counts: entry.counts.as_deref(),
+            slots: entry.slots.as_deref(),
         }
     }
 }
@@ -1799,6 +1802,9 @@ impl RollupComputer {
         template: &str,
         varies: &mut SlotCounts,
     ) {
+        if !template.contains(VARIES_MARK) {
+            return;
+        }
         let template = VariesSlots::new(template, &unit_spans(template));
         if template.slots.is_empty() {
             return;
@@ -2115,11 +2121,11 @@ impl PatternFolder {
         SourceId(id)
     }
 
-    fn source_name(&self, source_id: SourceId) -> Option<String> {
+    fn source_name(&self, source_id: SourceId) -> Option<&str> {
         if source_id == SourceId::STDIN {
             None
         } else {
-            self.sources.get(source_id.0 as usize).cloned()
+            self.sources.get(source_id.0 as usize).map(String::as_str)
         }
     }
 
@@ -2633,12 +2639,11 @@ impl PatternFolder {
             .collect())
     }
 
-    fn drain_rendered(&mut self) -> Result<Vec<Rendered>> {
+    fn drain_groups(&mut self) -> Result<Vec<PatternGroup>> {
         if !self.batch_buffer.is_empty() {
             self.process_batch()?;
         }
 
-        let mut output = Vec::new();
         self.fix_timeline_grid();
 
         self.group_index.clear();
@@ -2647,8 +2652,12 @@ impl PatternFolder {
         groups.sort_by_key(|group| group.position);
         let groups = self.merge_converged(groups);
         self.mark_one_off_runs(&groups);
+        Ok(groups)
+    }
 
-        for group in groups {
+    fn drain_rendered(&mut self) -> Result<Vec<Rendered>> {
+        let mut output = Vec::new();
+        for group in self.drain_groups()? {
             if let Dispatched::Shown(rendered) = self.format_group_dispatch(&group)? {
                 output.push(rendered);
             }
@@ -2871,11 +2880,12 @@ impl PatternFolder {
         let Some(key_map) = &self.key_map else {
             return crate::keymap::KeyMapSection::default();
         };
+        let entries = key_map.entries();
         crate::keymap::KeyMapSection {
-            text: key_map.render(self.stats.total_lines),
+            text: key_map.render_entries(self.stats.total_lines, &entries),
             kinds: key_map.kinds(),
             records: key_map.records(),
-            entries: key_map.entries(),
+            entries,
             hidden_groups: std::mem::take(&mut self.key_map_groups),
         }
     }

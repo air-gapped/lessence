@@ -503,8 +503,14 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
-    for output in folder.finish()? {
-        write_or_exit_on_closed_pipe(&mut stdout, format_args!("{output}\n"))?;
+    if use_json_output {
+        folder.finish_json(|record| {
+            write_or_exit_on_closed_pipe(&mut stdout, format_args!("{record}\n"))
+        })?;
+    } else {
+        for output in folder.finish()? {
+            write_or_exit_on_closed_pipe(&mut stdout, format_args!("{output}\n"))?;
+        }
     }
 
     print_run_trailer(&folder, &config, start_time.elapsed(), use_json_output)?;
@@ -544,12 +550,7 @@ fn finish_report(
     let mut overview_plan = None;
     let mut key_map = lessence::keymap::KeyMapSection::default();
     let mut complete = || -> Result<lessence::report::Finished> {
-        let records = folder.finish()?;
-        key_map = folder.key_map_section();
-        spool.hide_from_overview(&key_map.hidden_groups);
-        for output in records {
-            spool.write_record(&output)?;
-        }
+        key_map = folder.finish_report(&mut spool)?;
         if config.stats && !config.stats_json {
             let mut buf = Vec::new();
             folder.print_stats(&mut buf)?;
