@@ -64,12 +64,15 @@ pub struct SummaryRequest {
 }
 
 impl PatternFolder {
-    pub(super) fn format_group_dispatch(&mut self, group: &PatternGroup) -> Result<Dispatched> {
+    fn record_template(&mut self, group: &PatternGroup) {
         let range = group_range(group);
         self.stats
             .template_counts
             .record(group.template(), group.count(), range);
+    }
 
+    pub(super) fn format_group_dispatch(&mut self, group: &PatternGroup) -> Result<Dispatched> {
+        self.record_template(group);
         if let GroupSink::RecordDistillMembers { members_per_group } = self.config.group_sink {
             self.distill_take(group, members_per_group);
             return Ok(Dispatched::RecordedForDistill);
@@ -110,6 +113,50 @@ impl PatternFolder {
         group: &PatternGroup,
         variation: MaskedRollup,
     ) -> Result<String> {
+        Ok(serde_json::to_string(&self.group_record(group, variation))?)
+    }
+
+    pub fn finish_report(
+        &mut self,
+        spool: &mut crate::report::Spool,
+    ) -> Result<crate::keymap::KeyMapSection> {
+        self.write_json_groups(|bytes, hidden| spool.write_record_bytes(bytes, hidden))?;
+        Ok(self.key_map_section())
+    }
+
+    /// Pass each JSON group to the writer without a trailing newline.
+    pub fn finish_json(&mut self, mut emit: impl FnMut(&str) -> Result<()>) -> Result<()> {
+        self.write_json_groups(|bytes, _| emit(std::str::from_utf8(bytes)?))
+    }
+
+    /// The report needs one record at a time. Even if a write fails, finish
+    /// counting all groups for the briefing printed with the error.
+    fn write_json_groups(
+        &mut self,
+        mut write: impl FnMut(&[u8], bool) -> Result<()>,
+    ) -> Result<()> {
+        debug_assert!(self.is_json_output());
+        let mut bytes = Vec::new();
+        let mut written = Ok(());
+        for group in self.drain_groups()? {
+            self.record_template(&group);
+            let variation = self.rollup_unless_too_small_to_collapse(&group);
+            let record = self.group_record(&group, variation);
+            let id = record.id;
+            bytes.clear();
+            serde_json::to_writer(&mut bytes, &record)?;
+            written = written.and_then(|()| write(&bytes, self.key_map_groups.contains(&id)));
+            self.stats.output_lines += 1;
+            self.json_groups_emitted += 1;
+        }
+        written
+    }
+
+    fn group_record<'a>(
+        &'a mut self,
+        group: &'a PatternGroup,
+        variation: MaskedRollup,
+    ) -> GroupRecord<'a> {
         let id = self.next_json_id;
         self.next_json_id += 1;
         if self.key_map.is_some() && group.lines.iter().all(|line| line.json_record) {
@@ -145,23 +192,23 @@ impl PatternFolder {
             change.is_some(),
             self.one_off_positions.contains(&group.position),
         );
-        let record = GroupRecord {
+        GroupRecord {
             id,
             count: group.count(),
             level: group.level.map(crate::briefing::Level::name),
             level_inferred: group.level.map(|_| group.level_inferred),
             section: section.key(),
             change,
-            token_types: token_types.into_iter().collect(),
-            normalized: group.template().to_string(),
+            token_types,
+            normalized: group.template(),
             first: LineRef {
                 source: self.source_name(group.first_source_id),
-                line: group.first().original.clone(),
+                line: &group.first().original,
                 line_no: group.first_line_no,
             },
             last: LineRef {
                 source: self.source_name(group.last_source_id),
-                line: group.last().original.clone(),
+                line: &group.last().original,
                 line_no: group.last_line_no,
             },
             time_range: {
@@ -172,8 +219,8 @@ impl PatternFolder {
                     None => (None, None, None),
                 };
                 TimeRange {
-                    first_seen: range.as_ref().map(|r| r.earliest.to_string()),
-                    last_seen: range.as_ref().map(|r| r.latest.to_string()),
+                    first_seen: range.map(|r| r.earliest),
+                    last_seen: range.map(|r| r.latest),
                     first_line: line_stamp(group.first()),
                     last_line: line_stamp(group.last()),
                     mixed_clocks: group.timeline.is_mixed(),
@@ -184,16 +231,14 @@ impl PatternFolder {
                 }
             },
             variation,
-            nearest: group.nearest.clone(),
+            nearest: group.nearest.as_ref(),
             #[cfg(feature = "test-hooks")]
             members: self.reports_members.then(|| {
                 let mut members = group.members.line_nos().to_vec();
                 members.sort_unstable();
                 members
             }),
-        };
-
-        Ok(serde_json::to_string(&record)?)
+        }
     }
 
     fn timeline_cells(&self, group: &PatternGroup) -> Option<String> {
@@ -279,8 +324,8 @@ impl PatternFolder {
             render_compact_marker(
                 group.hidden_members(),
                 rollup.entries(),
-                first_ts.as_deref(),
-                last_ts.as_deref(),
+                first_ts,
+                last_ts,
                 ROLLUP_TEXT_SAMPLE_THRESHOLD,
             )
         };

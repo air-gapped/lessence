@@ -412,7 +412,7 @@ fn format_group_json_at_min_collapse_updates_stats() {
     assert_eq!(f.stats.lines_saved, 2, "5 - 3, as text mode counts");
 }
 
-fn key_map_run(key_map: bool) -> (Vec<String>, crate::keymap::KeyMapSection) {
+fn key_map_folder(key_map: bool) -> PatternFolder {
     let mut f = PatternFolder::new(Config {
         key_map,
         ..json_config()
@@ -424,8 +424,58 @@ fn key_map_run(key_map: bool) -> (Vec<String>, crate::keymap::KeyMapSection) {
     ] {
         f.process_line(line).unwrap();
     }
+    f
+}
+
+fn key_map_run(key_map: bool) -> (Vec<String>, crate::keymap::KeyMapSection) {
+    let mut f = key_map_folder(key_map);
     let records = f.finish().unwrap();
     (records, f.key_map_section())
+}
+
+#[test]
+fn writing_records_one_at_a_time_keeps_the_json_and_counts_even_on_a_quota_error() {
+    fn summary(folder: &PatternFolder) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        folder
+            .print_summary_json(&mut bytes, std::time::Duration::ZERO)
+            .unwrap();
+        bytes
+    }
+
+    let mut buffered = key_map_folder(true);
+    let records = buffered.finish().unwrap();
+    let expected = buffered.key_map_section();
+    let mut direct = key_map_folder(true);
+    let mut lines = Vec::new();
+    direct
+        .finish_json(|record| {
+            lines.push(record.to_owned());
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(lines, records);
+    assert_eq!(direct.stats.output_lines, records.len());
+    assert_eq!(summary(&direct), summary(&buffered));
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut spool = crate::report::Spool::create(dir.path(), u64::MAX).unwrap();
+    spool.index_for_overview(3);
+    let mut streamed = key_map_folder(true);
+    let section = streamed.finish_report(&mut spool).unwrap();
+    let data = std::fs::read_to_string(spool.flushed_partial().unwrap()).unwrap();
+    assert_eq!(data, records.join("\n") + "\n");
+    assert_eq!(section.hidden_groups, expected.hidden_groups);
+    assert_eq!(section.text, expected.text);
+    assert_eq!(summary(&streamed), summary(&buffered));
+
+    let mut limited = crate::report::Spool::create(dir.path(), 1).unwrap();
+    let mut failed = key_map_folder(true);
+    let error = failed.finish_report(&mut limited).unwrap_err();
+    assert!(error.to_string().contains("record 1 needs"), "{error}");
+    assert_eq!(limited.bytes_written(), 0);
+    assert_eq!(failed.stats.template_counts.total_members(), 3);
+    assert_eq!(summary(&failed), summary(&buffered));
 }
 
 #[test]
@@ -2721,7 +2771,7 @@ fn an_unfolded_markdown_entry_with_a_plus_is_not_marked_folded() {
 fn a_registered_source_has_its_name_and_stdin_has_none() {
     let mut f = make_folder();
     let id = f.register_source("app.log".to_string());
-    assert_eq!(f.source_name(id), Some("app.log".to_string()));
+    assert_eq!(f.source_name(id), Some("app.log"));
     assert_eq!(f.source_name(SourceId::STDIN), None);
 }
 

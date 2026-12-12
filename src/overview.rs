@@ -1,5 +1,6 @@
 use anyhow::{Result, bail};
 use serde::Deserialize;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BinaryHeap, HashSet};
 use std::io::{BufRead, BufReader, Seek, SeekFrom, Write};
 use std::path::Path;
@@ -295,6 +296,9 @@ struct FirstLine {
 
 #[derive(Deserialize)]
 struct Record {
+    /// The writer prefix supplies the type. Still reject a second type field.
+    #[serde(rename = "type")]
+    _record_type: Option<serde::de::IgnoredAny>,
     id: usize,
     count: usize,
     #[serde(default)]
@@ -437,29 +441,23 @@ impl PartialOrd for FrequentHeapWorstFirst {
 
 fn read_bounded(reader: &mut impl BufRead, buf: &mut Vec<u8>, start: u64) -> Result<usize> {
     buf.clear();
-    let mut consumed = 0usize;
-    loop {
-        let available = reader.fill_buf()?;
-        if available.is_empty() {
-            return Ok(consumed);
-        }
-        let (take, done) = match available.iter().position(|&b| b == b'\n') {
-            Some(i) => (i, true),
-            None => (available.len(), false),
-        };
-        if buf.len() + take > RECORD_GUARD {
-            bail!(
+    let n = std::io::Read::take(&mut *reader, RECORD_GUARD as u64).read_until(b'\n', buf)?;
+    if buf.last() == Some(&b'\n') {
+        buf.pop();
+    } else if n == RECORD_GUARD {
+        match reader.fill_buf()?.first() {
+            None => {}
+            Some(b'\n') => {
+                reader.consume(1);
+                return Ok(n + 1);
+            }
+            Some(_) => bail!(
                 "record too large: > {} MiB at byte offset {start}",
                 RECORD_GUARD >> 20
-            );
-        }
-        buf.extend_from_slice(&available[..take]);
-        reader.consume(take + usize::from(done));
-        consumed += take + usize::from(done);
-        if done {
-            return Ok(consumed);
+            ),
         }
     }
+    Ok(n)
 }
 
 fn open(path: &Path) -> Result<BufReader<std::fs::File>> {
@@ -478,11 +476,27 @@ struct Pass1 {
     frequent: Vec<Entry>,
 }
 
-fn scan(
-    path: &Path,
-    hidden: &ahash::AHashSet<usize>,
-    mut visit: impl FnMut(&[u8], usize, usize, u64, Option<&str>) -> Result<()>,
-) -> Result<usize> {
+/// Only a hint for choosing the parser. Every record, hidden or shown,
+/// must still pass full JSON validation.
+fn likely_shown(bytes: &[u8], hidden: &ahash::AHashSet<usize>) -> bool {
+    let Some(rest) = bytes.strip_prefix(GROUP_PREFIX.as_bytes()) else {
+        return false;
+    };
+    hidden.is_empty()
+        || rest
+            .split(|&b| b == b',')
+            .next()
+            .and_then(|id| std::str::from_utf8(id).ok())
+            .and_then(|id| id.parse::<usize>().ok())
+            .is_some_and(|id| !hidden.contains(&id))
+}
+
+enum Scan<'a> {
+    Index(&'a mut Heaps),
+    All(&'a mut dyn FnMut(Record) -> Result<()>),
+}
+
+fn scan(path: &Path, hidden: &ahash::AHashSet<usize>, mut scan: Scan<'_>) -> Result<usize> {
     let mut reader = open(path)?;
     let mut buf = Vec::new();
     let mut offset = 0u64;
@@ -501,13 +515,29 @@ fn scan(
         if saw_summary {
             bail!("report is damaged: a record follows the summary at byte offset {start}");
         }
-        let meta: ValidatedRecordHead = serde_json::from_slice(&buf)
-            .map_err(|e| anyhow::anyhow!("parse failed at byte offset {start}: {e}"))?;
+        let parse_error = |e| anyhow::anyhow!("parse failed at byte offset {start}: {e}");
+        if let Scan::All(visit) = &mut scan
+            && likely_shown(&buf, hidden)
+            && let Ok(record) = serde_json::from_slice::<Record>(&buf)
+        {
+            visit(record)?;
+            total += 1;
+            continue;
+        }
+        let meta: ValidatedRecordHead = serde_json::from_slice(&buf).map_err(parse_error)?;
         match meta.record_type.as_str() {
             "group" if hidden.contains(&meta.id) => {}
             "group" => {
                 total += 1;
-                visit(&buf, meta.id, meta.count, start, meta.level.as_deref())?;
+                match &mut scan {
+                    Scan::Index(heaps) => heaps.push(Entry {
+                        count: meta.count,
+                        id: meta.id,
+                        offset: start,
+                        tier: tier(meta.level.as_deref()),
+                    }),
+                    Scan::All(visit) => visit(serde_json::from_slice(&buf).map_err(parse_error)?)?,
+                }
             }
             "summary" => saw_summary = true,
             other => {
@@ -589,15 +619,7 @@ impl Heaps {
 
 fn pass1(path: &Path, want: usize, hidden: &ahash::AHashSet<usize>) -> Result<Pass1> {
     let mut heaps = Heaps::new(want);
-    scan(path, hidden, |_, id, count, offset, level| {
-        heaps.push(Entry {
-            count,
-            id,
-            offset,
-            tier: tier(level),
-        });
-        Ok(())
-    })?;
+    scan(path, hidden, Scan::Index(&mut heaps))?;
     Ok(heaps.into_pass())
 }
 
@@ -651,15 +673,17 @@ impl Index {
     }
 }
 
+const GROUP_PREFIX: &str = r#"{"type":"group","id":"#;
+
 pub(crate) fn writer_group_head(record: &str) -> Option<(usize, usize)> {
-    let rest = record.strip_prefix(r#"{"type":"group","id":"#)?;
+    let rest = record.strip_prefix(GROUP_PREFIX)?;
     let (id, rest) = rest.split_once(',')?;
     let (count, _) = rest.strip_prefix(r#""count":"#)?.split_once(',')?;
     Some((id.parse().ok()?, count.parse().ok()?))
 }
 
 pub(crate) fn writer_group_level(record: &str) -> Option<&str> {
-    let rest = record.strip_prefix(r#"{"type":"group","id":"#)?;
+    let rest = record.strip_prefix(GROUP_PREFIX)?;
     let (_, rest) = rest.split_once(',')?;
     let (_, rest) = rest.strip_prefix(r#""count":"#)?.split_once(',')?;
     let (level, _) = rest.strip_prefix(r#""level":""#)?.split_once('"')?;
@@ -709,11 +733,14 @@ fn read_compact_at(
 }
 
 fn flat_template(record: &CompactRecord) -> String {
-    record
-        .normalized
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    let mut flat = String::with_capacity(record.normalized.len());
+    for word in record.normalized.split_whitespace() {
+        if !flat.is_empty() {
+            flat.push(' ');
+        }
+        flat.push_str(word);
+    }
+    flat
 }
 
 fn render_compact(record: &CompactRecord, flat: &str, shared: usize) -> String {
@@ -1010,62 +1037,60 @@ const VALUES_LISTED: usize = 6;
 /// The ranked map's variation: per slot that holds values, `SLOT=a×3|b×2`
 /// when it holds `VALUES_LISTED` or fewer, else `SLOT=<n> values`.
 /// Count-only slots (times, numbers) are left to the JSON.
-fn ranked_variation(record: &Record) -> Option<String> {
-    fn fact(name: &str, v: &Variation) -> Option<String> {
-        if name == "TIMESTAMP" {
-            return None;
+fn write_ranked_variation(out: &mut Vec<u8>, record: &Record) -> std::io::Result<()> {
+    fn sample(out: &mut Vec<u8>, value: &str, count: Option<usize>) -> std::io::Result<()> {
+        let (head, cut) = cut_at_char_boundary(value, SAMPLE_PREVIEW);
+        out.extend_from_slice(head.as_bytes());
+        if cut {
+            out.extend_from_slice("…".as_bytes());
         }
+        if let Some(n) = count {
+            write!(out, "×{n}")?;
+        }
+        Ok(())
+    }
+    fn fact(out: &mut Vec<u8>, v: &Variation) -> std::io::Result<()> {
         let noun = if v.distinct_count == 1 {
             "value"
         } else {
             "values"
         };
-        let exact = v.distinct_count_kind == Some(DistinctCountKind::Exact) && !v.capped;
-        let counted = v.distinct_count > 1 && v.sample_counts.len() == v.samples.len();
-        if !exact {
-            return Some(format!("{name}>={} {noun}", v.distinct_count));
+        if v.distinct_count_kind != Some(DistinctCountKind::Exact) || v.capped {
+            return write!(out, ">={} {noun}", v.distinct_count);
         }
+        let counted = v.distinct_count > 1 && v.sample_counts.len() == v.samples.len();
         if v.distinct_count > VALUES_LISTED || v.samples.len() < v.distinct_count {
-            let mut text = format!("{name}={} {noun}", v.distinct_count);
+            write!(out, "={} {noun}", v.distinct_count)?;
             if counted
                 && let (Some(top), Some(&n)) = (v.samples.first(), v.sample_counts.first())
                 && n > 1
             {
-                let (head, cut) = cut_at_char_boundary(top, SAMPLE_PREVIEW);
-                text.push_str(&format!(", most {head}{}×{n}", if cut { "…" } else { "" }));
+                out.extend_from_slice(b", most ");
+                sample(out, top, Some(n))?;
             }
-            return Some(text);
+        } else {
+            out.push(b'=');
+            for (i, value) in v.samples.iter().enumerate() {
+                if i != 0 {
+                    out.push(b'|');
+                }
+                sample(out, value, counted.then(|| v.sample_counts[i]))?;
+            }
         }
-        let values: Vec<String> = v
-            .samples
-            .iter()
-            .enumerate()
-            .map(|(i, sample)| {
-                let (head, cut) = cut_at_char_boundary(sample, SAMPLE_PREVIEW);
-                let mut text = head.to_string();
-                if cut {
-                    text.push('…');
-                }
-                if counted {
-                    text.push_str(&format!("×{}", v.sample_counts[i]));
-                }
-                text
-            })
-            .collect();
-        Some(format!("{name}={}", values.join("|")))
+        Ok(())
     }
-    let mut facts = Vec::new();
     for (name, v) in &record.variation {
-        match v.slots.as_deref() {
-            Some(slots) if slots.len() >= 2 => {
-                for (i, slot) in slots.iter().enumerate() {
-                    facts.extend(fact(&format!("{name}#{}", i + 1), slot));
-                }
+        if let Some(slots) = v.slots.as_deref().filter(|s| s.len() >= 2) {
+            for (i, slot) in slots.iter().enumerate() {
+                write!(out, "  {name}#{}", i + 1)?;
+                fact(out, slot)?;
             }
-            _ => facts.extend(fact(name, v)),
+        } else if name != "TIMESTAMP" {
+            write!(out, "  {name}")?;
+            fact(out, v)?;
         }
     }
-    (!facts.is_empty()).then(|| facts.join("  "))
+    Ok(())
 }
 
 /// `new from <earliest stamp>[ until <latest>]`, `stopped after <latest
@@ -1127,9 +1152,7 @@ fn write_line(out: &mut Vec<u8>, record: &Record) -> std::io::Result<()> {
         }
         out.extend_from_slice(word.as_bytes());
     }
-    if let Some(text) = ranked_variation(record) {
-        write!(out, "  {text}")?;
-    }
+    write_ranked_variation(out, record)?;
     out.push(b'\n');
     Ok(())
 }
@@ -1572,15 +1595,18 @@ struct HeadItem {
 }
 
 fn flat_words(text: &str) -> String {
-    let mut out = String::new();
+    let mut out = String::with_capacity(text.len().min(HEADLINE_KEPT));
+    let mut chars = 0;
     for word in text.split_whitespace() {
-        if out.chars().count() > HEADLINE_KEPT {
+        if chars > HEADLINE_KEPT {
             break;
         }
         if !out.is_empty() {
             out.push(' ');
+            chars += 1;
         }
         out.push_str(word);
+        chars += word.chars().count();
     }
     out
 }
@@ -1612,12 +1638,13 @@ fn is_boilerplate(token: &str) -> bool {
 /// `level=<word>` dropped; `program[<PID>]:` shortened to `program:` and
 /// `[pod/<name>-<SUFFIX>/<container>]` to `[<name>/<container>]`. The full
 /// map is unchanged.
-fn headline_text(template: &str, level_shown: bool) -> String {
-    let mut kept: Vec<String> = Vec::new();
-    let mut tokens = template.split(' ').peekable();
-    let mut program_seen = false;
-    while let Some(token) = tokens.peek() {
-        let token = *token;
+fn headline_text(template: &str, level_shown: bool) -> Cow<'_, str> {
+    let mut prefix = None;
+    let mut rest = template;
+    loop {
+        let (token, tail) = rest
+            .split_once(' ')
+            .map_or((rest, None), |(head, tail)| (head, Some(tail)));
         let drop = token == "-"
             || is_boilerplate(token)
             || token.split_once('=').is_some_and(|(key, value)| {
@@ -1632,40 +1659,39 @@ fn headline_text(template: &str, level_shown: bool) -> String {
                                 .chars()
                                 .all(|c| c.is_ascii_alphabetic())))
             });
-        if drop {
-            tokens.next();
-            continue;
-        }
-        if !program_seen
-            && let Some(program) = token
+        if !drop {
+            if prefix.is_some() {
+                break;
+            }
+            if let Some(program) = token
                 .strip_suffix("[<PID>]:")
                 .filter(|p| !p.is_empty() && !p.contains(['[', ']', '<', '>']))
-        {
-            kept.push(format!("{program}:"));
-            program_seen = true;
-            tokens.next();
-            continue;
-        }
-        if !program_seen
-            && let Some(inner) = token
+            {
+                prefix = Some(format!("{program}:"));
+            } else if let Some(inner) = token
                 .strip_prefix("[pod/")
                 .and_then(|t| t.strip_suffix(']'))
-            && let Some((pod, container)) = inner.rsplit_once('/')
-            && !container.is_empty()
-        {
-            kept.push(format!("[{}/{container}]", pod_name(pod)));
-            program_seen = true;
-            tokens.next();
-            continue;
+                && let Some((pod, container)) = inner.rsplit_once('/')
+                && !container.is_empty()
+            {
+                prefix = Some(format!("[{}/{container}]", pod_name(pod)));
+            } else {
+                break;
+            }
         }
-        break;
+        let Some(tail) = tail else {
+            return Cow::Borrowed(template);
+        };
+        rest = tail;
     }
-    let rest: Vec<&str> = tokens.collect();
-    if rest.is_empty() {
-        return template.to_string();
+    match prefix {
+        Some(mut prefix) => {
+            prefix.push(' ');
+            prefix.push_str(rest);
+            Cow::Owned(prefix)
+        }
+        None => Cow::Borrowed(rest),
     }
-    kept.extend(rest.iter().map(ToString::to_string));
-    kept.join(" ")
 }
 
 /// A pod's name without the suffix its controller generated: trailing
@@ -1682,33 +1708,33 @@ fn pod_name(pod: &str) -> &str {
     name
 }
 
-fn clip_chars(text: &str, width: usize) -> String {
-    if text.chars().count() <= width {
-        return text.to_string();
+fn push_clipped(out: &mut String, text: &str, width: usize) {
+    if text.chars().nth(width).is_none() {
+        out.push_str(text);
+    } else {
+        out.extend(text.chars().take(width.saturating_sub(1)));
+        out.push('…');
     }
-    let mut out: String = text.chars().take(width.saturating_sub(1)).collect();
-    out.push('…');
-    out
 }
 
 impl HeadItem {
-    fn of_record(record: &Record, section: Section) -> HeadItem {
+    fn of_record(record: Record, section: Section) -> HeadItem {
         HeadItem {
             count: record.count,
             first: record.first.as_ref().map(|f| f.line_no),
             last: record.last.as_ref().map(|l| l.line_no),
-            level: record.level.clone(),
+            level: record.level,
             template: flat_words(&record.normalized),
             section,
-            change: record.change.as_ref().map(|c| {
+            change: record.change.map(|c| {
                 (
                     c.slice.unwrap_or(u8::MAX),
-                    match (&c.moment, &c.moment_end) {
+                    match (c.moment, c.moment_end) {
                         (Some(from), Some(to)) if from != to => format!("{from}–{to}"),
-                        (Some(from), _) => from.clone(),
-                        _ => c.at.clone(),
+                        (Some(from), _) => from,
+                        _ => c.at,
                     },
-                    c.kind.clone(),
+                    c.kind,
                 )
             }),
         }
@@ -1744,10 +1770,7 @@ impl HeadItem {
             out.push_str(&format!("..L{last}"));
         }
         out.push(' ');
-        out.push_str(&clip_chars(
-            &headline_text(&self.template, with_level),
-            width,
-        ));
+        push_clipped(&mut out, &headline_text(&self.template, with_level), width);
         out
     }
 }
@@ -1964,26 +1987,29 @@ fn render_all(
 ) -> Result<()> {
     let mut lines: Vec<u8> = Vec::new();
     let mut entries: Vec<(RankKey, std::ops::Range<usize>)> = Vec::new();
+    let show_headline = !brief.trim().is_empty();
     let mut items: Vec<HeadItem> = Vec::new();
     let total = scan(
         path,
         &key_map.hidden_groups,
-        |bytes, _id, _count, offset, _level| {
-            let record = serde_json::from_slice::<Record>(bytes)
-                .map_err(|e| anyhow::anyhow!("parse failed at byte offset {offset}: {e}"))?;
+        Scan::All(&mut |record| {
             let start = lines.len();
             write_line(&mut lines, &record)?;
             let rank = rank_of(&record);
-            items.push(HeadItem::of_record(&record, rank.0));
+            if show_headline {
+                items.push(HeadItem::of_record(record, rank.0));
+            }
             entries.push((rank, start..lines.len()));
             Ok(())
-        },
+        }),
     )?;
     for kind in &key_map.entries {
         let start = lines.len();
         write_kind_line(&mut lines, kind);
         let rank = rank_of_kind(kind);
-        items.push(HeadItem::of_kind(kind, rank.0));
+        if show_headline {
+            items.push(HeadItem::of_kind(kind, rank.0));
+        }
         entries.push((rank, start..lines.len()));
     }
     entries.sort_unstable_by_key(|(key, _)| *key);
@@ -1992,7 +2018,7 @@ fn render_all(
         counts[key.0 as usize] += 1;
     }
     let header = ranked_header(&counts, key_map);
-    if brief.trim().is_empty() {
+    if !show_headline {
         out.write_all(with_header(brief, &header).as_bytes())?;
     } else {
         out.write_all(headline(brief, &items, &counts).as_bytes())?;
@@ -2428,6 +2454,49 @@ mod tests {
     }
 
     #[test]
+    fn a_record_exactly_at_the_guard_can_end_in_a_newline_or_at_eof() {
+        let mut bytes = vec![b'a'; RECORD_GUARD];
+        let mut buf = Vec::new();
+        assert_eq!(
+            read_bounded(&mut bytes.as_slice(), &mut buf, 0).unwrap(),
+            RECORD_GUARD
+        );
+        assert_eq!(buf.len(), RECORD_GUARD);
+        bytes.push(b'\n');
+        assert_eq!(
+            read_bounded(&mut bytes.as_slice(), &mut buf, 0).unwrap(),
+            RECORD_GUARD + 1
+        );
+        assert_eq!(buf.len(), RECORD_GUARD);
+    }
+
+    #[test]
+    fn a_ranked_map_rejects_repeated_type_fields_even_with_a_valid_writer_prefix() {
+        let (_dir, path) = corpus(&[]);
+        std::fs::write(
+            &path,
+            concat!(
+                r#"{"type":"group","id":0,"count":1,"normalized":"x","type":"group"}"#,
+                "\n",
+                r#"{"type":"summary"}"#,
+                "\n"
+            ),
+        )
+        .unwrap();
+        let err = render(
+            &mut Vec::new(),
+            &path,
+            &locator(&path),
+            Entries::All,
+            0,
+            None,
+            None,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("duplicate field"), "{err}");
+    }
+
+    #[test]
     fn a_record_over_the_guard_fails_the_pass_naming_its_offset() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("report.jsonl");
@@ -2856,6 +2925,7 @@ mod tests {
     #[test]
     fn a_long_template_is_cut_on_a_boundary_and_the_cut_is_declared() {
         let record = Record {
+            _record_type: None,
             level: None,
             first: None,
             last: None,
@@ -2916,6 +2986,7 @@ mod tests {
             ),
         );
         let record = Record {
+            _record_type: None,
             level: None,
             first: None,
             last: None,
@@ -2950,6 +3021,7 @@ mod tests {
             ),
         );
         let record = Record {
+            _record_type: None,
             level: None,
             first: None,
             last: None,
@@ -2984,6 +3056,7 @@ mod tests {
     #[test]
     fn a_record_without_a_variation_map_says_so_instead_of_staying_silent() {
         let record = Record {
+            _record_type: None,
             level: None,
             first: None,
             last: None,
@@ -3013,6 +3086,7 @@ mod tests {
             variation(5, None, vec!["a".into()], None, false),
         );
         let record = Record {
+            _record_type: None,
             level: None,
             first: None,
             last: None,
@@ -3045,6 +3119,7 @@ mod tests {
         let mut vars = BTreeMap::new();
         vars.insert("VARIES".to_string(), entry);
         Record {
+            _record_type: None,
             level: None,
             first: None,
             last: None,
@@ -3144,6 +3219,7 @@ mod tests {
     #[test]
     fn a_missing_timestamp_prints_a_dash() {
         let record = Record {
+            _record_type: None,
             level: None,
             first: None,
             last: None,
@@ -3569,7 +3645,7 @@ mod tests {
             render_line(&record),
             "[43x] id=0 - L1..L43 [burst 36 of 43 lines in 07:30–07:54] post\n"
         );
-        let item = HeadItem::of_record(&record, Section::Changes);
+        let item = HeadItem::of_record(record, Section::Changes);
         let moment = moments(std::slice::from_ref(&item), &[]);
         assert_eq!(
             moment_line(&moment[0], 110),

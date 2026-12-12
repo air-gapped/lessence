@@ -137,14 +137,8 @@ fn a_group_range_is_its_earliest_and_latest_member_not_its_first_and_last_line()
         group_range(&group).map(|(e, l, _)| (e, l)),
         Some((1_704_067_200, 1_704_067_209))
     );
-    assert_eq!(
-        line_stamp(group.first()).as_deref(),
-        Some("2024-01-01T00:00:05Z")
-    );
-    assert_eq!(
-        line_stamp(group.last()).as_deref(),
-        Some("2024-01-01T00:00:07Z")
-    );
+    assert_eq!(line_stamp(group.first()), Some("2024-01-01T00:00:05Z"));
+    assert_eq!(line_stamp(group.last()), Some("2024-01-01T00:00:07Z"));
 }
 
 #[test]
