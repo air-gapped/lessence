@@ -305,6 +305,25 @@ fn absorb_keeps_the_founder_when_a_guest_has_lower_line_numbers_from_another_sou
 }
 
 #[test]
+fn parallel_detection_moves_buffered_strings_in_input_order() {
+    for thread_count in [None, Some(2)] {
+        let mut f = PatternFolder::new(Config {
+            thread_count,
+            ..Config::default()
+        });
+        f.process_line("worker heartbeat").unwrap();
+        f.process_line("worker heartbeat").unwrap();
+        let first = f.batch_buffer[0].0.as_ptr();
+        let last = f.batch_buffer[1].0.as_ptr();
+
+        f.process_batch().unwrap();
+
+        assert_eq!(f.buffer[0].first().original.as_ptr(), first);
+        assert_eq!(f.buffer[0].last().original.as_ptr(), last);
+    }
+}
+
+#[test]
 fn a_located_line_after_an_unlocated_one_keeps_its_own_location() {
     let mut f = PatternFolder::new(Config {
         thread_count: Some(2),
