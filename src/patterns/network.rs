@@ -325,19 +325,12 @@ impl NetworkDetector {
         if !Self::has_mac_shape(text) {
             return;
         }
-        let folded = MAC_REGEX.replace_all(result, |caps: &regex::Captures| {
-            let m = caps.get(0).unwrap();
-            if Self::in_longer_colon_chain(result, &m) || Self::touches_ipv6_compression(result, &m)
-            {
-                m.as_str().to_string()
-            } else {
-                tokens.push(Token::Mac(m.as_str().to_string()));
-                "<MAC>".to_string()
+        super::fold_whole_matches(result, tokens, &MAC_REGEX, |line, m| {
+            if Self::in_longer_colon_chain(line, &m) || Self::touches_ipv6_compression(line, &m) {
+                return None;
             }
+            Some((Token::Mac(m.as_str().to_string()), "<MAC>"))
         });
-        if let std::borrow::Cow::Owned(s) = folded {
-            *result = s;
-        }
     }
 
     fn fold_ipv4_with_port(result: &mut String, tokens: &mut Vec<Token>, normalize_ports: bool) {
@@ -368,8 +361,8 @@ impl NetworkDetector {
         tokens: &mut Vec<Token>,
         normalize_ports: bool,
     ) {
-        *result = RFC3986_IPV6_LITERAL_PORT_REGEX
-            .replace_all(result, |caps: &regex::Captures| {
+        let folded =
+            RFC3986_IPV6_LITERAL_PORT_REGEX.replace_all(result, |caps: &regex::Captures| {
                 let ipv6_str = caps.get(1).unwrap().as_str();
                 let port = caps.get(2).unwrap().as_str();
                 if !Self::parses_as_ipv6(ipv6_str) {
@@ -385,8 +378,10 @@ impl NetworkDetector {
                 } else {
                     format!("[<IP>]:{port}")
                 }
-            })
-            .to_string();
+            });
+        if let std::borrow::Cow::Owned(s) = folded {
+            *result = s;
+        }
     }
 
     fn fold_port_after_an_address_tag(
@@ -416,86 +411,72 @@ impl NetworkDetector {
     }
 
     fn fold_ipv4_mapped_before_ipv4_takes_its_tail(result: &mut String, tokens: &mut Vec<Token>) {
-        *result = IPV4_MAPPED_REGEX
-            .replace_all(result, |caps: &regex::Captures| {
-                let m = caps.get(0).unwrap();
-                if Self::ipv6_rejected_by_context(result, &m) || !Self::parses_as_ipv6(m.as_str()) {
-                    return m.as_str().to_string();
-                }
-                tokens.push(Token::IPv6(m.as_str().to_string()));
-                "<IP>".to_string()
-            })
-            .to_string();
+        super::fold_whole_matches(result, tokens, &IPV4_MAPPED_REGEX, |line, m| {
+            if Self::ipv6_rejected_by_context(line, &m) || !Self::parses_as_ipv6(m.as_str()) {
+                return None;
+            }
+            Some((Token::IPv6(m.as_str().to_string()), "<IP>"))
+        });
     }
 
     fn fold_ipv4(result: &mut String, tokens: &mut Vec<Token>) {
-        *result = IPV4_REGEX
-            .replace_all(result, |caps: &regex::Captures| {
-                let m = caps.get(0).unwrap();
-                if !Self::is_ipv4_address(result, &m) {
-                    return m.as_str().to_string();
-                }
-                let ip_str = m.as_str();
-                if !tokens
-                    .iter()
-                    .any(|t| matches!(t, Token::IPv4(s) if s == ip_str))
-                {
-                    tokens.push(Token::IPv4(ip_str.to_string()));
-                }
-                "<IP>".to_string()
-            })
-            .to_string();
+        let folded = IPV4_REGEX.replace_all(result, |caps: &regex::Captures| {
+            let m = caps.get(0).unwrap();
+            if !Self::is_ipv4_address(result, &m) {
+                return m.as_str().to_string();
+            }
+            let ip_str = m.as_str();
+            if !tokens
+                .iter()
+                .any(|t| matches!(t, Token::IPv4(s) if s == ip_str))
+            {
+                tokens.push(Token::IPv4(ip_str.to_string()));
+            }
+            "<IP>".to_string()
+        });
+        if let std::borrow::Cow::Owned(s) = folded {
+            *result = s;
+        }
     }
 
     fn fold_ipv6(result: &mut String, tokens: &mut Vec<Token>) {
-        *result = IPV6_LOOSE_CANDIDATE
-            .replace_all(result, |caps: &regex::Captures| {
-                let m = caps.get(0).unwrap();
-                match Self::ipv6_len(result, &m) {
-                    Some(len) => {
-                        tokens.push(Token::IPv6(m.as_str()[..len].to_string()));
-                        format!("<IP>{}", &m.as_str()[len..])
-                    }
-                    None => m.as_str().to_string(),
-                }
-            })
-            .to_string();
+        super::fold_whole_matches(result, tokens, &IPV6_LOOSE_CANDIDATE, |line, m| {
+            let len = Self::ipv6_len(line, &m)?;
+            Some((
+                Token::IPv6(m.as_str()[..len].to_string()),
+                format!("<IP>{}", &m.as_str()[len..]),
+            ))
+        });
     }
 
     fn fold_host_ports(result: &mut String, tokens: &mut Vec<Token>) {
-        *result = DOTTED_HOST_PORT_REGEX
-            .replace_all(result, |caps: &regex::Captures| {
-                let whole = caps.get(0).unwrap();
-                let hostname = caps.get(1).unwrap().as_str();
-                if Self::port_rejected(result, &whole, hostname) {
-                    return whole.as_str().to_string();
-                }
-                let Ok(port) = caps.get(2).unwrap().as_str().parse::<u16>() else {
-                    return whole.as_str().to_string();
-                };
-                if !tokens
-                    .iter()
-                    .any(|t| matches!(t, Token::Port(p) if *p == port))
-                {
-                    tokens.push(Token::Port(port));
-                }
-                format!("{hostname}:<PORT>")
-            })
-            .to_string();
+        let folded = DOTTED_HOST_PORT_REGEX.replace_all(result, |caps: &regex::Captures| {
+            let whole = caps.get(0).unwrap();
+            let hostname = caps.get(1).unwrap().as_str();
+            if Self::port_rejected(result, &whole, hostname) {
+                return whole.as_str().to_string();
+            }
+            let Ok(port) = caps.get(2).unwrap().as_str().parse::<u16>() else {
+                return whole.as_str().to_string();
+            };
+            if !tokens
+                .iter()
+                .any(|t| matches!(t, Token::Port(p) if *p == port))
+            {
+                tokens.push(Token::Port(port));
+            }
+            format!("{hostname}:<PORT>")
+        });
+        if let std::borrow::Cow::Owned(s) = folded {
+            *result = s;
+        }
     }
 
     fn fold_endpoint_names(result: &mut String, tokens: &mut Vec<Token>) {
-        *result = DOTTED_NAME_REGEX
-            .replace_all(result, |caps: &regex::Captures| {
-                let m = caps.get(0).unwrap();
-                if Self::is_endpoint_fqdn(result, &m) {
-                    tokens.push(Token::Fqdn(m.as_str().to_string()));
-                    "<FQDN>".to_string()
-                } else {
-                    m.as_str().to_string()
-                }
-            })
-            .to_string();
+        super::fold_whole_matches(result, tokens, &DOTTED_NAME_REGEX, |line, m| {
+            Self::is_endpoint_fqdn(line, &m)
+                .then(|| (Token::Fqdn(m.as_str().to_string()), "<FQDN>"))
+        });
     }
 
     fn is_syslog_facility_level(s: &str) -> bool {
