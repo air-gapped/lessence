@@ -182,11 +182,8 @@ impl DurationDetector {
 
     fn fold_iso_durations(result: &mut String, tokens: &mut Vec<Token>) {
         if Self::has_iso_duration_indicators(result) {
-            super::fold_matches(result, tokens, &ISO_DURATION_REGEX, |caps| {
-                Some((
-                    Token::Duration(caps[0].to_string()),
-                    "<DURATION>".to_string(),
-                ))
+            super::fold_whole_matches(result, tokens, &ISO_DURATION_REGEX, |_, m| {
+                Some((Token::Duration(m.as_str().to_string()), "<DURATION>"))
             });
         }
     }
@@ -215,18 +212,10 @@ impl DurationDetector {
             (&*MEMORY_ADDR_REGEX, "<ADDR>", Token::Number),
             (&*SIZE_REGEX, "<SIZE>", Token::Size),
         ] {
-            let source: &str = result;
-            let folded = regex.replace_all(source, |caps: &Captures| {
-                let found = caps.get(0).unwrap();
-                if Self::continues_a_decimal(source, found.start()) {
-                    return found.as_str().to_string();
-                }
-                tokens.push(token(found.as_str().to_string()));
-                placeholder.to_string()
+            super::fold_whole_matches(result, tokens, regex, |source, found| {
+                (!Self::continues_a_decimal(source, found.start()))
+                    .then(|| (token(found.as_str().to_string()), placeholder))
             });
-            if let std::borrow::Cow::Owned(s) = folded {
-                *result = s;
-            }
         }
     }
 
@@ -260,8 +249,8 @@ impl DurationDetector {
 
     fn fold_percentages(result: &mut String, tokens: &mut Vec<Token>) {
         if result.contains('%') {
-            super::fold_matches(result, tokens, &PERCENTAGE_REGEX, |caps| {
-                Some((Token::Number(caps[0].to_string()), "<PCT>".to_string()))
+            super::fold_whole_matches(result, tokens, &PERCENTAGE_REGEX, |_, m| {
+                Some((Token::Number(m.as_str().to_string()), "<PCT>"))
             });
         }
     }
@@ -274,18 +263,9 @@ impl DurationDetector {
         placeholder: &str,
         token: fn(String) -> Token,
     ) {
-        let folded = regex.replace_all(result, |caps: &Captures| {
-            let m = caps.get(0).unwrap();
-            if stays_literal(result, &m) {
-                m.as_str().to_string()
-            } else {
-                tokens.push(token(m.as_str().to_string()));
-                placeholder.to_string()
-            }
+        super::fold_whole_matches(result, tokens, regex, |line, m| {
+            (!stays_literal(line, &m)).then(|| (token(m.as_str().to_string()), placeholder))
         });
-        if let std::borrow::Cow::Owned(s) = folded {
-            *result = s;
-        }
     }
 
     fn fold_decimals_except_versions(result: &mut String, tokens: &mut Vec<Token>) {
