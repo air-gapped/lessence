@@ -1,6 +1,7 @@
 use ahash::AHasher;
 use anyhow::Result;
 use regex::Regex;
+use std::borrow::Cow;
 use std::hash::{Hash, Hasher};
 use std::sync::LazyLock;
 
@@ -553,8 +554,10 @@ fn http_status_anchors<'a>(
 /// A status field is an HTTP status only in a record that shows a request:
 /// an HTTP method field, the word HTTP, or a route-shaped path, URI or URL
 /// field. Elsewhere (a process exit, a job result) it is a plain number.
-fn is_http_record(original: &str, has_method: bool) -> bool {
-    has_method || original.contains("HTTP") || field_routes(original, false).next().is_some()
+fn is_http_record(original: &str, has_method: bool, has_route: Option<bool>) -> bool {
+    has_method
+        || original.contains("HTTP")
+        || has_route.unwrap_or_else(|| field_routes(original, false).next().is_some())
 }
 
 /// The status fields read as HTTP: all of them in an HTTP record, and
@@ -876,8 +879,8 @@ fn anchor_hash(identities: &mut [(AnchorClass, AnchorIdentity<'_>)]) -> u64 {
                 UnitPart::Id => "<id>".hash(&mut hasher),
                 UnitPart::Number => "<d>".hash(&mut hasher),
             }),
-            AnchorIdentity::Pod(pod, container) => {
-                pod_skeleton(pod).hash(&mut hasher);
+            AnchorIdentity::Pod(skeleton, container) => {
+                skeleton.hash(&mut hasher);
                 container.hash(&mut hasher);
             }
         }
@@ -984,10 +987,12 @@ fn render_systemd_unit(unit: &str) -> String {
 enum RouteSegment {
     Slash,
     Id,
-    Skeleton(String),
+    Skeleton,
 }
 
-fn classify_route_segment(segment: &str) -> RouteSegment {
+/// Append the visible segment and return its kind for hashing. A whole
+/// ID and an empty segment have distinct hash markers.
+fn append_route_segment(segment: &str, out: &mut String) -> RouteSegment {
     if segment.is_empty() {
         return RouteSegment::Slash;
     }
@@ -995,12 +1000,9 @@ fn classify_route_segment(segment: &str) -> RouteSegment {
         && tail.len() >= OPAQUE_TAIL_HEX_DIGITS
         && tail.bytes().all(|b| b.is_ascii_hexdigit())
     {
-        let head = match classify_route_segment(head) {
-            RouteSegment::Slash => String::new(),
-            RouteSegment::Id => "<ID>".to_string(),
-            RouteSegment::Skeleton(skeleton) => skeleton,
-        };
-        return RouteSegment::Skeleton(format!("{head}.<ID>"));
+        append_route_segment(head, out);
+        out.push_str(".<ID>");
+        return RouteSegment::Skeleton;
     }
     let body = segment
         .split_once(':')
@@ -1020,16 +1022,20 @@ fn classify_route_segment(segment: &str) -> RouteSegment {
             .bytes()
             .all(|b| b.is_ascii_hexdigit() || b == b'-' || b == b'_')
     {
-        return match ext {
-            None => RouteSegment::Id,
-            Some(ext) => RouteSegment::Skeleton(format!("<ID>.{ext}")),
-        };
+        out.push_str("<ID>");
+        if let Some(ext) = ext {
+            out.push('.');
+            out.push_str(ext);
+            return RouteSegment::Skeleton;
+        }
+        return RouteSegment::Id;
     }
     if let Some(stem) = generated_pod_stem(segment) {
-        return RouteSegment::Skeleton(format!("{stem}-<SUFFIX>"));
+        out.push_str(stem);
+        out.push_str("-<SUFFIX>");
+        return RouteSegment::Skeleton;
     }
     let b = segment.as_bytes();
-    let mut out = String::with_capacity(segment.len());
     let mut i = 0;
     while i < b.len() {
         if !b[i].is_ascii_digit() {
@@ -1051,7 +1057,7 @@ fn classify_route_segment(segment: &str) -> RouteSegment {
             out.push_str("<N>");
         }
     }
-    RouteSegment::Skeleton(out)
+    RouteSegment::Skeleton
 }
 
 fn route_path(target: &str) -> (&str, bool) {
@@ -1069,14 +1075,16 @@ fn hash_route(target: &str, hasher: &mut AHasher) {
 
 fn hash_named_route(target: &str, named: u64, hasher: &mut AHasher) {
     let (path, has_query) = route_path(target);
+    let mut skeleton = String::new();
     for (i, segment) in path.split('/').enumerate() {
         if is_named_segment(named, i) {
             "<name>".hash(hasher);
         } else {
-            match classify_route_segment(segment) {
+            skeleton.clear();
+            match append_route_segment(segment, &mut skeleton) {
                 RouteSegment::Slash => "/".hash(hasher),
                 RouteSegment::Id => "<id>".hash(hasher),
-                RouteSegment::Skeleton(s) => s.hash(hasher),
+                RouteSegment::Skeleton => skeleton.hash(hasher),
             }
         }
         "|".hash(hasher);
@@ -1099,11 +1107,7 @@ fn render_named_route(target: &str, named: u64) -> String {
             out.push_str("<NAME>");
             continue;
         }
-        match classify_route_segment(segment) {
-            RouteSegment::Slash => {}
-            RouteSegment::Id => out.push_str("<ID>"),
-            RouteSegment::Skeleton(s) => out.push_str(&s),
-        }
+        append_route_segment(segment, &mut out);
     }
     if has_query {
         out.push_str("?<QUERY>");
@@ -1111,46 +1115,29 @@ fn render_named_route(target: &str, named: u64) -> String {
     out
 }
 
-fn pod_prefix_parts<'a>(caps: &regex::Captures<'a>) -> (&'a str, &'a str) {
-    (
-        caps.get(1).map_or("", |m| m.as_str()),
-        caps.get(2).map_or("", |m| m.as_str()),
-    )
-}
-
-fn render_pod_prefix(pod: &str, container: &str) -> String {
-    let skeleton = pod_skeleton(pod);
-    if skeleton.len() == pod.len() {
-        format!("[pod/{skeleton}/{container}]")
-    } else {
-        format!("[pod/{skeleton}-<SUFFIX>/{container}]")
-    }
-}
-
 enum AnchorRender<'a> {
-    Route,
+    Route(String),
     ProseTarget { named: u64 },
-    PodPrefix { pod: &'a str, container: &'a str },
+    PodPrefix(Cow<'a, str>),
     HttpStatus,
     StatusField,
     Exact,
     CliOption,
     KlogCallSite,
     PciAddress,
-    SystemdUnit,
+    SystemdUnit(String),
 }
 
-impl AnchorRender<'_> {
-    fn render(&self, text: &str) -> String {
+impl<'a> AnchorRender<'a> {
+    fn render(self, text: &'a str) -> Cow<'a, str> {
         match self {
-            Self::Route => render_route(text),
-            Self::ProseTarget { named } => render_prose_target(text, *named),
-            Self::PodPrefix { pod, container } => render_pod_prefix(pod, container),
-            Self::HttpStatus => format!("<HTTP_STATUS_{}XX>", &text[..1]),
-            Self::StatusField => format!("<STATUS_{}XX>", &text[..1]),
-            Self::SystemdUnit => render_systemd_unit(text),
+            Self::Route(rendered) | Self::SystemdUnit(rendered) => Cow::Owned(rendered),
+            Self::ProseTarget { named } => Cow::Owned(render_prose_target(text, named)),
+            Self::PodPrefix(rendered) => rendered,
+            Self::HttpStatus => Cow::Owned(format!("<HTTP_STATUS_{}XX>", &text[..1])),
+            Self::StatusField => Cow::Owned(format!("<STATUS_{}XX>", &text[..1])),
             Self::Exact | Self::CliOption | Self::KlogCallSite | Self::PciAddress => {
-                text.to_string()
+                Cow::Borrowed(text)
             }
         }
     }
@@ -1172,7 +1159,7 @@ impl AnchorRender<'_> {
 
     fn when_nested(&self, cover_shows_text_verbatim: bool) -> NestedIdentity {
         match self {
-            Self::Route | Self::ProseTarget { .. } | Self::PodPrefix { .. } => {
+            Self::Route(_) | Self::ProseTarget { .. } | Self::PodPrefix(_) => {
                 NestedIdentity::Hidden
             }
             Self::HttpStatus | Self::StatusField => NestedIdentity::EveryOccurrence,
@@ -1181,7 +1168,7 @@ impl AnchorRender<'_> {
             | Self::Exact
             | Self::CliOption
             | Self::KlogCallSite
-            | Self::SystemdUnit => NestedIdentity::OnceUnlessShown,
+            | Self::SystemdUnit(_) => NestedIdentity::OnceUnlessShown,
         }
     }
 }
@@ -1193,14 +1180,60 @@ enum NestedIdentity {
     OnceUnlessShown,
 }
 
+type AnchorReplacement<'a> = (Cow<'static, str>, Cow<'a, str>);
+
+fn anchor_marker(kind: AnchorSentinel, index: usize) -> Cow<'static, str> {
+    use std::sync::OnceLock;
+    static COMMON: [[OnceLock<String>; 4]; 3] = [const { [const { OnceLock::new() }; 4] }; 3];
+    match COMMON.get(kind as usize).and_then(|row| row.get(index)) {
+        Some(slot) => Cow::Borrowed(slot.get_or_init(|| kind.text(index))),
+        None => Cow::Owned(kind.text(index)),
+    }
+}
+
 struct ProtectedAnchors<'a> {
     text: String,
-    renders: Vec<(String, String)>,
-    statuses: Vec<ProtectedStatus>,
-    name_facts: Vec<String>,
-    path_facts: Vec<String>,
-    pod_facts: Vec<String>,
+    renders: Vec<AnchorReplacement<'a>>,
+    facts: AnchorFacts<'a>,
     identities: Vec<(AnchorClass, AnchorIdentity<'a>)>,
+}
+
+#[derive(Default)]
+struct AnchorFacts<'a> {
+    statuses: Vec<ProtectedStatus<'a>>,
+    names: Vec<&'a str>,
+    paths: Vec<&'a str>,
+    pod: Option<&'a str>,
+    request_paths: Vec<&'a str>,
+}
+
+impl<'a> AnchorFacts<'a> {
+    /// Keep a path fact when the route skeleton hides the original value.
+    fn route(&mut self, route: &'a str) -> AnchorRender<'a> {
+        let rendered = render_route(route);
+        if rendered != route {
+            self.paths.push(route);
+        }
+        AnchorRender::Route(rendered)
+    }
+
+    fn append_to(self, tokens: &mut Vec<Token>, config: &Config) {
+        tokens.extend(
+            self.statuses
+                .into_iter()
+                .filter_map(|status| status.fact_of_the_detector_it_was_hidden_from(config)),
+        );
+        tokens.extend(self.names.into_iter().map(|name| Token::Name(name.into())));
+        tokens.extend(self.paths.into_iter().map(|path| Token::Path(path.into())));
+        if let Some(pod) = self.pod {
+            tokens.push(Token::PodName(pod.into()));
+        }
+        tokens.extend(
+            self.request_paths
+                .into_iter()
+                .map(|path| Token::Path(path.into())),
+        );
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1240,17 +1273,17 @@ enum StatusSource {
     StatusField,
 }
 
-struct ProtectedStatus {
-    code: String,
+struct ProtectedStatus<'a> {
+    code: &'a str,
     source: StatusSource,
 }
 
-impl ProtectedStatus {
+impl ProtectedStatus<'_> {
     fn fact_of_the_detector_it_was_hidden_from(self, config: &Config) -> Option<Token> {
         if self.source == StatusSource::RequestLine && config.normalize_http_status {
             Some(Token::HttpStatusClass(format!("{}xx", &self.code[..1])))
         } else if config.normalize_durations {
-            Some(Token::Number(self.code))
+            Some(Token::Number(self.code.into()))
         } else {
             None
         }
@@ -1258,20 +1291,12 @@ impl ProtectedStatus {
 }
 
 type AnchoredSpan<'a> = (usize, usize, AnchorRender<'a>);
-fn protect_anchored_spans<'a>(
-    original: &'a str,
-    pci: &[regex::Match<'a>],
-    options: &[regex::Match<'a>],
-    requests: &[ProseRequest],
-) -> ProtectedAnchors<'a> {
-    let mut spans: Vec<AnchoredSpan<'a>> = Vec::new();
-    let mut statuses = Vec::new();
-    let mut name_facts = Vec::new();
+fn protect_anchored_spans(original: &str) -> ProtectedAnchors<'_> {
+    let mut spans: Vec<AnchoredSpan<'_>> = Vec::new();
+    let mut facts = AnchorFacts::default();
     let mut identities = Vec::new();
-    let mut path_facts = Vec::new();
-    let mut pod_facts = Vec::new();
 
-    for request in requests {
+    for request in prose_requests(original) {
         spans.push((
             request.method.start,
             request.method.end,
@@ -1284,11 +1309,13 @@ fn protect_anchored_spans<'a>(
         ));
         identities.push((
             AnchorClass::ProseRequest,
-            AnchorIdentity::Text(&original[request.method.clone()]),
+            AnchorIdentity::Text(&original[request.method]),
         ));
+        let target = &original[request.target];
+        facts.request_paths.push(target);
         identities.push((
             AnchorClass::ProseRequest,
-            AnchorIdentity::ProseTarget(&original[request.target.clone()], 0),
+            AnchorIdentity::ProseTarget(target, 0),
         ));
     }
 
@@ -1300,14 +1327,13 @@ fn protect_anchored_spans<'a>(
     }) {
         for caps in REQUEST_TARGET.captures_iter(original) {
             if let Some(m) = caps.get(1) {
-                spans.push((m.start(), m.end(), AnchorRender::Route));
+                spans.push((m.start(), m.end(), facts.route(m.as_str())));
                 identities.push((AnchorClass::RequestRoute, AnchorIdentity::Route(m.as_str())));
-                push_hidden_route(&mut path_facts, m.as_str());
             }
         }
         for (span, class) in http_status_anchors(original, &REQUEST_STATUS_CLASS) {
-            statuses.push(ProtectedStatus {
-                code: original[span.clone()].to_string(),
+            facts.statuses.push(ProtectedStatus {
+                code: &original[span.clone()],
                 source: StatusSource::RequestLine,
             });
             spans.push((span.start, span.end, AnchorRender::HttpStatus));
@@ -1340,15 +1366,14 @@ fn protect_anchored_spans<'a>(
         if has_method {
             for caps in FIELD_PATH.captures_iter(original) {
                 if let Some(m) = caps.get(1) {
-                    spans.push((m.start(), m.end(), AnchorRender::Route));
+                    spans.push((m.start(), m.end(), facts.route(m.as_str())));
                     identities.push((AnchorClass::MethodPath, AnchorIdentity::Route(m.as_str())));
-                    push_hidden_route(&mut path_facts, m.as_str());
                 }
             }
         }
     }
 
-    if gate(
+    let has_route = if gate(
         may_hold_route_field(original),
         "field route",
         original,
@@ -1365,10 +1390,15 @@ fn protect_anchored_spans<'a>(
                 AnchorClass::FieldRoute,
                 AnchorIdentity::ProseTarget(value, named),
             ));
-            path_facts.push(value.to_string());
-            name_facts.extend(named_segment_values(value, named).map(str::to_string));
+            facts.paths.push(value);
+            if named != 0 {
+                facts.names.extend(named_segment_values(value, named));
+            }
         }
-    }
+        Some(record.is_some())
+    } else {
+        None
+    };
 
     if gate(
         original.contains("tatus") || original.contains("TATUS"),
@@ -1381,12 +1411,15 @@ fn protect_anchored_spans<'a>(
                 || status_object_codes(original).next().is_some()
         },
     ) {
-        let record = is_http_record(original, has_method);
-        for (span, class) in http_status_fields(original, record)
-            .chain(status_object_codes(original).filter(|_| record))
-        {
-            statuses.push(ProtectedStatus {
-                code: original[span.clone()].to_string(),
+        let record = is_http_record(original, has_method, has_route);
+        for (span, class) in http_status_fields(original, record).chain(
+            record
+                .then(|| status_object_codes(original))
+                .into_iter()
+                .flatten(),
+        ) {
+            facts.statuses.push(ProtectedStatus {
+                code: &original[span.clone()],
                 source: StatusSource::StatusField,
             });
             spans.push((span.start, span.end, AnchorRender::StatusField));
@@ -1394,14 +1427,14 @@ fn protect_anchored_spans<'a>(
         }
     }
 
-    for address in pci {
+    for address in pci_addresses(original) {
         spans.push((address.start(), address.end(), AnchorRender::PciAddress));
         identities.push((
             AnchorClass::PciAddress,
             AnchorIdentity::Text(address.as_str()),
         ));
     }
-    for option in options {
+    for option in cli_option_names(original) {
         spans.push((option.start(), option.end(), AnchorRender::CliOption));
         identities.push((
             AnchorClass::CliOption,
@@ -1409,14 +1442,19 @@ fn protect_anchored_spans<'a>(
         ));
     }
     for unit in systemd_units(original) {
-        spans.push((unit.start(), unit.end(), AnchorRender::SystemdUnit));
+        let rendered = render_systemd_unit(unit.as_str());
+        if rendered != unit.as_str() {
+            facts.names.push(unit.as_str());
+        }
+        spans.push((
+            unit.start(),
+            unit.end(),
+            AnchorRender::SystemdUnit(rendered),
+        ));
         identities.push((
             AnchorClass::SystemdUnit,
             AnchorIdentity::Unit(unit.as_str()),
         ));
-        if render_systemd_unit(unit.as_str()) != unit.as_str() {
-            name_facts.push(unit.as_str().to_string());
-        }
     }
 
     if gate(
@@ -1493,38 +1531,35 @@ fn protect_anchored_spans<'a>(
         "pod prefix",
         original,
         || KUBECTL_PREFIX.is_match(original),
-    ) {
-        for caps in KUBECTL_PREFIX.captures_iter(original) {
-            let (pod, container) = pod_prefix_parts(&caps);
-            if let Some(m) = caps.get(0) {
-                spans.push((
-                    m.start(),
-                    m.end(),
-                    AnchorRender::PodPrefix { pod, container },
-                ));
-            }
-            identities.push((AnchorClass::PodPrefix, AnchorIdentity::Pod(pod, container)));
-            if pod_skeleton(pod).len() != pod.len() {
-                pod_facts.push(pod.to_string());
-            }
-        }
+    ) && let Some(caps) = KUBECTL_PREFIX.captures(original)
+    {
+        let (prefix, [pod, container]) = caps.extract();
+        let skeleton = pod_skeleton(pod);
+        let rendered = if skeleton.len() == pod.len() {
+            Cow::Borrowed(prefix)
+        } else {
+            facts.pod = Some(pod);
+            Cow::Owned(format!("[pod/{skeleton}-<SUFFIX>/{container}]"))
+        };
+        spans.push((0, prefix.len(), AnchorRender::PodPrefix(rendered)));
+        identities.push((
+            AnchorClass::PodPrefix,
+            AnchorIdentity::Pod(skeleton, container),
+        ));
     }
 
     if spans.is_empty() {
         return ProtectedAnchors {
             text: original.to_string(),
             renders: Vec::new(),
-            statuses,
-            name_facts,
-            path_facts,
-            pod_facts,
+            facts,
             identities,
         };
     }
 
     spans.sort_unstable_by_key(|&(start, end, _)| (start, end));
     let mut result = String::with_capacity(original.len());
-    let mut renders: Vec<(String, String)> = Vec::with_capacity(spans.len());
+    let mut renders: Vec<AnchorReplacement<'_>> = Vec::with_capacity(spans.len());
     let mut cursor = 0;
     let mut cover_shows_text_verbatim = false;
     for (i, (start, end, render)) in spans.into_iter().enumerate() {
@@ -1534,7 +1569,10 @@ fn protect_anchored_spans<'a>(
                 && let Some((_, rendered)) = renders.last_mut()
             {
                 let identity = render.render(&original[start..end]);
-                if showing == NestedIdentity::EveryOccurrence || !rendered.contains(&identity) {
+                if showing == NestedIdentity::EveryOccurrence
+                    || !rendered.contains(identity.as_ref())
+                {
+                    let rendered = rendered.to_mut();
                     rendered.push(' ');
                     rendered.push_str(&identity);
                 }
@@ -1542,20 +1580,17 @@ fn protect_anchored_spans<'a>(
             continue;
         }
         result.push_str(&original[cursor..start]);
-        let sentinel = render.sentinel().text(i);
+        let sentinel = anchor_marker(render.sentinel(), i);
         cover_shows_text_verbatim = render.shows_text_verbatim();
-        renders.push((sentinel.clone(), render.render(&original[start..end])));
         result.push_str(&sentinel);
+        renders.push((sentinel, render.render(&original[start..end])));
         cursor = end;
     }
     result.push_str(&original[cursor..]);
     ProtectedAnchors {
         text: result,
         renders,
-        statuses,
-        name_facts,
-        path_facts,
-        pod_facts,
+        facts,
         identities,
     }
 }
@@ -1568,34 +1603,45 @@ fn protect_anchored_spans<'a>(
 pub(crate) fn shown_token_value(original: &str, token: &Token) -> String {
     let mut value = token.value_string();
     if value.contains('\0') {
-        let pci: Vec<_> = pci_addresses(original).collect();
-        let options: Vec<_> = cli_option_names(original).collect();
-        let requests: Vec<_> = prose_requests(original).collect();
-        let protected = protect_anchored_spans(original, &pci, &options, &requests);
+        let protected = protect_anchored_spans(original);
         restore_anchors(&mut value, &protected.renders);
     }
     value
 }
 
 /// Puts back what each anchor marker stands for, as the line shows it.
-fn restore_anchors(text: &mut String, renders: &[(String, String)]) {
-    if !text.contains('\0') {
+fn restore_anchors(text: &mut String, renders: &[AnchorReplacement<'_>]) {
+    if renders.is_empty() {
         return;
     }
-    for (sentinel, rendered) in renders {
-        if text.contains(sentinel.as_str()) {
-            *text = text.replace(sentinel.as_str(), rendered);
+    if let Some(restored) = restore_in_order(text, renders) {
+        *text = restored;
+        return;
+    }
+    for (marker, rendered) in renders {
+        if text.contains(marker.as_ref()) {
+            *text = text.replace(marker.as_ref(), rendered);
         }
     }
 }
 
-/// A route the anchor renders with placeholders (`/orders/<N>`) keeps
-/// its value as a path fact, so the group's variation lists it; a route
-/// shown as written needs none.
-fn push_hidden_route(path_facts: &mut Vec<String>, route: &str) {
-    if render_route(route) != route {
-        path_facts.push(route.to_string());
+/// Detectors normally leave one copy of each marker in order. A token
+/// can contain just part of the line, and literal NULs can mimic markers.
+/// Fall back to ordered replacements in those cases.
+fn restore_in_order(mut text: &str, renders: &[AnchorReplacement<'_>]) -> Option<String> {
+    let size = renders.iter().fold(text.len(), |len, (marker, rendered)| {
+        len.saturating_sub(marker.len())
+            .saturating_add(rendered.len())
+    });
+    let mut out = String::with_capacity(size);
+    for (marker, rendered) in renders {
+        let start = text.find('\0')?;
+        out.push_str(&text[..start]);
+        text = text[start..].strip_prefix(marker.as_ref())?;
+        out.push_str(rendered);
     }
+    out.push_str(text);
+    (!out.contains('\0')).then_some(out)
 }
 
 impl Normalizer {
@@ -1620,11 +1666,8 @@ impl Normalizer {
         original: String,
         order: impl Iterator<Item = &'a DetectorEntry>,
     ) -> Result<LogLine> {
-        let pci: Vec<_> = pci_addresses(&original).collect();
-        let options: Vec<_> = cli_option_names(&original).collect();
-        let requests: Vec<_> = prose_requests(&original).collect();
-        let mut protected = protect_anchored_spans(&original, &pci, &options, &requests);
-        let mut normalized = std::mem::take(&mut protected.text);
+        let mut protected = protect_anchored_spans(&original);
+        let mut normalized = protected.text;
         let mut tokens = Vec::new();
 
         for entry in order {
@@ -1660,32 +1703,7 @@ impl Normalizer {
         }
 
         restore_anchors(&mut normalized, &protected.renders);
-        tokens.extend(
-            std::mem::take(&mut protected.statuses)
-                .into_iter()
-                .filter_map(|status| status.fact_of_the_detector_it_was_hidden_from(&self.config)),
-        );
-        tokens.extend(
-            std::mem::take(&mut protected.name_facts)
-                .into_iter()
-                .map(Token::Name),
-        );
-        tokens.extend(
-            std::mem::take(&mut protected.path_facts)
-                .into_iter()
-                .map(Token::Path),
-        );
-        tokens.extend(
-            std::mem::take(&mut protected.pod_facts)
-                .into_iter()
-                .map(Token::PodName),
-        );
-
-        tokens.extend(
-            requests
-                .iter()
-                .map(|request| Token::Path(original[request.target.clone()].to_string())),
-        );
+        protected.facts.append_to(&mut tokens, &self.config);
         let anchor = anchor_hash(&mut protected.identities);
 
         let hash = mix_anchor_hash(self.calculate_hash(&normalized), anchor);
@@ -2384,6 +2402,65 @@ mod tests {
     }
 
     #[test]
+    fn protected_facts_keep_their_order_across_anchor_kinds() {
+        let line = concat!(
+            "[pod/web-7/api] GET http request: https://example.test/items/9 ",
+            r#""GET /orders/42 HTTP/1.1" 204 method=GET path="/jobs/7" status=503 "#,
+            "systemd[1]: session-28.scope: stopped"
+        );
+        let mut tokens = Vec::new();
+        protect_anchored_spans(line)
+            .facts
+            .append_to(&mut tokens, &Config::default());
+        assert_eq!(
+            tokens,
+            [
+                Token::HttpStatusClass("2xx".into()),
+                Token::Number("503".into()),
+                Token::Name("session-28.scope".into()),
+                Token::Path("/orders/42".into()),
+                Token::Path("/jobs/7".into()),
+                Token::PodName("web-7".into()),
+                Token::Path("https://example.test/items/9".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn restore_markers_in_order_or_replay_replacements_for_partial_values() {
+        let original = "run --mode fast --color never";
+        let anchors = protect_anchored_spans(original);
+        let renders = &anchors.renders;
+        assert_eq!(
+            restore_in_order(&anchors.text, renders).as_deref(),
+            Some(original)
+        );
+        for (value, expected) in [
+            ("\0O1\0", "--color"),
+            ("\0O1\0 \0O0\0", "--color --mode"),
+            ("\0O0\0 \0O1\0 \0O0\0", "--mode --color --mode"),
+            ("\0O0\0 \0O1\0 \0", "--mode --color \0"),
+        ] {
+            assert_eq!(restore_in_order(value, renders), None);
+            let token = Token::QuotedString(value.into());
+            assert_eq!(shown_token_value(original, &token), expected);
+        }
+    }
+
+    #[test]
+    fn anchor_markers_keep_their_kind_and_index() {
+        for kind in [
+            AnchorSentinel::KlogCallSiteVisibleToPid,
+            AnchorSentinel::CliOptionVisibleToQuoted,
+            AnchorSentinel::OpaqueToDetectors,
+        ] {
+            for index in [0, 1, 3, 4, 12] {
+                assert_eq!(anchor_marker(kind, index), kind.text(index));
+            }
+        }
+    }
+
+    #[test]
     fn a_protected_status_code_gives_the_fact_of_the_detector_it_was_hidden_from() {
         let fact = |source, http, durations| {
             let config = Config {
@@ -2392,7 +2469,7 @@ mod tests {
                 ..Config::default()
             };
             ProtectedStatus {
-                code: "204".to_string(),
+                code: "204",
                 source,
             }
             .fact_of_the_detector_it_was_hidden_from(&config)
@@ -2875,11 +2952,13 @@ mod tests {
     }
 
     fn rendered_prefix(line: &str) -> String {
-        let caps = KUBECTL_PREFIX
-            .captures(line)
-            .expect("test line opens with a kubectl prefix");
-        let (pod, container) = pod_prefix_parts(&caps);
-        render_pod_prefix(pod, container)
+        protect_anchored_spans(line)
+            .renders
+            .into_iter()
+            .next()
+            .expect("test line opens with a kubectl prefix")
+            .1
+            .into_owned()
     }
 
     #[test]
@@ -5379,13 +5458,10 @@ mod e8v_normalize_2026_09_17 {
         use NestedIdentity::{EveryOccurrence, Hidden, OnceUnlessShown};
         for cover_verbatim in [false, true] {
             for (render, expected) in [
-                (AnchorRender::Route, Hidden),
+                (AnchorRender::Route("/items".into()), Hidden),
                 (AnchorRender::ProseTarget { named: 0 }, Hidden),
                 (
-                    AnchorRender::PodPrefix {
-                        pod: "web-0",
-                        container: "app",
-                    },
+                    AnchorRender::PodPrefix("[pod/web-<SUFFIX>/app]".into()),
                     Hidden,
                 ),
                 (AnchorRender::HttpStatus, EveryOccurrence),
@@ -5393,7 +5469,10 @@ mod e8v_normalize_2026_09_17 {
                 (AnchorRender::Exact, OnceUnlessShown),
                 (AnchorRender::CliOption, OnceUnlessShown),
                 (AnchorRender::KlogCallSite, OnceUnlessShown),
-                (AnchorRender::SystemdUnit, OnceUnlessShown),
+                (
+                    AnchorRender::SystemdUnit("web.service".into()),
+                    OnceUnlessShown,
+                ),
             ] {
                 assert_eq!(render.when_nested(cover_verbatim), expected);
             }
