@@ -108,70 +108,52 @@ impl UuidDetector {
         }
 
         if result.contains(SYSTEMD_ESCAPED_DASH) {
-            for found in SYSTEMD_ESCAPED_UUID_REGEX.find_iter(&result) {
-                tokens.push(Token::Uuid(found.as_str().to_string()));
-            }
-            result = SYSTEMD_ESCAPED_UUID_REGEX
-                .replace_all(&result, "<UUID>")
-                .to_string();
+            super::fold_matches(
+                &mut result,
+                &mut tokens,
+                &SYSTEMD_ESCAPED_UUID_REGEX,
+                |caps| Some((Token::Uuid(caps[0].to_string()), "<UUID>".to_string())),
+            );
         }
 
-        for regex in [
-            &*REQUEST_ID_REGEX,
-            &*TRACE_ID_REGEX,
-            &*SESSION_ID_REGEX,
-            &*CORRELATION_ID_REGEX,
+        for (prefix, regex) in [
+            ("req", &REQUEST_ID_REGEX),
+            ("trace", &TRACE_ID_REGEX),
+            ("session", &SESSION_ID_REGEX),
+            ("correlation", &CORRELATION_ID_REGEX),
         ] {
-            for caps in regex.captures_iter(&result) {
-                let id = caps.get(1).unwrap().as_str();
-                if Self::has_id_length_and_a_digit(id) {
-                    tokens.push(Token::Uuid(id.to_string()));
-                }
+            if result.contains(prefix) {
+                super::fold_matches(&mut result, &mut tokens, regex, |caps| {
+                    let id = &caps[1];
+                    Self::has_id_length_and_a_digit(id)
+                        .then(|| (Token::Uuid(id.to_string()), Self::keep_prefix(caps)))
+                });
             }
-            result = regex
-                .replace_all(&result, |caps: &regex::Captures| {
-                    if Self::has_id_length_and_a_digit(&caps[1]) {
-                        Self::keep_prefix(caps)
-                    } else {
-                        caps[0].to_string()
-                    }
-                })
-                .to_string();
         }
 
         if Self::has_logfmt_id_key(&result) {
-            for caps in GENERIC_ID_REGEX.captures_iter(&result) {
-                let value = &caps[2];
-                if Self::has_id_length_and_a_digit(value) {
-                    tokens.push(Token::Uuid(value.to_string()));
-                }
-            }
-            result = GENERIC_ID_REGEX
-                .replace_all(&result, |caps: &regex::Captures| {
-                    if Self::has_id_length_and_a_digit(&caps[2]) {
-                        format!("{}=<UUID>", &caps[1])
-                    } else {
-                        caps[0].to_string()
-                    }
-                })
-                .to_string();
+            super::fold_matches(&mut result, &mut tokens, &GENERIC_ID_REGEX, |caps| {
+                let id = &caps[2];
+                Self::has_id_length_and_a_digit(id)
+                    .then(|| (Token::Uuid(id.to_string()), format!("{}=<UUID>", &caps[1])))
+            });
         }
 
         if result.contains("\":") {
-            for caps in ID_NAMED_JSON_FIELD_REGEX.captures_iter(&result) {
-                if Self::has_id_length_and_a_digit(&caps[2]) {
-                    tokens.push(Token::Uuid(caps[2].to_string()));
-                }
-            }
-            result = ID_NAMED_JSON_FIELD_REGEX
-                .replace_all(&result, |caps: &regex::Captures| {
-                    if Self::has_id_length_and_a_digit(&caps[2]) {
-                        format!("\"{}\":\"<UUID>\"", &caps[1])
-                    } else {
-                        caps[0].to_string()
-                    }
-                })
-                .to_string();
+            super::fold_matches(
+                &mut result,
+                &mut tokens,
+                &ID_NAMED_JSON_FIELD_REGEX,
+                |caps| {
+                    let id = &caps[2];
+                    Self::has_id_length_and_a_digit(id).then(|| {
+                        (
+                            Token::Uuid(id.to_string()),
+                            format!("\"{}\":\"<UUID>\"", &caps[1]),
+                        )
+                    })
+                },
+            );
         }
 
         (result, tokens)
