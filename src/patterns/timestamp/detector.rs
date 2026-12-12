@@ -431,8 +431,8 @@ impl UnifiedTimestampDetector {
 
         let tokens = result
             .matches
-            .iter()
-            .map(|m| Token::Timestamp(m.original.clone()))
+            .into_iter()
+            .map(|m| Token::Timestamp(m.original))
             .collect();
 
         (result.normalized_text, tokens)
@@ -673,23 +673,17 @@ impl UnifiedTimestampDetector {
     }
 
     fn resolve_overlaps(mut matches: Vec<TimestampMatch>) -> Vec<TimestampMatch> {
-        if matches.is_empty() {
+        if matches.len() < 2 {
             return matches;
         }
 
         matches.sort_by_key(TimestampMatch::precedence);
 
-        let mut resolved = Vec::new();
         let mut taken = DisjointIntervals::default();
-
-        for candidate in matches {
-            if taken.insert_if_disjoint(candidate.start_pos, candidate.end_pos) {
-                resolved.push(candidate);
-            }
-        }
-
-        resolved.sort_by_key(|m| m.start_pos);
-        resolved
+        matches
+            .retain(|candidate| taken.insert_if_disjoint(candidate.start_pos, candidate.end_pos));
+        matches.sort_by_key(|m| m.start_pos);
+        matches
     }
 
     fn apply_replacements(text: &str, matches: &[TimestampMatch]) -> String {

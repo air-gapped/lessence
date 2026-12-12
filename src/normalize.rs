@@ -1625,7 +1625,7 @@ impl Normalizer {
         let requests: Vec<_> = prose_requests(&original).collect();
         let mut protected = protect_anchored_spans(&original, &pci, &options, &requests);
         let mut normalized = std::mem::take(&mut protected.text);
-        let mut tokens = Vec::with_capacity(8);
+        let mut tokens = Vec::new();
 
         for entry in order {
             if !(entry.enabled)(&self.config) {
@@ -1652,7 +1652,11 @@ impl Normalizer {
             }
             let (new_normalized, mut new_tokens) = (entry.run)(self, &normalized);
             normalized = new_normalized;
-            tokens.append(&mut new_tokens);
+            if tokens.is_empty() {
+                tokens = new_tokens;
+            } else {
+                tokens.append(&mut new_tokens);
+            }
         }
 
         restore_anchors(&mut normalized, &protected.renders);
