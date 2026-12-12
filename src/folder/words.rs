@@ -110,20 +110,17 @@ fn event_words_differ(a: &LogLine, b: &LogLine) -> bool {
 /// end (`tidy.sh[1]:     ---` against an empty `tidy.sh[1]:`): a slot never
 /// takes a whole message, so the mark is another message.
 fn ends_in_another_mark(a: &str, b: &str) -> bool {
-    let (xs, ys): (Vec<&str>, Vec<&str>) = (
-        a.split_ascii_whitespace().collect(),
-        b.split_ascii_whitespace().collect(),
-    );
-    let (short, long) = if xs.len() < ys.len() {
-        (xs, ys)
-    } else {
-        (ys, xs)
-    };
-    long.len() == short.len() + 1
-        && long[..short.len()] == short[..]
-        && long
-            .last()
-            .is_some_and(|w| !w.bytes().any(|b| b.is_ascii_alphanumeric()))
+    let mut xs = a.split_ascii_whitespace();
+    let mut ys = b.split_ascii_whitespace();
+    let mark = |w: &str| !w.bytes().any(|b| b.is_ascii_alphanumeric());
+    loop {
+        match (xs.next(), ys.next()) {
+            (Some(x), Some(y)) if x == y => {}
+            (Some(x), None) => return xs.next().is_none() && mark(x),
+            (None, Some(y)) => return ys.next().is_none() && mark(y),
+            _ => return false,
+        }
+    }
 }
 
 /// Whether two lines say the same words, so a line may join a group as it
@@ -1613,6 +1610,8 @@ mod tests {
             !ends_in_another_mark("a x", "a y ---"),
             "the rest must match"
         );
+        assert!(!ends_in_another_mark("a b -- --", "a b"));
+        assert!(!ends_in_another_mark("a b c", "a b"));
         assert!(!ends_in_another_mark("a b", "a b"));
     }
 
