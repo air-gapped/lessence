@@ -16,7 +16,7 @@ const PLACEHOLDER_SEGMENT: &str = "<[A-Z_]+>";
 
 static HYPHENATED_NAMES: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(
-        r"\b(?P<prefix>[a-z][a-z0-9]*(?:-(?:{WORD_OR_DIGIT_SEGMENT}|{PLACEHOLDER_SEGMENT}))*)-(?P<suffix>[a-z0-9]{{{MIN_SUFFIX_LEN},}})\b"
+        r"\b[a-z][a-z0-9]*(?:-(?:{WORD_OR_DIGIT_SEGMENT}|{PLACEHOLDER_SEGMENT}))*-[a-z0-9]{{{MIN_SUFFIX_LEN},}}\b"
     ))
     .expect("Failed to compile hyphenated names regex")
 });
@@ -50,45 +50,38 @@ pub struct NameDetector;
 
 impl NameDetector {
     pub fn detect_and_replace(text: &str) -> (String, Vec<Token>) {
-        if !Self::may_hold_name(text) {
-            return (text.to_string(), Vec::new());
-        }
-
-        let mut result = text.to_string();
         let mut tokens = Vec::new();
+        let result = if text.contains('@') {
+            SYSTEMD_TEMPLATE_UNIT.replace_all(text, |caps: &regex::Captures| {
+                tokens.push(Token::Name(caps[0].to_string()));
+                format!("{}@<INSTANCE>.{}", &caps["template"], &caps["unit_type"])
+            })
+        } else {
+            std::borrow::Cow::Borrowed(text)
+        };
 
-        if result.contains('@') {
-            result = SYSTEMD_TEMPLATE_UNIT
-                .replace_all(&result, |caps: &regex::Captures| {
-                    tokens.push(Token::Name(caps[0].to_string()));
-                    format!("{}@<INSTANCE>.{}", &caps["template"], &caps["unit_type"])
-                })
-                .to_string();
+        if !result.contains('-') {
+            return (result.into_owned(), tokens);
+        }
+        let mut out = String::with_capacity(result.len());
+        let mut last = 0;
+        for m in HYPHENATED_NAMES.find_iter(&result) {
+            let name = m.as_str();
+            let (prefix, suffix) = name.rsplit_once('-').unwrap();
+            let preceding_segment = prefix.rsplit('-').next().unwrap();
+            if Self::is_variable_suffix(preceding_segment, suffix)
+                || Self::is_always_generated_family_suffix(prefix, suffix)
+            {
+                tokens.push(Token::Name(name.to_string()));
+                out.push_str(&result[last..m.start()]);
+                out.push_str(Self::strip_generated_segments(prefix));
+                out.push_str("-<SUFFIX>");
+                last = m.end();
+            }
         }
 
-        result = HYPHENATED_NAMES
-            .replace_all(&result, |caps: &regex::Captures| {
-                let prefix = &caps["prefix"];
-                let suffix = &caps["suffix"];
-                let full_name = &caps[0];
-                let preceding_segment = prefix.rsplit('-').next().unwrap_or("");
-
-                let generated = Self::is_variable_suffix(preceding_segment, suffix)
-                    || Self::is_always_generated_family_suffix(prefix, suffix);
-                if generated {
-                    tokens.push(Token::Name(full_name.to_string()));
-                    format!("{}-<SUFFIX>", Self::strip_generated_segments(prefix))
-                } else {
-                    full_name.to_string()
-                }
-            })
-            .to_string();
-
-        (result, tokens)
-    }
-
-    fn may_hold_name(text: &str) -> bool {
-        text.contains('-') || text.contains('@')
+        out.push_str(&result[last..]);
+        (out, tokens)
     }
 
     fn is_always_generated_family_suffix(prefix: &str, suffix: &str) -> bool {
@@ -164,6 +157,26 @@ impl NameDetector {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn units_then_generated_names_keep_whole_matches_in_order() {
+        let (out, tokens) = NameDetector::detect_and_replace(
+            "job-a1b2c, web-v2-<HASH>-hcwqj; mail-relay@box-3.service api-stable db-9x3y4-io",
+        );
+        assert_eq!(
+            out,
+            "job-<SUFFIX>, web-v2-<SUFFIX>; mail-relay@<INSTANCE>.service api-stable db-<SUFFIX>-io"
+        );
+        assert_eq!(
+            tokens,
+            vec![
+                Token::Name("mail-relay@box-3.service".into()),
+                Token::Name("job-a1b2c".into()),
+                Token::Name("web-v2-<HASH>-hcwqj".into()),
+                Token::Name("db-9x3y4".into()),
+            ]
+        );
+    }
 
     #[test]
     fn test_hyphenated_name_detection() {

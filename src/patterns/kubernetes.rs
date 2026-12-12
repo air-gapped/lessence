@@ -45,15 +45,20 @@ static GROUP_VERSION_REGEX: LazyLock<Regex> = LazyLock::new(|| {
 const UNQUOTED_VALUE_START: &str = "(?:[A-Za-z0-9]|<[A-Z_]+>)";
 const UNQUOTED_VALUE_BODY: &str = r#"(?:[^\s,"'()\[\]{};:=]*[^\s,"'()\[\]{};:=.])?"#;
 
-static NAME_FIELD_REGEXES: LazyLock<[Regex; 4]> = LazyLock::new(|| {
-    let unquoted_value = format!("{UNQUOTED_VALUE_START}{UNQUOTED_VALUE_BODY}");
+static NAME_FIELD_REGEXES: LazyLock<[(&str, Regex); 4]> = LazyLock::new(|| {
+    let unquoted_value = format!("({UNQUOTED_VALUE_START}{UNQUOTED_VALUE_BODY})");
+    let quoted = r#"([^"]+)""#;
     [
-        r#"([a-zA-Z]*[Nn]ame): "([^"]+)""#.to_string(),
-        r#"([a-zA-Z]*[Nn]ame)="([^"]+)""#.to_string(),
-        format!("([a-zA-Z]*[Nn]ame):({unquoted_value})"),
-        format!("([a-zA-Z]*[Nn]ame)=({unquoted_value})"),
+        (r#"ame: ""#, quoted),
+        (r#"ame=""#, quoted),
+        ("ame:", unquoted_value.as_str()),
+        ("ame=", unquoted_value.as_str()),
     ]
-    .map(|pattern| Regex::new(&pattern).unwrap())
+    .map(|(marker, value)| {
+        let separator = marker.strip_prefix("ame").unwrap();
+        let pattern = format!("([a-zA-Z]*[Nn]ame){separator}{value}");
+        (marker, Regex::new(&pattern).unwrap())
+    })
 });
 
 pub struct KubernetesDetector;
@@ -67,14 +72,20 @@ impl KubernetesDetector {
             let (result, pod_tokens) = Self::normalize_pod_names(result);
             tokens.extend(pod_tokens);
 
-            let (result, ns_tokens) = Self::normalize_namespaces(result);
+            let (mut result, ns_tokens) = Self::normalize_namespaces(result);
             tokens.extend(ns_tokens);
 
-            let (result, vol_tokens) = Self::normalize_volume_names(result);
-            tokens.extend(vol_tokens);
-
-            let (result, plugin_tokens) = Self::normalize_plugin_types(result);
-            tokens.extend(plugin_tokens);
+            if result.contains("volume ") {
+                Self::normalize_volume_names(&mut result, &mut tokens);
+            }
+            if result.contains("plugin type=") {
+                super::fold_matches(&mut result, &mut tokens, &PLUGIN_REGEX, |caps| {
+                    Some((
+                        Token::PluginType(caps[1].to_string()),
+                        r#"plugin type="<PLUGIN>""#.to_string(),
+                    ))
+                });
+            }
             result
         } else {
             text.to_string()
@@ -141,37 +152,15 @@ impl KubernetesDetector {
         format!("{}{placeholder}{}", &text[..start], &text[end..])
     }
 
-    fn normalize_volume_names(text: String) -> (String, Vec<Token>) {
-        let mut result = text;
-        let mut tokens = Vec::new();
-
+    fn normalize_volume_names(result: &mut String, tokens: &mut Vec<Token>) {
         for re in VOLUME_REGEXES.iter() {
-            super::fold_matches(&mut result, &mut tokens, re, |caps| {
+            super::fold_matches(result, tokens, re, |caps| {
                 Some((
                     Token::VolumeName(caps[1].to_string()),
                     Self::replace_capture_by_position(caps, caps.get(1), "<VOLUME_NAME>"),
                 ))
             });
         }
-
-        (result, tokens)
-    }
-
-    fn normalize_plugin_types(text: String) -> (String, Vec<Token>) {
-        let mut result = text;
-        let mut tokens = Vec::new();
-
-        let captures: Vec<_> = PLUGIN_REGEX.captures_iter(&result).collect();
-        for capture in captures {
-            if let Some(plugin) = capture.get(1) {
-                tokens.push(Token::PluginType(plugin.as_str().to_string()));
-            }
-        }
-        result = PLUGIN_REGEX
-            .replace_all(&result, r#"plugin type="<PLUGIN>""#)
-            .to_string();
-
-        (result, tokens)
     }
 
     fn normalize_pod_names(text: String) -> (String, Vec<Token>) {
@@ -191,7 +180,10 @@ impl KubernetesDetector {
     }
 
     fn normalize_name_fields(result: &mut String, tokens: &mut Vec<Token>) {
-        for re in NAME_FIELD_REGEXES.iter() {
+        for &(marker, ref re) in NAME_FIELD_REGEXES.iter() {
+            if !result.contains(marker) {
+                continue;
+            }
             super::fold_matches(result, tokens, re, |caps| {
                 let value = caps.get(2).unwrap();
                 (Self::is_compound_name(value.as_str())
@@ -260,6 +252,28 @@ mod tests {
                 "a /vN inside a longer path is a Go import path, not a group/version"
             );
         }
+    }
+
+    #[test]
+    fn name_fields_and_multiple_plugins_keep_pass_order() {
+        let (out, tokens) = KubernetesDetector::detect_and_replace(
+            r#"kube filename=d-4 plugin type="x" hostName:c-3 name="b-2" Name: "a-1" plugin type="y""#,
+        );
+        assert_eq!(
+            out,
+            r#"kube filename=<K8S_NAME> plugin type="<PLUGIN>" hostName:<K8S_NAME> name="<K8S_NAME>" Name: "<K8S_NAME>" plugin type="<PLUGIN>""#
+        );
+        assert_eq!(
+            tokens,
+            vec![
+                Token::PluginType("x".into()),
+                Token::PluginType("y".into()),
+                Token::KubernetesName("a-1".into()),
+                Token::KubernetesName("b-2".into()),
+                Token::KubernetesName("c-3".into()),
+                Token::KubernetesName("d-4".into()),
+            ]
+        );
     }
 
     #[test]
