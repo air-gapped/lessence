@@ -2235,19 +2235,10 @@ impl PatternFolder {
             let threshold = self.config.threshold;
             if !self.candidates.engaged() && self.buffer.len() >= candidates::GROUPS_BEFORE_INDEXING
             {
-                self.candidates.engage(self.buffer.iter().map(|group| {
-                    (
-                        group.position,
-                        group.first(),
-                        group
-                            .template
-                            .widened_units()
-                            .map(|_| group.template.units_key()),
-                    )
-                }));
+                self.candidates.engage(&self.buffer);
             }
             let candidates = self.candidates.for_line(&normalized_line, threshold, || {
-                arriving.units_key_without_quotes(&normalized_line)
+                arriving.widened_key(&normalized_line)
             });
             let mut takes = |group: &PatternGroup| {
                 if group.refugee {
@@ -2316,8 +2307,7 @@ impl PatternFolder {
             );
             if !edits.is_empty() {
                 let widened = &self.buffer[index];
-                self.candidates
-                    .widened(widened.position, widened.template.units_key());
+                self.candidates.widened(widened);
                 if !self.config.group_sink.is_distilling() {
                     self.absorb_groups_the_slots_cover(index);
                 }
@@ -2374,8 +2364,7 @@ impl PatternFolder {
             let survivor = &mut self.buffer[keep];
             survivor.template = template;
             survivor.absorb(merged);
-            self.candidates
-                .widened(survivor.position, survivor.template.units_key());
+            self.candidates.widened(survivor);
             for index in self.group_index.values_mut() {
                 if *index == gone {
                     *index = keep;

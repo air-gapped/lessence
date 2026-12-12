@@ -76,7 +76,7 @@ exclude_re = [
     'replace match guard \*last == token with false in Candidates::sharing_a_token$',
     # cluster_line_timed: joins_through_slots answers false for a group whose
     # template is not widened, so the widened_units() guard only skips a call.
-    '^src/folder/mod\.rs:2259:25: replace && with \|\| in PatternFolder::cluster_line_timed$',
+    '^src/folder/mod\.rs:2250:25: replace && with \|\| in PatternFolder::cluster_line_timed$',
     # are_similar token-presence bound: an upper bound on the shared tokens,
     # read before the exact multiset bound below; these mutations only make
     # it too loose to reject, and the exact bound then decides as before.
