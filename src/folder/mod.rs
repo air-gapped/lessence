@@ -339,7 +339,7 @@ impl PatternGroup {
 
     fn add_line_at(
         &mut self,
-        line: LogLine,
+        mut line: LogLine,
         location: LineLocation,
         position: usize,
         edits: &[Edit],
@@ -347,6 +347,7 @@ impl PatternGroup {
         self.template.apply(edits);
         self.assert_claim_holds(line.normalized());
         self.merge_level(line.level, line.level_inferred);
+        line.discard_comparison_caches();
         self.lines.push(line);
         self.last_line_no = location.line_no;
         self.last_position = position;

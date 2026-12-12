@@ -574,6 +574,12 @@ impl LogLine {
             .get_or_init(|| Box::new(SimTokens::from_normalized(&self.normalized)))
     }
 
+    pub(crate) fn discard_comparison_caches(&mut self) {
+        self.sim_cache.take();
+        self.word_view.take();
+        self.value_marks.take();
+    }
+
     /// The normalized text as the folder's word test reads it, built once by
     /// `build` (`None`: the normalized text itself). Tokens are only added
     /// while the line is made, before anything reads this.
@@ -725,6 +731,22 @@ mod shared_word_shapes {
 #[cfg(test)]
 mod similarity_token_boundaries {
     use super::*;
+
+    #[test]
+    fn dropping_comparison_caches_keeps_the_line_and_allows_a_fresh_comparison() {
+        let mut line = LogLine::new("source".into(), "plain words".into(), vec![], 0);
+        let hashes = line.sim().sorted_hashes().to_vec();
+        assert_eq!(line.word_view(|_| Some("restored".to_string())), "restored");
+        assert_eq!(line.value_marks(|_| Box::new([2, 7])), [2, 7]);
+
+        line.discard_comparison_caches();
+        assert!(line.sim_cache.get().is_none());
+        assert!(line.word_view.get().is_none());
+        assert!(line.value_marks.get().is_none());
+        assert_eq!(line.original, "source");
+        assert_eq!(line.normalized(), "plain words");
+        assert_eq!(line.sim().sorted_hashes(), hashes);
+    }
 
     #[test]
     fn a_small_int_is_one_or_two_digits() {
