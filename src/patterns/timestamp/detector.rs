@@ -1,7 +1,13 @@
 use super::{DetectionResult, TimestampMatch, Token};
-use regex::{Regex, RegexSet, RegexSetBuilder, SetMatches};
+use regex::Regex;
+use regex_automata::{
+    Input, MatchKind,
+    hybrid::dfa::{Cache, DFA, OverlappingState},
+    util::syntax,
+};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::ops::RangeInclusive;
+use std::ops::{Range, RangeInclusive};
 use std::sync::LazyLock;
 
 pub(crate) const TIMESTAMP_PLACEHOLDER: &str = "<TIMESTAMP>";
@@ -70,7 +76,8 @@ fn cloud_iso_with_fraction_width(width: usize) -> String {
     format!(r"\d{{4}}-\d{{2}}-\d{{2}}T\d{{2}}:\d{{2}}:\d{{2}}\.\d{{{width}}}Z")
 }
 
-static PATTERNS: LazyLock<Vec<TimestampPattern>> = LazyLock::new(|| {
+const FORMAT_COUNT: usize = 39;
+static PATTERNS: LazyLock<[TimestampPattern; FORMAT_COUNT]> = LazyLock::new(|| {
     use Band::{
         ApplicationVendorShaped, DatabaseShortForm, LegacyNoYearOrNoDate,
         RegionalAmbiguousDayMonth, StructuredFullDateTimeZone, UnixEpochUsuallyANumber,
@@ -78,7 +85,7 @@ static PATTERNS: LazyLock<Vec<TimestampPattern>> = LazyLock::new(|| {
     let weekday = WEEKDAY.as_str();
     let month = MONTH.as_str();
     let zone = ZONE_OFFSET_HH_HHMM_OR_HH_COLON_MM;
-    vec![
+    [
         p(
             "iso8601-enhanced",
             &[
@@ -379,28 +386,97 @@ static PATTERNS: LazyLock<Vec<TimestampPattern>> = LazyLock::new(|| {
     ]
 });
 
-static ASCII_ONLY_PREFILTER: LazyLock<RegexSet> = LazyLock::new(|| {
-    RegexSetBuilder::new(patterns().iter().map(|pattern| pattern.regex.as_str()))
-        .unicode(false)
-        .build()
-        .expect("ASCII timestamp candidate patterns must compile")
+struct AsciiCandidates {
+    scan: DFA,
+    max_len: [usize; FORMAT_COUNT],
+}
+
+static ASCII_CANDIDATES: LazyLock<AsciiCandidates> = LazyLock::new(|| {
+    use regex_automata::nfa::thompson;
+    let config = syntax::Config::new().unicode(false);
+    let patterns = PATTERNS
+        .each_ref()
+        .map(|p| syntax::parse_with(p.regex.as_str(), &config).expect("ASCII timestamp pattern"));
+    let max_len = patterns
+        .each_ref()
+        .map(|p| p.properties().maximum_len().unwrap_or(usize::MAX));
+    let nfa = thompson::Compiler::new()
+        .configure(thompson::Config::new().which_captures(thompson::WhichCaptures::None))
+        .build_many_from_hir(&patterns)
+        .expect("ASCII timestamp NFA");
+    let scan = DFA::builder()
+        .configure(DFA::config().match_kind(MatchKind::All))
+        .build_from_nfa(nfa)
+        .expect("ASCII timestamp DFA");
+    AsciiCandidates { scan, max_len }
 });
 
-fn formats_that_may_match_ascii(text: &str) -> Option<SetMatches> {
-    text.is_ascii().then(|| ASCII_ONLY_PREFILTER.matches(text))
+thread_local! {
+    static ASCII_CACHE: RefCell<Cache> = RefCell::new(ASCII_CANDIDATES.scan.create_cache());
+}
+
+/// Calls `search_from(format, start)` for the first unconsumed match end of
+/// each format. The callback returns the greedy match end or the text length
+/// if the remaining candidates overlap a match already consumed.
+fn scan_ascii(text: &str, mut search_from: impl FnMut(usize, usize) -> usize) {
+    let scanner = LazyLock::force(&ASCII_CANDIDATES);
+    let input = Input::new(text);
+    let mut state = OverlappingState::start();
+    let mut consumed = [0; FORMAT_COUNT];
+    ASCII_CACHE.with_borrow_mut(|cache| {
+        loop {
+            scanner
+                .scan
+                .try_search_overlapping_fwd(cache, &input, &mut state)
+                .expect("unanchored ASCII search has no quit bytes or cache clear limit");
+            let Some(hit) = state.get_match() else { break };
+            let index = hit.pattern().as_usize();
+            if hit.offset() > consumed[index] {
+                let earliest_start = hit.offset().saturating_sub(scanner.max_len[index]);
+                consumed[index] = search_from(index, consumed[index].max(earliest_start));
+            }
+        }
+    });
+}
+
+fn for_each_match<'a>(text: &'a str, mut visit: impl FnMut(usize, regex::Match<'a>)) {
+    let table = patterns();
+    if text.is_ascii() {
+        scan_ascii(text, |index, from| {
+            let Some(m) = table[index].regex.find_at(text, from) else {
+                return text.len();
+            };
+            visit(index, m);
+            m.end()
+        });
+    } else {
+        for (index, pattern) in table.iter().enumerate() {
+            for m in pattern.regex.find_iter(text) {
+                visit(index, m);
+            }
+        }
+    }
 }
 
 pub fn patterns() -> &'static [TimestampPattern] {
-    &PATTERNS
+    PATTERNS.as_slice()
 }
 
 #[derive(Default)]
 struct DisjointIntervals {
+    first: Option<Range<usize>>,
     end_by_start: BTreeMap<usize, usize>,
 }
 
 impl DisjointIntervals {
     fn insert_if_disjoint(&mut self, start: usize, end: usize) -> bool {
+        let Some(first) = &self.first else {
+            self.first = Some(start..end);
+            return true;
+        };
+        if start < first.end && first.start < end {
+            return false;
+        }
         let predecessor_overlaps = self
             .end_by_start
             .range(..=start)
@@ -447,27 +523,23 @@ impl UnifiedTimestampDetector {
         }
 
         let mut all_matches = Vec::new();
-
-        let may_match = formats_that_may_match_ascii(text);
-        for (index, pattern) in patterns().iter().enumerate() {
-            if may_match.as_ref().is_some_and(|set| !set.matched(index)) {
-                continue;
-            }
-            for regex_match in pattern.regex.find_iter(text) {
-                if !Self::is_plausible(text, regex_match.start(), regex_match.end(), pattern.band) {
-                    continue;
-                }
+        for_each_match(text, |index, m| {
+            let pattern = &patterns()[index];
+            if Self::is_plausible(text, m.start(), m.end(), pattern.band) {
                 all_matches.push(TimestampMatch {
-                    original: regex_match.as_str().to_string(),
-                    start_pos: regex_match.start(),
-                    end_pos: regex_match.end(),
+                    original: String::new(),
+                    start_pos: m.start(),
+                    end_pos: m.end(),
                     score: pattern.score,
                     pattern_index: index,
                 });
             }
-        }
+        });
 
-        let resolved_matches = Self::resolve_overlaps(all_matches);
+        let mut resolved_matches = Self::resolve_overlaps(all_matches);
+        for m in &mut resolved_matches {
+            text[m.start_pos..m.end_pos].clone_into(&mut m.original);
+        }
 
         let normalized_text = Self::apply_replacements(text, &resolved_matches);
 
@@ -653,20 +725,20 @@ impl UnifiedTimestampDetector {
     }
 
     fn has_timestamp_indicators(text: &str) -> bool {
-        text.contains(EPOCH_AT_PREFIX)
+        text.contains(':') && Self::has_date_hint_beside_a_colon(text)
+            || text.contains(EPOCH_AT_PREFIX)
             || Self::has_epoch_run(text)
             || Self::has_kernel_uptime(text)
-            || text.contains(':') && Self::has_date_hint_beside_a_colon(text)
             || Self::has_compact_stamp(text)
     }
 
     fn has_date_hint_beside_a_colon(text: &str) -> bool {
         const CENTURY_PREFIXES: [&str; 2] = ["20", "19"];
         const DATE_OR_LOG_SEPARATORS: [char; 3] = ['-', 'T', '['];
-        CENTURY_PREFIXES
-            .iter()
-            .any(|century| text.contains(century))
-            || DATE_OR_LOG_SEPARATORS.iter().any(|&sep| text.contains(sep))
+        DATE_OR_LOG_SEPARATORS.iter().any(|&sep| text.contains(sep))
+            || CENTURY_PREFIXES
+                .iter()
+                .any(|century| text.contains(century))
             || Self::has_klog_header(text)
             || MONTH_NAMES.iter().any(|month| text.contains(month))
             || Self::has_ibm_stamp(text)
@@ -904,6 +976,56 @@ mod tests {
         assert_eq!(result.matches[1].original, "٢٠٢٥-٠١-٠٢T٠٣:٠٤:٠٥Z");
     }
 
+    #[test]
+    fn a_bounded_format_skips_the_prefix_but_keeps_its_longest_match() {
+        let stamp = "2024-01-02T03:04:05.123456789+07:30";
+        let prefix = format!("{} ", "x".repeat(100));
+        let line = format!("{prefix}{stamp}");
+        let (_, iso) = precedence_of("iso8601-enhanced");
+        let mut offsets = Vec::new();
+        scan_ascii(&line, |index, from| {
+            if index == iso {
+                offsets.push(from);
+            }
+            patterns()[index].regex.find_at(&line, from).unwrap().end()
+        });
+        assert_eq!(
+            offsets,
+            [prefix.len() - ":30".len()],
+            "the first possible end is +07, before the optional :30"
+        );
+        let result = UnifiedTimestampDetector::detect_with_metadata(&line);
+        assert_eq!(result.matches[0].original, stamp);
+        assert_eq!(result.matches[0].start_pos, prefix.len());
+    }
+
+    #[test]
+    fn shorter_endings_do_not_trigger_more_searches() {
+        let line = "I0901 12:30:00.123456 I0901 12:31:00.456";
+        let (_, klog) = precedence_of("kubernetes-log");
+        let mut offsets = Vec::new();
+        scan_ascii(line, |index, from| {
+            if index == klog {
+                offsets.push(from);
+            }
+            patterns()[index].regex.find_at(line, from).unwrap().end()
+        });
+        assert_eq!(offsets, [0, "I0901 12:30:00.123456".len()]);
+    }
+
+    #[test]
+    fn overlapping_clocks_resume_after_the_consumed_clock() {
+        let line = "12:34:56:01 02:03:04:05";
+        let (_, clock) = precedence_of("time-only");
+        let mut clocks = Vec::new();
+        for_each_match(line, |index, m| {
+            if index == clock {
+                clocks.push(m.as_str());
+            }
+        });
+        assert_eq!(clocks, ["12:34:56", "02:03:04"]);
+    }
+
     proptest::proptest! {
         #[test]
         fn ascii_candidate_scan_keeps_every_matching_format(
@@ -916,11 +1038,12 @@ mod tests {
             let text = format!(
                 "{prefix} I0901 12:30:00.123456 {year}-{month:02}-{day:02}T03:04:05Z {month}/{day}/{year} 06:07:08 {suffix}"
             );
-            let candidates = ASCII_ONLY_PREFILTER.matches(&text);
+            let mut candidates = vec![Vec::new(); FORMAT_COUNT];
+            for_each_match(&text, |index, m| candidates[index].push(m.range()));
             for (index, pattern) in patterns().iter().enumerate() {
                 proptest::prop_assert_eq!(
-                    candidates.matched(index),
-                    pattern.regex.is_match(&text),
+                    &candidates[index],
+                    &pattern.regex.find_iter(&text).map(|m| m.range()).collect::<Vec<_>>(),
                     "candidate scan disagreed for {} on {:?}", pattern.name, text
                 );
             }
@@ -1081,6 +1204,23 @@ mod tests {
         assert_eq!(result.len(), 1);
         assert_eq!(result[0].start_pos, 0);
         assert_eq!(result[0].end_pos, 20);
+    }
+
+    #[test]
+    fn matches_on_both_sides_of_the_winner_still_compete() {
+        let matches = vec![
+            make_match(20, 30, -90),
+            make_match(10, 15, -80),
+            make_match(31, 40, -80),
+            make_match(5, 11, -70),
+            make_match(12, 16, -70),
+            make_match(15, 20, -70),
+            make_match(30, 31, -70),
+            make_match(31, 33, -70),
+        ];
+        let result = UnifiedTimestampDetector::resolve_overlaps(matches);
+        let spans: Vec<_> = result.iter().map(|m| m.start_pos..m.end_pos).collect();
+        assert_eq!(spans, [10..15, 15..20, 20..30, 30..31, 31..40]);
     }
 
     #[test]
