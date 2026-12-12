@@ -2795,37 +2795,25 @@ impl PatternFolder {
         }
     }
 
+    /// Collect one result per input so Rayon can fill a single indexed vector.
+    /// Check the whole batch for errors before placing any lines.
     fn process_batch(&mut self) -> Result<()> {
-        let batch = std::mem::take(&mut self.batch_buffer);
-        let processed_lines = self.parallel_pattern_detection(&batch)?;
-        for (processed_line, (_, location)) in processed_lines.into_iter().zip(&batch) {
-            self.place_line(processed_line, *location)?;
-        }
-        Ok(())
-    }
-
-    fn parallel_pattern_detection(
-        &self,
-        lines: &[(String, Option<LineLocation>)],
-    ) -> Result<Vec<LogLine>> {
         use rayon::prelude::*;
 
-        let detect = || {
-            lines
-                .par_iter()
-                .map(|(line, _)| self.ingest(line.clone()))
-                .collect::<Result<Vec<_>, _>>()
+        let mut batch = std::mem::take(&mut self.batch_buffer);
+        let ingest = |(line, location)| self.ingest(line).map(|line| (line, location));
+        let mut detect = || batch.par_drain(..).map(ingest).collect::<Vec<_>>();
+        let results = match &self.detection {
+            LineDetection::SizedPool(pool) => pool.install(detect),
+            LineDetection::GlobalPool => detect(),
+            LineDetection::Inline => batch.drain(..).map(ingest).collect(),
         };
-        let processed_lines: Vec<LogLine> = match &self.detection {
-            LineDetection::SizedPool(pool) => pool.install(detect)?,
-            LineDetection::GlobalPool => detect()?,
-            LineDetection::Inline => lines
-                .iter()
-                .map(|(line, _)| self.ingest(line.clone()))
-                .collect::<Result<Vec<_>, _>>()?,
-        };
-
-        Ok(processed_lines)
+        self.batch_buffer = batch;
+        let processed = results.into_iter().collect::<Result<Vec<_>>>()?;
+        for (line, location) in processed {
+            self.place_line(line, location)?;
+        }
+        Ok(())
     }
 
     #[cfg(test)]
