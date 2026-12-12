@@ -18,7 +18,7 @@ errors:
   [87x] error L23..L1980 kuberuntime_manager.go:1170] "CreatePodSandbox for pod failed" err=<
   [71x] error L54..L1932 projected.go:194] Error preparing data for projected volume <VARIES> for pod <NAMESPACE>/<POD_NAME>: failed t…
   [69x] error L1..L1935 nestedpendingoperations.go:348] Operation for "{volumeName:<K8S_NAME> podName:<UUID> nodeName:}" failed. No r…
-moments: none (no event of 5 or more lines starts, stops or bursts)
+moments: changes only among errors and warnings
 more: every event follows below, ranked: errors, warnings, changes over time, rare, frequent, one-off runs
 format:  plain 2,000 (100%)
 levels:  1,172 of 2,000 lines carry a level: error 925, warn 68, info 179; the other 828 carry none
@@ -38,8 +38,8 @@ every CI build so the example is always real output.
 ## What a run gives you
 
 `lessence app.log` prints an **overview** on stdout, the complete map of the
-log: the **headline** (the dominant events, the top errors and the moments
-where an event starts, stops or bursts), the **briefing** (format, levels and
+log: the **headline** (the dominant events, the top errors and warnings, and
+when other events start, stop or burst), the **briefing** (format, levels and
 section counts), and every **group** (one distinct event) on one line, ranked in
 sections: errors, warnings, changes over time, rare, frequent, one-off runs. Each line
 carries the count, the level, the first source line (`L1234`, ready for

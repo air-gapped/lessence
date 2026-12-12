@@ -1914,7 +1914,13 @@ fn headline(brief: &str, items: &[HeadItem], counts: &[usize; 6]) -> String {
                 out.push('\n');
             }
         } else if time.is_some() {
-            out.push_str("moments: none (no event of 5 or more lines starts, stops or bursts)\n");
+            if severe.iter().any(|item| item.change.is_some()) {
+                out.push_str("moments: changes only among errors and warnings\n");
+            } else {
+                out.push_str(
+                    "moments: none (no event of 5 or more lines starts, stops or bursts)\n",
+                );
+            }
         }
         out.push_str(
             "more: every event follows below, ranked: errors, warnings, changes over time, rare, frequent, one-off runs\n",
@@ -3305,6 +3311,32 @@ mod tests {
             template: template.to_string(),
             section,
             change: change.map(|(s, t, k)| (s, t.to_string(), k.to_string())),
+        }
+    }
+
+    #[test]
+    fn the_headline_acknowledges_a_burst_ranked_as_an_error_or_warning() {
+        let brief = "\n--- lessence briefing: app.log (7 lines)\ntime:    11:00 → 11:01 (1m 40s)\n";
+        for (level, section) in [("error", Section::Errors), ("warn", Section::Warnings)] {
+            let mut items = [head_item(
+                5,
+                2,
+                Some(level),
+                section,
+                Some((8, "11:00:35", "burst")),
+                "checksum mismatch",
+            )];
+            let mut counts = [0; 6];
+            counts[section as usize] = 1;
+            let out = headline(brief, &items, &counts);
+            assert!(
+                out.contains("moments: changes only among errors and warnings\n"),
+                "{out}"
+            );
+
+            items[0].change = None;
+            let steady = headline(brief, &items, &counts);
+            assert!(steady.contains("moments: none ("), "{steady}");
         }
     }
 
