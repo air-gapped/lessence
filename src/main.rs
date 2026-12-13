@@ -176,7 +176,7 @@ fn open_report_or_exit(plan: &cli::ReportPlan) -> Option<lessence::report::Spool
                 eprintln!(
                     "lessence: report: not written ({e})\n\
                      lessence: pass --report DIR to choose another location, or --no-report to \
-                     stream the folded text"
+                     print folded text"
                 );
                 std::process::exit(1);
             }

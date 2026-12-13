@@ -381,3 +381,38 @@ fn readme_doc_links_exist() {
         );
     }
 }
+
+#[test]
+fn no_report_guidance_explains_when_folded_output_appears() {
+    fn check(source: &str, text: &str) {
+        let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            flat.contains("--no-report")
+                && flat.contains("end of input")
+                && flat.to_lowercase().contains("snapshot"),
+            "{source} should recommend a snapshot because --no-report waits for the end of input"
+        );
+        assert!(
+            !flat.contains("Use this for `tail -f`")
+                && !flat.contains("Use `--no-report` for `tail -f`")
+                && !flat.contains("kubectl logs -f pod/api-server | lessence"),
+            "{source} recommends an open-ended input"
+        );
+    }
+
+    let readme = read("README.md");
+    check(
+        "README",
+        readme.split("<!-- gen:flags:begin -->").next().unwrap(),
+    );
+    for args in [
+        &["--help"][..],
+        &["--help-human"],
+        &["--skill"],
+        &["--skill", "flags"],
+    ] {
+        let run = crate::common::lessence().args(args).output().unwrap();
+        assert!(run.status.success(), "{args:?}");
+        check(&args.join(" "), &String::from_utf8(run.stdout).unwrap());
+    }
+}

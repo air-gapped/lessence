@@ -94,7 +94,7 @@ that starts late was usually cut by the collector, not changed.
 |---|---|
 | Any large log, cause unknown | `lessence app.log` |
 | Only a known keyword | `grep -n keyword app.log` |
-| Live source, `tail -f` | `... \| lessence --no-report` |
+| Snapshot of an active log | `tail -n 1000 app.log \| lessence` (even `--no-report` waits for the end of input) |
 | Stack traces (tests, Java, Python) | `lessence --frame-continuations app.log` |
 | Every fact as JSON (counts, line numbers, times, sections) | `lessence --format json app.log` |
 

@@ -54,7 +54,7 @@ declares everything it leaves out.
 |------|---------|-------------|
 | `--report DIR` (alias `--report-dir`) | none: no report saved | Keep the report: the run directory `run-<UTC date>-<8 hex>` is created under DIR (0700, report file 0600). DIR on tmpfs needs `--report-max-bytes N` too. |
 | `--report-max-bytes N` | `1G` | Per-run cap on the report file. K/M/G suffixes. Nothing bounds accumulated disk use; **a `--report` directory grows until you delete it**. |
-| `--no-report` | off | Stream the folded text to stdout and the briefing to stderr instead of the overview. Accepted in every other mode too, where it does nothing: they stream already. |
+| `--no-report` | off | Print folded text to stdout and the briefing to stderr at the end of input. Has no effect in other modes. |
 | `--overview N\|all` | `all` | Groups in the stdout overview. `all` prints every group, one line each, error/warn first, then rarest first, with no byte budget and the whole template. Positive `N` (max 10000) selects errors and warnings first, then up to N other groups within `--overview-bytes`. `0` skips group entries. |
 | `--overview-bytes B` | `16384` | Byte budget for the whole short view of `--overview N` — briefing, locators, entries and recipes together. Usage error without `--overview N`. |
 
@@ -67,8 +67,9 @@ prints an overview, so there it does nothing. **There is no report in
 `--format json --overview all` is a usage error and plain `--format json` is
 the command that was meant.
 
-**Use `--no-report` for `tail -f` and any live source.** The overview needs
-input EOF; a source that never ends never gets an overview or a report.
+**Use a finite snapshot.** Folded output waits for the end of input (EOF),
+even with `--no-report`. A pipe from `tail -f` stays open. Use
+`tail -n 1000 app.log | lessence` or `kubectl logs pod/api | lessence`.
 
 How to read the overview:
 
@@ -301,7 +302,7 @@ sections above explain, this block is the authoritative list.
 --preserve-color    Preserve ANSI color codes (stripped by default) [default: false]
 --report (alias: --report-dir) <DIR>    Save the complete folded JSON report under DIR, in a fresh run-YYYYmmdd-HHMMSS-8hex directory per run that stays until you delete it, and name its path in the map. Without it no report is saved (default text run only)
 --report-max-bytes <N>    Per-run cap on the report file (default 1G, supports K/M/G). Nothing bounds accumulated disk use across runs (default text run only)
---no-report    Stream the folded text to stdout and the briefing to stderr instead of the map. Use this for `tail -f` and any live source — the map needs EOF. No run saves a report without --report; every mode other than the default text run streams already, and there it does nothing [default: false]
+--no-report    Print folded text to stdout and the briefing to stderr at the end of input (EOF). Use a finite snapshot such as `tail -n 1000 app.log`. Only affects the default text run. Saving a report requires --report [default: false]
 --overview <N|all>    The default (all) prints one line per group with no byte budget. Positive N (max 10000) selects errors and warnings first, then up to N other groups. Entries print in group ID order and may span multiple lines within --overview-bytes. 0 skips group entries (default text run only)
 --overview-bytes <B>    Byte budget for the short view of --overview N (default 16384); a usage error without --overview N (default text run only)
 --sanitize-pii    Enable PII sanitization (mask email addresses and sensitive data, default: disabled) [default: false]

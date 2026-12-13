@@ -95,8 +95,9 @@ Are you an AI agent? Use these ONLY IF your task specifically asks you to.
   Flag reference for agents:   lessence --skill flags
   Machine-readable output:     --format json (or --json); --explain says why lines fold or split
   Orientation before folding:  --preflight
-  The default run prints every group, one line each, and saves no file; --report DIR also
-  saves the complete folded JSON report there; --no-report for `tail -f` or any source without an EOF
+  The default run prints every group, one line each, and saves no file.
+  --report DIR saves the complete folded JSON report.
+  Folded output waits for the end of input, even with --no-report. Use a finite snapshot.
 Humans: lessence --help-human";
 
 pub const HELP_HUMAN: &str = "\
@@ -108,8 +109,9 @@ lessence folds a repetitive log into its distinct events with counts, and keeps 
   lessence --fit app.log             one-screen overview, no scrolling
   lessence -q app.log                fold without the briefing
 
-A run prints every group, one line each, and saves nothing; `--report DIR` also keeps the full
-JSON report in DIR until you delete it, and `--no-report` streams the folded text instead.
+By default, lessence prints one line per group and saves nothing. Use `--report DIR` to keep
+the full JSON report or `--no-report` for folded text. Both wait for the end of input.
+For an active log, take a snapshot with `tail -n 1000 app.log | lessence`.
 
 Nothing is dropped silently: everything the map leaves off the screen is declared in its own
 output.
@@ -215,10 +217,9 @@ pub struct Cli {
     #[arg(long, value_name = "N", value_parser = validate_report_max_bytes, help_heading = "Output")]
     pub report_max_bytes: Option<usize>,
 
-    /// Stream the folded text to stdout and the briefing to stderr instead of
-    /// the map. Use this for `tail -f` and any live source — the map needs
-    /// EOF. No run saves a report without --report; every mode other than
-    /// the default text run streams already, and there it does nothing
+    /// Print folded text to stdout and the briefing to stderr at the end of
+    /// input (EOF). Use a finite snapshot such as `tail -n 1000 app.log`.
+    /// Only affects the default text run. Saving a report requires --report
     #[arg(long, help_heading = "Output")]
     pub no_report: bool,
 
@@ -358,9 +359,8 @@ impl Cli {
         if self.no_report {
             if let Some(flag) = named.first() {
                 return Err(format!(
-                    "--no-report streams the folded text and prints no map, so {flag} has \
-                     nothing to act on; drop --no-report to keep the map, or drop {flag} to \
-                     stream the folded text"
+                    "{flag} needs the map. To keep it, drop --no-report. To print folded \
+                     text, drop {flag}"
                 ));
             }
             return Ok(ReportPlan::Off);

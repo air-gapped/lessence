@@ -60,11 +60,12 @@ events. The view prints entries in ascending group ID order. An entry can
 span several lines. `--overview-bytes` limits the view to 16 KiB by default,
 and the locator counts omissions. `--overview 0` skips the group entries.
 
-`lessence --no-report app.log` streams the folded text instead of the
-overview. **Use `--no-report` for `tail -f` or any source that never ends**:
-the overview is printed at end of input. The other modes (`--format json`,
-`--summary`, `--top`, `--preflight`) stream already, so `--no-report`
-changes nothing there.
+`lessence --no-report app.log` prints folded text to stdout and the briefing
+to stderr. It has no effect in other modes.
+
+**Folded output waits for the end of input (EOF)**, even with `--no-report`.
+A pipe from `tail -f` stays open, so lessence cannot show live updates.
+For a snapshot of an active log, run `tail -n 1000 app.log | lessence`.
 
 ## For Coding Agents & LLMs
 
@@ -132,8 +133,8 @@ On macOS, you may need to remove the quarantine flag: `xattr -d com.apple.quaran
 ## Usage
 
 ```bash
-# Pipe anything with repetitive output
-kubectl logs -f pod/api-server | lessence --no-report   # live source: no EOF, no report
+# Pipe a finite snapshot or the output of a command that finishes
+kubectl logs pod/api-server | lessence --no-report
 journalctl -u nginx --since today | lessence
 make build 2>&1 | lessence
 docker-compose logs | lessence
@@ -208,7 +209,7 @@ the release check refuses a table generated on older folding code.
 --preserve-color    Preserve ANSI color codes (stripped by default) [default: false]
 --report (alias: --report-dir) <DIR>    Save the complete folded JSON report under DIR, in a fresh run-YYYYmmdd-HHMMSS-8hex directory per run that stays until you delete it, and name its path in the map. Without it no report is saved (default text run only)
 --report-max-bytes <N>    Per-run cap on the report file (default 1G, supports K/M/G). Nothing bounds accumulated disk use across runs (default text run only)
---no-report    Stream the folded text to stdout and the briefing to stderr instead of the map. Use this for `tail -f` and any live source — the map needs EOF. No run saves a report without --report; every mode other than the default text run streams already, and there it does nothing [default: false]
+--no-report    Print folded text to stdout and the briefing to stderr at the end of input (EOF). Use a finite snapshot such as `tail -n 1000 app.log`. Only affects the default text run. Saving a report requires --report [default: false]
 --overview <N|all>    The default (all) prints one line per group with no byte budget. Positive N (max 10000) selects errors and warnings first, then up to N other groups. Entries print in group ID order and may span multiple lines within --overview-bytes. 0 skips group entries (default text run only)
 --overview-bytes <B>    Byte budget for the short view of --overview N (default 16384); a usage error without --overview N (default text run only)
 --sanitize-pii    Enable PII sanitization (mask email addresses and sensitive data, default: disabled) [default: false]
