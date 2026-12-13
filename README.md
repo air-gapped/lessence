@@ -54,8 +54,11 @@ names that file and the overview ends with four `jq` recipes that query it by
 group id. `--report-max-bytes` caps one run (default 1G). lessence never
 deletes a report; `rm -r DIR` when you want the space.
 
-`--overview N` prints a short view of N groups inside `--overview-bytes`
-(default 16 KiB), and the locator counts what it left out.
+For a short view, use `--overview N`. A positive N selects errors and
+warnings first, then up to N other groups split between rare and frequent
+events. The view prints entries in ascending group ID order. An entry can
+span several lines. `--overview-bytes` limits the view to 16 KiB by default,
+and the locator counts omissions. `--overview 0` skips the group entries.
 
 `lessence --no-report app.log` streams the folded text instead of the
 overview. **Use `--no-report` for `tail -f` or any source that never ends**:
@@ -206,7 +209,7 @@ the release check refuses a table generated on older folding code.
 --report (alias: --report-dir) <DIR>    Save the complete folded JSON report under DIR, in a fresh run-YYYYmmdd-HHMMSS-8hex directory per run that stays until you delete it, and name its path in the map. Without it no report is saved (default text run only)
 --report-max-bytes <N>    Per-run cap on the report file (default 1G, supports K/M/G). Nothing bounds accumulated disk use across runs (default text run only)
 --no-report    Stream the folded text to stdout and the briefing to stderr instead of the map. Use this for `tail -f` and any live source — the map needs EOF. No run saves a report without --report; every mode other than the default text run streams already, and there it does nothing [default: false]
---overview <N|all>    Groups to show in the stdout overview: `all` (the default) prints every group, one line each, with no byte budget; N (max 10000) prints a short view of N groups inside --overview-bytes; 0 prints none (default text run only)
+--overview <N|all>    The default (all) prints one line per group with no byte budget. Positive N (max 10000) selects errors and warnings first, then up to N other groups. Entries print in group ID order and may span multiple lines within --overview-bytes. 0 skips group entries (default text run only)
 --overview-bytes <B>    Byte budget for the short view of --overview N (default 16384); a usage error without --overview N (default text run only)
 --sanitize-pii    Enable PII sanitization (mask email addresses and sensitive data, default: disabled) [default: false]
 --sanitize <ENTITY[:ACTION]>    Mask an entity: email, credential, host or ip, optionally with an action — redact (default) or pseudonym (a keyed tag such as <HOST:1a2b3c4d5e6f7a8b>, the same for the same value within a run, so masked hosts still fold; set LESSENCE_SANITIZE_KEY to make tags comparable across runs). Repeatable or comma-separated; --sanitize-pii equals --sanitize email,credential

@@ -12,10 +12,12 @@ the stdout overview; under `--no-report` it is a stderr footer after the folded
 output; `--preflight` prints the same facts as its entire JSON document;
 `--explain`'s summary record carries it as `briefing`. `-q` drops that rendered
 block — on stdout in a default run, on stderr under `--no-report` — and never
-touches the JSON.
+touches the JSON. Below as `--overview 5` prints it: only that short view
+has the `map:` line; the default run puts `format:` and `levels:` under its
+headline and ends the block with a `sections:` line.
 ```
 --- lessence briefing: kubelet.log (1,039 lines)
-map: 368 events below, every one on its own line (errors and warnings first); ...
+map: 179 of 358 events below, in group ID order. Errors and warnings are selected first. ...
 format:  plain 1,018 (98%), logfmt 21 (2%)
 levels:  928 of 1,039 lines carry a level: error 377, warn 19, info 532; the other 111 carry none
 ---

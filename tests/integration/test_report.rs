@@ -1106,3 +1106,50 @@ fn overview_all_streams_two_hundred_thousand_groups_without_collecting_them() {
         "{head}"
     );
 }
+
+#[test]
+fn short_overview_distinguishes_selection_from_display_order() {
+    let dir = disk_backed_tmpdir();
+    let input = dir.path().join("activity.log");
+    std::fs::write(
+        &input,
+        "INFO library opened\nINFO counter ready\nINFO train departed\nERROR database unavailable\n",
+    )
+    .unwrap();
+    let run = bin()
+        .args(["-q", "--overview", "2"])
+        .arg(input)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{:?}", run.stderr);
+    let out = String::from_utf8(run.stdout).unwrap();
+    let header = out.lines().next().unwrap();
+    let mut entries = out.lines().skip(2);
+    for (id, template) in [
+        (0, "INFO library opened"),
+        (1, "INFO counter ready"),
+        (3, "ERROR database unavailable"),
+    ] {
+        assert!(
+            entries
+                .next()
+                .unwrap()
+                .starts_with(&format!("[1x] id={id} ")),
+            "{out}"
+        );
+        assert_eq!(entries.next(), Some(template), "{out}");
+    }
+    assert!(
+        entries.next().unwrap().contains("3 printed, 1 omitted"),
+        "{out}"
+    );
+    assert!(header.contains("in group ID order"), "{header}");
+    assert!(
+        header.contains("Errors and warnings are selected first"),
+        "{header}"
+    );
+    assert!(
+        header.contains("Entries may span multiple lines"),
+        "{header}"
+    );
+}

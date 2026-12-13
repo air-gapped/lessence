@@ -20,12 +20,14 @@ temporary file, removed before exit, when no `--report` was given)
 (`src/overview.rs`). The default (`--overview all`) renders every record once,
 one line each, and prints them ranked by each record's `section`: errors,
 warnings, changes over time, rare, frequent, one-off runs, under a
-`## <section> (<n> events)` heading. `--overview N` reads in two passes: the
-first keeps only id, count and byte offset per record in two bounded heaps
-(the rarest and the most frequent), the second seeks to the chosen offsets in
-id order and renders one record at a time. Its memory bound is
-`RECORD_GUARD` (no record is read past 16 MiB) and the entry limit, not a
-measured RSS figure.
+`## <section> (<n> events)` heading.
+
+`--overview N` uses two passes. The first keeps bounded heaps for severe,
+rare and frequent groups. For positive N, the second pass gives errors and
+warnings priority in the byte budget and considers up to N other groups.
+It prints entries in ascending group ID order. Full entries span multiple lines.
+The entry limit and `RECORD_GUARD` (16 MiB per record) bound the short
+view's memory use.
 
 ## Why JSONL
 

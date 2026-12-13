@@ -222,10 +222,10 @@ pub struct Cli {
     #[arg(long, help_heading = "Output")]
     pub no_report: bool,
 
-    /// Groups to show in the stdout overview: `all` (the default) prints
-    /// every group, one line each, with no byte budget; N (max 10000) prints a
-    /// short view of N groups inside --overview-bytes; 0 prints none (default
-    /// text run only)
+    /// The default (all) prints one line per group with no byte budget.
+    /// Positive N (max 10000) selects errors and warnings first, then up to
+    /// N other groups. Entries print in group ID order and may span multiple
+    /// lines within --overview-bytes. 0 skips group entries (default text run only)
     #[arg(long, value_name = "N|all", help_heading = "Output")]
     pub overview: Option<String>,
 

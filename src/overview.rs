@@ -1189,7 +1189,7 @@ fn map_line(locator: &Locator<'_>, total: usize, printed: usize, kinds: usize) -
         String::new()
     };
     format!(
-        "map: {kinds}{events} events below, every one on its own line (errors and warnings first); if you cut this output with head, the rest is missing — read it all, or read the raw log at the L<n> line numbers; report: {}\n",
+        "map: {kinds}{events} events below, in group ID order. Errors and warnings are selected first. Entries may span multiple lines. Read the full view because piping it through head can hide an error or warning. report: {}\n",
         locator.shown()
     )
 }
