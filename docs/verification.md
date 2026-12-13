@@ -67,9 +67,11 @@ No target other than `make distill` reads an original corpus.
    and nothing outside it is touched. The build of the newest tag reachable
    from HEAD (`RELEASE_BASE` overrides; cached like the baseline) is measured
    the same way: FAIL when the working tree is over it by more than
-   `GATE_PERF_RELEASE_MAX` (default 2.0), so steps that each pass the
-   per-change limit cannot add up unseen. A clone without tags skips this
-   and prints that it did.
+   `GATE_PERF_RELEASE_MAX` (default 2.0; 0.0 while that release is v0.9.0,
+   the owner's floor in `docs/decisions/lessence-perf-floor-v0.9.0.md`), so
+   steps that each pass the per-change limit cannot add up unseen. A clone
+   without tags skips this and prints that it did; `RELEASE_BASE=d29f354`
+   measures it against v0.9.0 there.
    A truth fix (`docs/decisions/lessence-3115-truth-over-speed.md`) passes
    either limit when the run sets `GATE_TRUTH_FIX=<bead>` and
    `scripts/gate-truth-fix.sh` confirms all three: `cases.new_failing_on_base`

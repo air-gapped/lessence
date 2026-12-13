@@ -11,13 +11,6 @@ cd "$ROOT"
 
 GATE_BASE="${GATE_BASE:-HEAD}"
 GATE_PERF_MAX="${GATE_PERF_MAX:-1.0}"
-# The owner accepted up to 25% gathered since v0.9.0 until the next
-# release (docs/decisions/lessence-perf-since-v0.9.0.md); a newer tag brings
-# back the 2% budget by itself.
-ACCEPTED_SLOWER_SINCE_TAG="v0.9.0"
-release_max_default="2.0"
-[ "${RELEASE_BASE:-$(git describe --tags --abbrev=0 2>/dev/null || true)}" = "$ACCEPTED_SLOWER_SINCE_TAG" ] && release_max_default="25.0"
-GATE_PERF_RELEASE_MAX="${GATE_PERF_RELEASE_MAX:-$release_max_default}"
 GATE_DIR="target/gate"
 mkdir -p "$GATE_DIR"
 # This run replaces the receipt; until it writes a new one, none is valid.
@@ -87,6 +80,10 @@ base_target="$ROOT/$GATE_DIR/base-target"
 # shellcheck source=scripts/gate-measure.sh
 . "$ROOT/scripts/gate-measure.sh"
 
+# The release budget: 0.0 while the last release is v0.9.0 (the owner's
+# floor, docs/decisions/lessence-perf-floor-v0.9.0.md), else 2.0.
+GATE_PERF_RELEASE_MAX="${GATE_PERF_RELEASE_MAX:-$(release_budget "${RELEASE_BASE:-$(git describe --tags --abbrev=0 2>/dev/null || true)}")}"
+
 # Thresholds go into awk comparisons and, verbatim, into gate.json.
 for v in GATE_PERF_MAX GATE_PERF_RELEASE_MAX; do
     gate_number "${!v}" >/dev/null || die2 "$v=${!v} is not a plain number (like 1.0)"
@@ -110,7 +107,8 @@ base_bin="$(baseline_binary "$base_commit" "$GATE_BASE")" || die2 "the $GATE_BAS
 
 # The last release, for the cumulative speed budget in step 6: the newest
 # tag reachable from HEAD, or RELEASE_BASE. No network is used; a clone
-# without tags skips that budget and says so.
+# without tags skips that budget and says so (RELEASE_BASE=d29f354 names
+# v0.9.0 there).
 release_ref="${RELEASE_BASE:-$(git describe --tags --abbrev=0 2>/dev/null || true)}"
 release_commit=""
 release_bin=""

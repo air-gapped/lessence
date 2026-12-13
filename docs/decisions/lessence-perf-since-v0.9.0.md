@@ -1,11 +1,13 @@
 ---
-status: in force
-owner_decided: lessence may be up to 25% slower than v0.9.0 until the next release (2026-12-01, raised from 20% on 2026-12-03); being slower is never a goal
-open: whether the next release accepts it
-evidence: scripts/gate.sh
+status: superseded
 ---
 
 # Slower than v0.9.0, accepted until the next release
+
+Superseded on 2026-12-13 by `lessence-perf-floor-v0.9.0.md`: the owner
+retired the allowance (bead cos-azqf), and the gate now fails on any change
+that leaves lessence slower than v0.9.0. Kept as the record of what was
+decided on 2026-12-01 and 2026-12-03.
 
 The per-commit gate measures CPU instructions on the distilled kubelet corpus
 against the newest release tag and refuses past 2% (`GATE_PERF_RELEASE_MAX`).
@@ -28,5 +30,5 @@ its own.
 
 ## How it is enforced
 
-`scripts/gate.sh` uses 25% only while the newest tag is v0.9.0. A new tag
-brings back the 2% budget without an edit.
+`scripts/gate.sh` used 25% only while the newest tag was v0.9.0. A new tag
+would have brought back the 2% budget without an edit.

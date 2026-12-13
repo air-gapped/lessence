@@ -403,6 +403,18 @@ printf '%s\n' "0 1000,,instructions:u" "0 1001,,instructions:u" >"$gm_dir/perf-s
 out="$(GM="$gm_dir" PATH="$gm_dir/bin:$PATH" bash -c '. "$1"; report_args() { :; }; GATE_CPU=0; PERF_CORPUS=/dev/null; perf_instructions /bin/true' _ "$ROOT/scripts/gate-measure.sh" 2>&1)"
 check "the instructions:u spelling is the same count" "1000 " "$out"
 
+# release_budget: the owner's floor (0.0) for v0.9.0's commit, 2.0 for any other
+# release, and 2.0 when no release is known.
+rb="$WORK/rb-repo"; mkdir -p "$rb"; git -C "$rb" init -q
+git -C "$rb" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m one
+git -C "$rb" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m two
+rb_run() { (cd "$rb" && . "$ROOT/scripts/gate-measure.sh" && RELEASE_FLOOR_COMMIT="$(git rev-parse HEAD~1)" && release_budget "$1"); }
+check "release budget: v0.9.0's commit allows no slowdown" "0.0" "$(rb_run HEAD~1)"
+check "release budget: any other release keeps 2%" "2.0" "$(rb_run HEAD)"
+check "release budget: no release known keeps 2%" "2.0" "$(rb_run "")"
+check "release budget: an unknown ref keeps 2%" "2.0" "$(rb_run no-such-ref)"
+check "release budget: the shipped floor is v0.9.0's commit" "d29f354ad184c040b667e56562f5dfd3893a6ac0" "$( . "$ROOT/scripts/gate-measure.sh"; echo "$RELEASE_FLOOR_COMMIT")"
+
 mut_case() { # mut_case <name> <rc> <outcomes json> <expected prefix>
     printf '%s' "$3" >"$gm_dir/outcomes.json"
     check "$1" "$4" "$( . "$ROOT/scripts/gate-measure.sh"; mutants_outcome "$2" "$gm_dir/outcomes.json")"
