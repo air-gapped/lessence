@@ -46,7 +46,9 @@ perf_round() {
     raw="$(LC_ALL=C taskset -c "$GATE_CPU" perf stat -e instructions:u,task-clock -x, -- \
         "$bin" --threads 1 -q "$@" "$PERF_CORPUS" 2>&1 >/dev/null)" ||
         { echo "perf: measuring $bin failed: $raw" >&2; return 1; }
-    sum="$(awk -F, '/instructions\/u/ && $1 ~ /^[0-9]+$/ { s+=$1; n++ } END { if (n) print s }' <<<"$raw")"
+    # perf names the event instructions/u on some kernels and instructions:u
+    # on others (epyc); both are the same user-space count.
+    sum="$(awk -F, '/instructions[\/:]u/ && $1 ~ /^[0-9]+$/ { s+=$1; n++ } END { if (n) print s }' <<<"$raw")"
     if ! [[ "$sum" =~ ^[0-9]+$ ]] || [ "$sum" -le 0 ]; then
         echo "perf: no positive instructions:u count for $bin: $raw" >&2
         return 1

@@ -399,6 +399,9 @@ perf_case "a failed third round is no measurement" "0 1000,,cpu_core/instruction
 printf '%s\n' "0 1000,,cpu_core/instructions/u" "0 1001,,cpu_core/instructions/u" >"$gm_dir/perf-script"; rm -f "$gm_dir/count"
 out="$(GM="$gm_dir" PATH="$gm_dir/bin:$PATH" bash -c '. "$1"; report_args() { :; }; GATE_CPU=0; PERF_CORPUS=/dev/null; perf_instructions /bin/true' _ "$ROOT/scripts/gate-measure.sh" 2>&1)"
 check "two good rounds give their minimum" "1000 " "$out"
+printf '%s\n' "0 1000,,instructions:u" "0 1001,,instructions:u" >"$gm_dir/perf-script"; rm -f "$gm_dir/count"
+out="$(GM="$gm_dir" PATH="$gm_dir/bin:$PATH" bash -c '. "$1"; report_args() { :; }; GATE_CPU=0; PERF_CORPUS=/dev/null; perf_instructions /bin/true' _ "$ROOT/scripts/gate-measure.sh" 2>&1)"
+check "the instructions:u spelling is the same count" "1000 " "$out"
 
 mut_case() { # mut_case <name> <rc> <outcomes json> <expected prefix>
     printf '%s' "$3" >"$gm_dir/outcomes.json"
@@ -555,7 +558,8 @@ rj_setup() { # a fresh fixture repo with every step stubbed
 }
 rj_run() { # rj_run <env...>: runs release-check in the fixture, prints its exit code
     local rc=0
-    env PATH="$rj/bin:$PATH" RELEASE_CHECK_SKIP_MUTANTS=1 "$@" "$rj/scripts/release-check.sh" >"$rj/out" 2>&1 || rc=$?
+    # The caller's own RELEASE_BASE must not reach the fixture: each case sets its own.
+    env -u RELEASE_BASE PATH="$rj/bin:$PATH" RELEASE_CHECK_SKIP_MUTANTS=1 "$@" "$rj/scripts/release-check.sh" >"$rj/out" 2>&1 || rc=$?
     echo "$rc"
 }
 rj_setup; git -C "$rj" tag 'v1"rc'
