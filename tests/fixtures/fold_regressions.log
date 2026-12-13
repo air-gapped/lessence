@@ -7708,3 +7708,42 @@ ledger-sync-worker.log.2031-03-04_05:06:07 2031-03-04 02:10:11.123 4172 WARNING 
 ledger-api-gateway.log.1.2031-03-05_08:09:10 2031-03-05 00:00:04.500 9921 CRITICAL billing.auth.token [-] Unable to verify signature
 ledger-api-gateway.log.1.2031-03-05_08:09:10 2031-03-05 00:00:05.500 9921 ERROR billing.ledger.post [-] Posting rejected
 ledger-api-gateway.log.1.2031-03-05_08:09:10 2031-03-05 00:00:06.500 9921 billing.ledger.post retry failed with ERROR in step 3
+
+##CASE json-exe-identity groups=2
+##WHY Distinct executable paths in JSON identify distinct events, even without a binary field.
+##FROM invented process records
+{"exe":"/opt/parcel/bin/sorter"}
+{"exe":"/opt/parcel/bin/loader"}
+
+##CASE json-comm-identity groups=2
+##WHY A numeric part of a JSON command name belongs to the program identity.
+##FROM invented process records
+{"comm" : "queue-104"}
+{"comm" : "queue-809"}
+
+##CASE mixed-method-route template_present=path="shipments/<N>" status=<STATUS_5XX>
+##WHY A mixed-case method key makes a relative request path and its HTTP status visible.
+##FROM invented request completion
+mEtHoD=POST path="shipments/715" status=502
+
+##CASE mixed-verb-identity groups=2
+##WHY Distinct operations under a mixed-case verb key must stay separate.
+##FROM invented synchronization records
+request_vErB=sync-18
+request_vErB=sync-73
+
+##CASE mixed-status-class groups=2
+##WHY Different HTTP response classes remain distinct under a mixed-case status key.
+##FROM invented response records
+HTTP response sTaTuS=408
+HTTP response sTaTuS=503
+
+##CASE mixed-status-object template_present="code":<STATUS_4XX>
+##WHY A nested status object uses the same key case rules as a scalar status field.
+##FROM invented structured HTTP response
+{"protocol":"HTTP","responseStaTuS":{"code":405}}
+
+##CASE unicode-route template_present=/crème/<N>/東京-<N>
+##WHY Route skeletons retain the original UTF-8 text around variable numbers.
+##FROM invented multilingual request
+method=GET path="/crème/715/東京-83"
