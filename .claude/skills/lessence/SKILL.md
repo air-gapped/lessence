@@ -23,7 +23,8 @@ output is ranked, so the top answers most questions:
 1. **Headline** (first 2 KB): lines, time span (`time (stamps of N of M
    lines)` when the span covers only some lines), event totals; `dominant:` the
    events with the most lines; `errors:` the main error and warning events;
-   `moments:` when behaviour changed (events that start, stop or burst).
+   `moments:` when other events start, stop or burst. Check the error and
+   warning sections for changes to those events.
 2. **Sections**, every event exactly once: errors, warnings, changes over
    time, rare, frequent, one-off runs (boot banners, dumps).
 

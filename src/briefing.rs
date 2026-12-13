@@ -1055,14 +1055,11 @@ pub(crate) fn read_stamp(ts: &str) -> Option<Reading> {
     }
 
     if bytes.iter().all(u8::is_ascii_digit) {
+        let Some(units) = bare_epoch_units_per_second(bytes.len()) else {
+            return parse_compact(bytes);
+        };
         let n: i64 = trimmed.parse().ok()?;
-        return bare_epoch_units_per_second(bytes.len()).map(|units| Reading {
-            seconds: n / units,
-            clock: Clock {
-                year: true,
-                zone: true,
-            },
-        });
+        return Some(reading(n / units, true, Some(0)));
     }
 
     if let Some(reading) = fractional_epoch(trimmed) {
@@ -1309,18 +1306,17 @@ fn parse_clf(bracketed: &[u8]) -> Option<Reading> {
 }
 
 fn parse_compact(b: &[u8]) -> Option<Reading> {
-    if b.len() != 15 {
-        return None;
-    }
+    let time = match b.len() {
+        14 if b.starts_with(b"20") => &b[8..],
+        15 if b[8] == b'T' => &b[9..],
+        _ => return None,
+    };
     let year = d4(&b[0..4])?;
     let month = d2(&b[4..6])?;
     let day = d2(&b[6..8])?;
-    if b[8] != b'T' {
-        return None;
-    }
-    let hour = d2(&b[9..11])?;
-    let min = d2(&b[11..13])?;
-    let sec = d2(&b[13..15])?;
+    let hour = d2(&time[..2])?;
+    let min = d2(&time[2..4])?;
+    let sec = d2(&time[4..])?;
     let seconds = ymd_hms_to_epoch(year, month, day, hour, min, sec)?;
     Some(reading(seconds, true, None))
 }
@@ -1709,11 +1705,12 @@ fn render_time_line(span: &Span, total_lines: usize) -> Option<String> {
 /// its UTC time, any other stamp as written.
 fn readable_stamp(stamp: &str) -> std::borrow::Cow<'_, str> {
     let trimmed = stamp.trim();
-    let is_epoch = trimmed.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+    let is_numeric = trimmed.bytes().all(|b| b.is_ascii_digit() || b == b'.')
         && trimmed.bytes().filter(|&b| b == b'.').count() <= 1;
-    match is_epoch
+    match is_numeric
         .then(|| read_stamp(trimmed))
         .flatten()
+        .filter(|r| r.clock.zone)
         .and_then(|r| jiff::Timestamp::from_second(r.seconds).ok())
     {
         Some(at) => std::borrow::Cow::Owned(at.to_string()),
@@ -2750,6 +2747,21 @@ mod tests {
             b.record(s);
         }
         b.build(total_lines)
+    }
+
+    #[test]
+    fn compact_digits_compare_as_wall_time_across_leap_day() {
+        let (span, _) = span_of(&["20240229235802", "20240301000302"], 2);
+        assert_eq!(span.compared_lines, 2);
+        assert_eq!(span.duration_seconds, Some(300));
+        assert_eq!(span.year_known, Some(true));
+        assert_eq!(span.zone_known, Some(false));
+        assert_eq!(
+            render_time_line(&span, 2).as_deref(),
+            Some("time:    20240229235802 → 20240301000302 (5m 0s)")
+        );
+        assert_eq!(secs("20230229235802"), None);
+        assert_eq!(secs("20240301000302"), secs("20240301T000302"));
     }
 
     #[test]

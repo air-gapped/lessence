@@ -491,9 +491,10 @@ fn line_time(epoch: i64, origin: i64, end: i64, year: bool) -> String {
 /// `origin..=end`, as times: minutes, dated as the span needs, the date named
 /// once when both fall on one day.
 fn slice_window(slice: i64, origin: i64, end: i64, year: bool) -> (String, String) {
-    let span = end - origin;
-    let from = origin + (span + 1) * slice / SLICES;
-    let to = (origin + (span + 1) * (slice + 1) / SLICES - 1).clamp(from, end);
+    let seconds = u128::from(end.abs_diff(origin)) + 1;
+    let start_offset = |i: i64| (seconds * i as u128).div_ceil(SLICES as u128) as i64;
+    let from = origin + start_offset(slice);
+    let to = origin + (start_offset(slice + 1) - 1);
     let date = date_format_for(origin, end, year);
     let date_named_once = if day(from) == day(to) { "" } else { date };
     let secs = end - origin < 3600;
@@ -1485,6 +1486,34 @@ mod tests {
     const B: i64 = SEP_9_2026_0900_UTC;
 
     #[test]
+    fn a_moment_covers_exactly_the_seconds_assigned_to_its_slice() {
+        for span in [1, 22, 23, 24, 100, 119] {
+            let mut slices = std::collections::BTreeMap::new();
+            for epoch in B..=B + span {
+                let change =
+                    Change::at_epoch("burst", epoch, String::new(), None, B, B + span, true);
+                slices
+                    .entry(change.slice)
+                    .or_insert_with(Vec::new)
+                    .push(epoch);
+            }
+            for (slice, epochs) in slices {
+                let (from, to) = slice_window(i64::from(slice), B, B + span, true);
+                assert_eq!(
+                    from,
+                    line_time(epochs[0], B, B + span, true),
+                    "span {span}, slice {slice}"
+                );
+                assert_eq!(
+                    to,
+                    line_time(*epochs.last().unwrap(), B, B + span, true),
+                    "span {span}, slice {slice}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_slice_window_is_its_first_and_last_second_on_the_logs_span() {
         assert_eq!(
             slice_window(12, B, B + 86_399, true),
@@ -1498,7 +1527,7 @@ mod tests {
         assert_eq!(
             slice_window(0, B, B + 3600, true),
             ("09:00".to_string(), "09:02".to_string()),
-            "a span of exactly 3600 s: slice 0 is seconds 0..=149, in minutes"
+            "a span of exactly 3600 s: slice 0 is seconds 0..=150, in minutes"
         );
         assert_eq!(
             slice_window(0, B, B + 3599, true),
