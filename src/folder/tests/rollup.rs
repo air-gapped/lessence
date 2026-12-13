@@ -1103,7 +1103,7 @@ fn format_group_dispatch_computes_rollup_for_collapsible() {
 
 #[test]
 fn coverage_msg_capped() {
-    let msg = PatternFolder::format_coverage_message(10, 50, 100, 200, true);
+    let msg = make_folder().format_coverage_message(10, 50, 100, 200, true);
     assert!(msg.contains("10 of 50 patterns"));
     assert!(msg.contains("50% coverage"));
     assert!(msg.contains("--top N"));
@@ -1111,7 +1111,7 @@ fn coverage_msg_capped() {
 
 #[test]
 fn coverage_msg_not_capped() {
-    let msg = PatternFolder::format_coverage_message(10, 10, 100, 200, false);
+    let msg = make_folder().format_coverage_message(10, 10, 100, 200, false);
     assert!(msg.contains("10 of 10 patterns"));
     assert!(msg.contains("100 of 200 lines"));
     assert!(msg.contains("50% coverage"));

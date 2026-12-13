@@ -607,6 +607,10 @@ pub struct FoldingStats {
 }
 
 impl FoldingStats {
+    fn input_records(&self) -> usize {
+        self.total_lines - self.continuation_lines_absorbed
+    }
+
     fn compression_ratio(&self) -> f64 {
         if self.total_lines == 0 {
             0.0
@@ -2703,7 +2707,7 @@ impl PatternFolder {
         });
 
         let total_groups = groups_with_counts.len();
-        let total_input_lines = self.stats.total_lines;
+        let total_records = self.stats.input_records();
 
         let mut top_groups: Vec<(usize, PatternGroup)> = Vec::with_capacity(n.min(total_groups));
         for (i, (count, group)) in groups_with_counts.into_iter().enumerate() {
@@ -2741,7 +2745,7 @@ impl PatternFolder {
             }
             _ => 0,
         };
-        let lines_covered: usize = output.iter().map(|(c, _)| c).sum();
+        let records_covered: usize = output.iter().map(|(c, _)| c).sum();
 
         if self.is_json_output() {
             let all_groups = total_groups + previously_formatted;
@@ -2759,8 +2763,8 @@ impl PatternFolder {
         Ok(TopGroups {
             shown: output,
             total_groups,
-            coverage_pct: if total_input_lines > 0 {
-                (lines_covered as f64 / total_input_lines as f64 * 100.0) as usize
+            coverage_pct: if total_records > 0 {
+                (records_covered as f64 / total_records as f64 * 100.0) as usize
             } else {
                 0
             },

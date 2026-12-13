@@ -374,15 +374,24 @@ impl PatternFolder {
         }
     }
 
+    pub fn coverage_unit(&self) -> &'static str {
+        if self.config.frame_continuations {
+            "records"
+        } else {
+            "lines"
+        }
+    }
+
     pub(super) fn format_coverage_message(
+        &self,
         shown_count: usize,
         total_patterns: usize,
-        shown_lines: usize,
-        total_lines: usize,
+        shown_records: usize,
+        total_records: usize,
         was_capped: bool,
     ) -> String {
-        let coverage = if total_lines > 0 {
-            (shown_lines as f64 / total_lines as f64) * 100.0
+        let coverage = if total_records > 0 {
+            (shown_records as f64 / total_records as f64) * 100.0
         } else {
             0.0
         };
@@ -391,8 +400,9 @@ impl PatternFolder {
                 "({shown_count} of {total_patterns} patterns, {coverage:.0}% coverage — use --top N to adjust, or --top 0 for all)",
             )
         } else {
+            let unit = self.coverage_unit();
             format!(
-                "({shown_count} of {total_patterns} patterns, {shown_lines} of {total_lines} lines, {coverage:.0}% coverage)",
+                "({shown_count} of {total_patterns} patterns, {shown_records} of {total_records} {unit}, {coverage:.0}% coverage)",
             )
         }
     }
@@ -437,14 +447,14 @@ impl PatternFolder {
             return Ok(Reader::Closed);
         }
 
-        let shown_lines: usize = display.iter().map(|(c, _)| c).sum();
+        let shown_records: usize = display.iter().map(|(c, _)| c).sum();
         writeln!(
             err,
             "{}",
-            Self::format_coverage_message(
+            self.format_coverage_message(
                 shown_count,
                 total_patterns,
-                shown_lines,
+                shown_records,
                 self.records_read_before_continuations_are_counted(),
                 was_capped,
             )
@@ -545,13 +555,12 @@ impl PatternFolder {
 
         debug_assert!(
             stats.template_counts.is_truncated()
-                || stats.template_counts.total_members()
-                    == total_lines - stats.continuation_lines_absorbed,
+                || stats.template_counts.total_members() == stats.input_records(),
             "template_counts must count every input record exactly once unless its template cap \
              was hit; a continuation line --frame-continuations folded into the record above it \
              is an input line but not a record of its own: {} != {}",
             stats.template_counts.total_members(),
-            total_lines - stats.continuation_lines_absorbed
+            stats.input_records()
         );
 
         let tokens =

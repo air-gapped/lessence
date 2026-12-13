@@ -466,7 +466,8 @@ fn main() -> Result<()> {
         }
         let shown = groups_to_show.len();
         eprintln!(
-            "(showing top {shown} of {total_groups} patterns, covering {coverage_pct}% of input lines)"
+            "(showing top {shown} of {total_groups} patterns, covering {coverage_pct}% of input {})",
+            folder.coverage_unit()
         );
 
         print_run_trailer(&folder, &config, start_time.elapsed(), json_output)?;
