@@ -510,7 +510,10 @@ impl Anonymizer {
     fn draw_ulid(&mut self, value: &str) -> String {
         let upper = !value.chars().any(|c| c.is_ascii_lowercase());
         let s: String = (0..ULID_LEN)
-            .map(|_| CROCKFORD[self.rng.random_range(0..CROCKFORD.len())] as char)
+            .map(|i| {
+                let radix = if i == 0 { 8 } else { CROCKFORD.len() };
+                CROCKFORD[self.rng.random_range(0..radix)] as char
+            })
             .collect();
         if upper { s } else { s.to_lowercase() }
     }
@@ -1133,6 +1136,23 @@ mod tests {
             ulid.bytes().all(|b| CROCKFORD.contains(&b)),
             "{ulid} must stay Crockford base32"
         );
+    }
+
+    #[test]
+    fn anonymized_ulids_are_recognized_on_the_next_pass() {
+        let mut a = anon();
+        for _ in 0..128 {
+            let id = a.draw_ulid("01JV43HC8APSG9TNQ6MD5RFZEX");
+            assert!(
+                matches!(id.as_bytes()[0], b'0'..=b'7'),
+                "the first digit of {id} must fit in three bits"
+            );
+            assert_eq!(
+                crate::patterns::uuid::UuidDetector::detect_and_replace(&id).0,
+                "<ULID>",
+                "{id}"
+            );
+        }
     }
 
     #[test]
