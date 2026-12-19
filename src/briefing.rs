@@ -1054,15 +1054,17 @@ pub(crate) fn read_stamp(ts: &str) -> Option<Reading> {
         return None;
     }
 
-    if bytes.iter().all(u8::is_ascii_digit) {
+    let Some(end) = bytes.iter().position(|b| !b.is_ascii_digit()) else {
         let Some(units) = bare_epoch_units_per_second(bytes.len()) else {
             return parse_compact(bytes);
         };
         let n: i64 = trimmed.parse().ok()?;
         return Some(reading(n / units, true, Some(0)));
-    }
+    };
 
-    if let Some(reading) = fractional_epoch(trimmed) {
+    if bytes[end] == b'.'
+        && let Some(reading) = fractional_epoch(&trimmed[..end], &bytes[end + 1..])
+    {
         return Some(reading);
     }
 
@@ -1076,23 +1078,13 @@ pub(crate) fn read_stamp(ts: &str) -> Option<Reading> {
 
 /// An epoch with a fraction, `1787739884.1907396` (seconds) or
 /// `1787739884190.5` (milliseconds): the whole part reads as a bare epoch.
-fn fractional_epoch(s: &str) -> Option<Reading> {
-    let (whole, fraction) = s.split_once('.')?;
-    if fraction.is_empty()
-        || !fraction.bytes().all(|b| b.is_ascii_digit())
-        || !whole.bytes().all(|b| b.is_ascii_digit())
-    {
+fn fractional_epoch(whole: &str, fraction: &[u8]) -> Option<Reading> {
+    let units = bare_epoch_units_per_second(whole.len())?;
+    if fraction.is_empty() || !fraction.iter().all(u8::is_ascii_digit) {
         return None;
     }
-    let units = bare_epoch_units_per_second(whole.len())?;
     let n: i64 = whole.parse().ok()?;
-    Some(Reading {
-        seconds: n / units,
-        clock: Clock {
-            year: true,
-            zone: true,
-        },
-    })
+    Some(reading(n / units, true, Some(0)))
 }
 
 fn d2(b: &[u8]) -> Option<u32> {
@@ -1236,9 +1228,11 @@ fn utc_offset_seconds(rest: &[u8]) -> Option<i64> {
         _ if rest.starts_with(b"UTC") || rest.starts_with(b"GMT") => return Some(0),
         _ => return None,
     };
-    let hours = rest.get(1..3).and_then(d2)?;
-    let minutes_at = if rest.get(3) == Some(&b':') { 4 } else { 3 };
-    let minutes = rest.get(minutes_at..minutes_at + 2).and_then(d2)?;
+    let hours = d2(rest.get(1..3)?)?;
+    let minutes = match &rest[3..] {
+        [] => 0,
+        tail => d2(tail.strip_prefix(b":").unwrap_or(tail).get(..2)?)?,
+    };
     if hours > 23 || minutes > 59 {
         return None;
     }
@@ -2589,6 +2583,26 @@ mod tests {
             secs("2025-09-09T15:07:09.123+0200"),
             secs("2025-09-09T13:07:09Z")
         );
+    }
+
+    #[test]
+    fn signed_hour_offsets_compare_on_the_utc_clock_across_midnight() {
+        for (local, utc) in [
+            ("2025-03-01T01:07:09.123+02", "2025-02-28T23:07:09Z"),
+            ("2025-12-31 22:07:09 -03", "2026-01-01T01:07:09Z"),
+            ("2025-03-01T01:07:09+02:30", "2025-02-28T22:37:09Z"),
+            ("2025-12-31T22:07:09-0330", "2026-01-01T01:37:09Z"),
+        ] {
+            assert_eq!(read_stamp(local), read_stamp(utc), "{local}");
+        }
+    }
+
+    #[test]
+    fn malformed_offsets_do_not_state_a_zone() {
+        for suffix in ["+24", "+03:", "-036", "+02:60"] {
+            let stamp = format!("2025-03-01T01:07:09{suffix}");
+            assert_eq!(clock_of(&stamp), YEAR_NO_ZONE, "{stamp}");
+        }
     }
 
     #[test]
