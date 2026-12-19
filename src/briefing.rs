@@ -293,10 +293,18 @@ pub(crate) fn level_from_tokens(tokens: &[Token], line: &str) -> Option<Level> {
 /// message (`level_from_message_shape`) rather than read from a level field
 /// or word the line states where levels are written.
 pub(crate) fn line_level(tokens: &[Token], line: &str) -> Option<(Level, bool)> {
+    let record = json_prefix_and_level(line);
+    let line = match record {
+        Some((prefix, level)) if prefix.trim().is_empty() => return level.map(|l| (l, false)),
+        Some((prefix, _)) => prefix,
+        None => line,
+    };
     klog_letter_in_a_timestamp_token(tokens, line)
-        .or_else(|| level_field_of_a_json_record(line))
-        .or_else(|| level_field_of_a_module_or_structured_token(tokens))
-        .or_else(|| level_word_in_a_bracket_context(tokens))
+        .or_else(|| match record {
+            Some((prefix, level)) => level.or_else(|| level_in_json_prefix(tokens, prefix)),
+            None => level_field_of_a_module_or_structured_token(tokens)
+                .or_else(|| level_word_in_a_bracket_context(tokens)),
+        })
         .or_else(|| level_word_after_the_timestamp(tokens, line))
         .or_else(|| classify_level(line))
         .map(|level| (level, false))
@@ -531,7 +539,9 @@ fn exception_name_level(m: &str) -> Option<Level> {
 
 fn klog_letter_in_a_timestamp_token(tokens: &[Token], line: &str) -> Option<Level> {
     tokens.iter().find_map(|token| match token {
-        Token::Timestamp(s) if opens_the_message(line, s) => klog_header_level(s.as_bytes()),
+        Token::Timestamp(s) => {
+            klog_header_level(s.as_bytes()).filter(|_| opens_the_message(line, s))
+        }
         _ => None,
     })
 }
@@ -554,6 +564,9 @@ fn without_a_trailing_terminal_escape(text: &[u8]) -> Option<&[u8]> {
 /// an outer timestamp's digit, colour escapes aside. Quoted inside the text it
 /// is something the message talks about.
 fn opens_the_message(line: &str, stamp: &str) -> bool {
+    if line.starts_with(stamp) {
+        return true;
+    }
     line.match_indices(stamp).any(|(at, _)| {
         let mut before = &line.as_bytes()[..at];
         loop {
@@ -578,20 +591,20 @@ fn opens_the_message(line: &str, stamp: &str) -> bool {
 /// such as `[pod/name/container] ` rarely holds a brace of its own.
 pub(crate) const JSON_RECORD_START_ATTEMPTS: usize = 4;
 
-/// The level a JSON record states in its own top-level level field, whether
-/// the record is the whole line or follows a prefix (`[pod/name/container] `,
-/// a timestamp): the record is the object that runs from a `{` to the end
-/// of the line. A level word inside a string value, the message included, is
-/// what the record talks about, not its level.
-fn level_field_of_a_json_record(line: &str) -> Option<Level> {
+/// Text before a JSON record and its optional top-level severity. The object
+/// runs from a `{` to the end of the line. When it lacks a recognized level,
+/// only the prefix can still supply one.
+fn json_prefix_and_level(line: &str) -> Option<(&str, Option<Level>)> {
     let line = line.trim_end();
     if !line.ends_with('}') {
         return None;
     }
     line.match_indices('{')
         .take(JSON_RECORD_START_ATTEMPTS)
-        .find_map(|(at, _)| serde_json::from_str::<JsonRecordLevel>(&line[at..]).ok())
-        .and_then(|record| record.0)
+        .find_map(|(at, _)| {
+            let record = serde_json::from_str::<JsonRecordLevel>(&line[at..]).ok()?;
+            Some((&line[..at], record.0))
+        })
 }
 
 /// Top-level keys that name a record's level, compared without case.
@@ -656,6 +669,31 @@ impl<'de> serde::Deserialize<'de> for JsonRecordLevel {
         }
         deserializer.deserialize_map(RecordVisitor)
     }
+}
+
+fn level_in_json_prefix(tokens: &[Token], prefix: &str) -> Option<Level> {
+    use crate::patterns::{
+        log_module::LogWithModuleDetector, structured::StructuredMessageDetector,
+    };
+
+    if tokens
+        .iter()
+        .any(|t| matches!(t, Token::LogWithModule { .. }))
+        && let Some(level) = level_field_of_a_module_or_structured_token(
+            &LogWithModuleDetector::detect_and_replace(prefix).1,
+        )
+    {
+        return Some(level);
+    }
+    if tokens
+        .iter()
+        .any(|t| matches!(t, Token::StructuredMessage { .. }))
+    {
+        return level_field_of_a_module_or_structured_token(
+            &StructuredMessageDetector::detect_logfmt_records(prefix).1,
+        );
+    }
+    None
 }
 
 fn level_field_of_a_module_or_structured_token(tokens: &[Token]) -> Option<Level> {
@@ -2666,6 +2704,8 @@ mod tests {
 
     #[test]
     fn a_json_record_level_word_in_a_value_or_nested_field_is_not_its_level() {
+        let level_field_of_a_json_record =
+            |line: &str| json_prefix_and_level(line).and_then(|(_, level)| level);
         assert_eq!(
             level_field_of_a_json_record(
                 r#"[pod/a/b] {"msg":"level error seen","extra":{"level":"error"}}"#
@@ -2688,6 +2728,71 @@ mod tests {
             "the record must run to the end of the line"
         );
         assert_eq!(level_field_of_a_json_record("Foo{level=error}"), None);
+    }
+
+    #[test]
+    fn json_line_level_ignores_nested_fields_and_message_text() {
+        for line in [
+            r#"{"extra":{"level":"error"}}"#,
+            r#"[pod/a/b] {"msg":"retry after ERROR from upstream"}"#,
+            r#"{"level":42,"msg":"level=warn"}"#,
+            r#"{"msg":"[FATAL] disconnected"}"#,
+        ] {
+            assert_eq!(line_level(&[], line), None, "{line}");
+        }
+        let nested = Token::StructuredMessage {
+            component: "worker".into(),
+            level: "error".into(),
+        };
+        assert_eq!(
+            line_level(
+                &[nested],
+                r#"[pod/a/b] {"details":{"level":"error","component":"worker"}}"#
+            ),
+            None
+        );
+        let stamp = Token::Timestamp("W0909 13:07:09.181236".into());
+        assert_eq!(
+            line_level(&[stamp], r#"{"msg":"[job] W0909 13:07:09.181236 ready"}"#),
+            None
+        );
+    }
+
+    #[test]
+    fn json_line_level_keeps_the_prefix_and_top_level_precedence() {
+        for (line, want) in [
+            (r#"[INFO] {"extra":{"level":"error"}}"#, Level::Info),
+            (r#"level=warn {"msg":"[ERROR] retry"}"#, Level::Warn),
+            (r#"[WARN] {"severity":"debug"}"#, Level::Debug),
+            ("job {level=error}", Level::Error),
+        ] {
+            assert_eq!(line_level(&[], line), Some((want, false)), "{line}");
+        }
+        let stamp = Token::Timestamp("I0909 13:07:09.181236".into());
+        assert_eq!(
+            line_level(&[stamp], r#"I0909 13:07:09.181236 {"level":"error"}"#),
+            Some((Level::Info, false))
+        );
+    }
+
+    #[test]
+    fn json_line_level_checks_module_and_logfmt_tokens_against_a_long_prefix() {
+        let prefix = format!("[pod/{}/app]", "a".repeat(70));
+        let module = Token::LogWithModule {
+            module: "hibernate_sql".into(),
+            level: "error".into(),
+        };
+        let line = format!(r#"{prefix} {{"msg":"ERROR [hibernate_sql] retry"}}"#);
+        assert_eq!(line_level(std::slice::from_ref(&module), &line), None);
+        let line = format!(r#"{prefix} ERROR [hibernate_sql] {{"msg":"retry"}}"#);
+        assert_eq!(line_level(&[module], &line), Some((Level::Error, false)));
+
+        let structured = Token::StructuredMessage {
+            component: "web".into(),
+            level: "warn".into(),
+        };
+        let line = format!(r#"{prefix} level=warn component=web {{"msg":"retry"}}"#);
+        assert_eq!(line_level(&[structured], &line), Some((Level::Warn, false)));
     }
 
     #[test]
