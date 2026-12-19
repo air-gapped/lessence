@@ -82,60 +82,49 @@ impl HashDetector {
     }
 
     fn has_colon_hex_chain(text: &str) -> bool {
-        let b = text.as_bytes();
-        let mut groups = 0;
-        let mut i = 0;
-        while i + 2 < b.len() {
-            if b[i].is_ascii_hexdigit() && b[i + 1].is_ascii_hexdigit() && b[i + 2] == b':' {
-                groups += 1;
-                if groups >= MIN_COLON_HEX_PAIRS {
-                    return true;
-                }
-                i += 3;
-            } else {
-                groups = 0;
-                i += 1;
-            }
-        }
-        false
+        static CHAIN: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(&format!(r"(?:[a-fA-F0-9]{{2}}:){{{MIN_COLON_HEX_PAIRS}}}")).unwrap()
+        });
+        CHAIN.is_match(text)
     }
 
     pub fn detect_and_replace(text: &str) -> (String, Vec<Token>) {
-        if !Self::may_hold_hex_hash(text)
-            && !Self::has_colon_hex_chain(text)
-            && !text.contains(SSH_SHA256_LABEL)
-        {
-            return (text.to_string(), Vec::new());
-        }
-
         let mut result = text.to_string();
         let mut tokens = Vec::new();
 
-        super::fold_matches(&mut result, &mut tokens, &SSH_SHA256_FINGERPRINT, |caps| {
-            caps["longer"].is_empty().then(|| {
-                (
-                    Token::Hash(HashType::SHA256, caps["digest"].to_string()),
-                    format!("{SSH_SHA256_LABEL}<HASH>"),
-                )
-            })
-        });
+        if text.contains(SSH_SHA256_LABEL) {
+            super::fold_matches(&mut result, &mut tokens, &SSH_SHA256_FINGERPRINT, |caps| {
+                caps["longer"].is_empty().then(|| {
+                    (
+                        Token::Hash(HashType::SHA256, caps["digest"].to_string()),
+                        format!("{SSH_SHA256_LABEL}<HASH>"),
+                    )
+                })
+            });
+        }
 
-        super::fold_matches(&mut result, &mut tokens, &SSH_MD5_FINGERPRINT, |caps| {
-            let longer_chain =
-                caps.name("pair_before").is_some() || caps.name("pair_after").is_some();
-            (!longer_chain).then(|| {
-                (
-                    Token::Hash(HashType::MD5, caps[0].to_string()),
-                    "<HASH>".to_string(),
-                )
-            })
-        });
+        if Self::has_colon_hex_chain(&result) {
+            super::fold_matches(&mut result, &mut tokens, &SSH_MD5_FINGERPRINT, |caps| {
+                let longer_chain =
+                    caps.name("pair_before").is_some() || caps.name("pair_after").is_some();
+                (!longer_chain).then(|| {
+                    (
+                        Token::Hash(HashType::MD5, caps[0].to_string()),
+                        "<HASH>".to_string(),
+                    )
+                })
+            });
+        }
+
+        if !Self::may_hold_hex_hash(&result) {
+            return (result, tokens);
+        }
 
         let first = tokens.len();
-        super::fold_matches(&mut result, &mut tokens, &FIXED_HEX_RUN, |caps| {
-            let m = &caps[0];
+        super::fold_whole_matches(&mut result, &mut tokens, &FIXED_HEX_RUN, |_, found| {
+            let m = found.as_str();
             let kind = fixed_kind(m.len())?;
-            (!Self::is_number(m)).then(|| (Token::Hash(kind, m.to_string()), "<HASH>".to_string()))
+            (!Self::is_number(m)).then(|| (Token::Hash(kind, m.to_string()), "<HASH>"))
         });
         tokens[first..].sort_by_key(|token| match token {
             Token::Hash(_, value) => std::cmp::Reverse(value.len()),
@@ -149,12 +138,12 @@ impl HashDetector {
             ))
         });
 
-        super::fold_matches(&mut result, &mut tokens, &SHORT_HEX_RUN, |caps| {
-            let m = &caps[0];
+        super::fold_whole_matches(&mut result, &mut tokens, &SHORT_HEX_RUN, |_, found| {
+            let m = found.as_str();
             Self::looks_like_hash(m).then(|| {
                 (
                     Token::Hash(HashType::Generic { len: m.len() }, m.to_string()),
-                    "<HASH>".to_string(),
+                    "<HASH>",
                 )
             })
         });
@@ -375,6 +364,25 @@ mod tests {
         assert_eq!(
             r, "mac 00:11:22:33:44:55",
             "a MAC is six groups, not sixteen"
+        );
+    }
+
+    #[test]
+    fn mixed_hashes_keep_fingerprints_before_fixed_widths_and_short_runs() {
+        let md5 = "01:67:32:d9:b3:20:5d:2d:5f:b4:35:c5:a5:8b:0a:5e";
+        let sha = "Zm9vYmFyYmF6cXV4Zm9vYmFyYmF6cXV4Zm9vYmFyYmE";
+        let fixed = "a".repeat(64);
+        let line = format!("3d7d8da {fixed} {md5} SHA256:{sha}");
+        let (result, tokens) = HashDetector::detect_and_replace(&line);
+        assert_eq!(result, "<HASH> <HASH> <HASH> SHA256:<HASH>");
+        assert_eq!(
+            tokens,
+            [
+                Token::Hash(HashType::SHA256, sha.into()),
+                Token::Hash(HashType::MD5, md5.into()),
+                Token::Hash(HashType::SHA256, fixed),
+                Token::Hash(HashType::Generic { len: 7 }, "3d7d8da".into()),
+            ]
         );
     }
 
