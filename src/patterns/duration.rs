@@ -162,6 +162,9 @@ impl DurationDetector {
     }
 
     fn may_hold_a_measurement(text: &str) -> bool {
+        if !text.bytes().any(|b| b.is_ascii_digit() || !b.is_ascii()) {
+            return false;
+        }
         Self::has_a_unit_letter_or_a_dot(text)
             || Self::has_iso_duration_indicators(text)
             || Self::may_hold_a_unitless_json_field_value(text)
@@ -483,6 +486,13 @@ mod tests {
         let (_, tokens) = DurationDetector::detect_and_replace(r#"{"n":7}"#);
         assert_eq!(tokens.len(), 1);
         assert_eq!(tokens[0], Token::Number("7".to_string()));
+    }
+
+    #[test]
+    fn measurement_prefilter_skips_digit_free_ascii_and_keeps_unicode_digits() {
+        assert!(!DurationDetector::may_hold_a_measurement("status: ready."));
+        assert!(DurationDetector::may_hold_a_measurement("wait ٤ms"));
+        assert_eq!(fold("wait ٤ms"), "wait <DURATION>");
     }
 
     #[test]
