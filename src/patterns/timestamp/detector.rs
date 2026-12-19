@@ -8,7 +8,7 @@ use regex_automata::{
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ops::{Range, RangeInclusive};
-use std::sync::LazyLock;
+use std::sync::{LazyLock, OnceLock};
 
 pub(crate) const TIMESTAMP_PLACEHOLDER: &str = "<TIMESTAMP>";
 
@@ -42,17 +42,33 @@ pub struct TimestampPattern {
     pub score: i32,
 }
 
-fn p(name: &'static str, pattern: &str, band: Band, score: i32) -> TimestampPattern {
+struct PatternSpec {
+    name: &'static str,
+    source: String,
+    band: Band,
+    score: i32,
+    regex: OnceLock<Regex>,
+}
+
+impl PatternSpec {
+    fn regex(&self) -> &Regex {
+        self.regex
+            .get_or_init(|| Regex::new(&self.source).expect("timestamp pattern must compile"))
+    }
+}
+
+fn p(name: &'static str, pattern: &str, band: Band, score: i32) -> PatternSpec {
     debug_assert!(
         band.scores().contains(&score),
         "{name} scores {score}, outside its band {band:?} {:?}",
         band.scores()
     );
-    TimestampPattern {
+    PatternSpec {
         name,
-        regex: Regex::new(pattern).expect("timestamp pattern must compile"),
+        source: pattern.to_owned(),
         band,
         score,
+        regex: OnceLock::new(),
     }
 }
 
@@ -77,7 +93,9 @@ fn cloud_iso_with_fraction_width(width: usize) -> String {
 }
 
 const FORMAT_COUNT: usize = 39;
-static PATTERNS: LazyLock<[TimestampPattern; FORMAT_COUNT]> = LazyLock::new(|| {
+static SPECS: LazyLock<[PatternSpec; FORMAT_COUNT]> = LazyLock::new(pattern_specs);
+
+fn pattern_specs() -> [PatternSpec; FORMAT_COUNT] {
     use Band::{
         ApplicationVendorShaped, DatabaseShortForm, LegacyNoYearOrNoDate,
         RegionalAmbiguousDayMonth, StructuredFullDateTimeZone, UnixEpochUsuallyANumber,
@@ -384,7 +402,7 @@ static PATTERNS: LazyLock<[TimestampPattern; FORMAT_COUNT]> = LazyLock::new(|| {
             1490,
         ),
     ]
-});
+}
 
 struct AsciiCandidates {
     scan: DFA,
@@ -394,9 +412,9 @@ struct AsciiCandidates {
 static ASCII_CANDIDATES: LazyLock<AsciiCandidates> = LazyLock::new(|| {
     use regex_automata::nfa::thompson;
     let config = syntax::Config::new().unicode(false);
-    let patterns = PATTERNS
+    let patterns = SPECS
         .each_ref()
-        .map(|p| syntax::parse_with(p.regex.as_str(), &config).expect("ASCII timestamp pattern"));
+        .map(|p| syntax::parse_with(&p.source, &config).expect("ASCII timestamp pattern"));
     let max_len = patterns
         .each_ref()
         .map(|p| p.properties().maximum_len().unwrap_or(usize::MAX));
@@ -439,11 +457,14 @@ fn scan_ascii(text: &str, mut search_from: impl FnMut(usize, usize) -> usize) {
     });
 }
 
-fn for_each_match<'a>(text: &'a str, mut visit: impl FnMut(usize, regex::Match<'a>)) {
-    let table = patterns();
+fn for_each_match<'a>(
+    table: &[PatternSpec; FORMAT_COUNT],
+    text: &'a str,
+    mut visit: impl FnMut(usize, regex::Match<'a>),
+) {
     if text.is_ascii() {
         scan_ascii(text, |index, from| {
-            let Some(m) = table[index].regex.find_at(text, from) else {
+            let Some(m) = table[index].regex().find_at(text, from) else {
                 return text.len();
             };
             visit(index, m);
@@ -451,7 +472,7 @@ fn for_each_match<'a>(text: &'a str, mut visit: impl FnMut(usize, regex::Match<'
         });
     } else {
         for (index, pattern) in table.iter().enumerate() {
-            for m in pattern.regex.find_iter(text) {
+            for m in pattern.regex().find_iter(text) {
                 visit(index, m);
             }
         }
@@ -459,6 +480,14 @@ fn for_each_match<'a>(text: &'a str, mut visit: impl FnMut(usize, regex::Match<'
 }
 
 pub fn patterns() -> &'static [TimestampPattern] {
+    static PATTERNS: LazyLock<[TimestampPattern; FORMAT_COUNT]> = LazyLock::new(|| {
+        SPECS.each_ref().map(|spec| TimestampPattern {
+            name: spec.name,
+            regex: spec.regex().clone(),
+            band: spec.band,
+            score: spec.score,
+        })
+    });
     PATTERNS.as_slice()
 }
 
@@ -523,8 +552,9 @@ impl UnifiedTimestampDetector {
         }
 
         let mut all_matches = Vec::new();
-        for_each_match(text, |index, m| {
-            let pattern = &patterns()[index];
+        let table = LazyLock::force(&SPECS);
+        for_each_match(table, text, |index, m| {
+            let pattern = &table[index];
             if Self::is_plausible(text, m.start(), m.end(), pattern.band) {
                 all_matches.push(TimestampMatch {
                     original: String::new(),
@@ -1018,12 +1048,37 @@ mod tests {
         let line = "12:34:56:01 02:03:04:05";
         let (_, clock) = precedence_of("time-only");
         let mut clocks = Vec::new();
-        for_each_match(line, |index, m| {
+        for_each_match(&SPECS, line, |index, m| {
             if index == clock {
                 clocks.push(m.as_str());
             }
         });
         assert_eq!(clocks, ["12:34:56", "02:03:04"]);
+    }
+
+    #[test]
+    fn ascii_search_compiles_only_candidate_formats_and_reuses_them_for_unicode() {
+        let table = pattern_specs();
+        let ascii = "I0901 12:30:00.123456";
+        for_each_match(&table, ascii, |_, _| {});
+        for (spec, pattern) in table.iter().zip(patterns()) {
+            assert_eq!(
+                spec.regex.get().is_some(),
+                pattern.regex.is_match(ascii),
+                "{}",
+                spec.name
+            );
+        }
+
+        let mixed = "I0901 12:30:00.123456 then ٢٠٢٥-٠١-٠٢T٠٣:٠٤:٠٥Z";
+        let mut found = Vec::new();
+        for_each_match(&table, mixed, |i, m| found.push((i, m.range())));
+        let expected: Vec<_> = patterns()
+            .iter()
+            .enumerate()
+            .flat_map(|(i, p)| p.regex.find_iter(mixed).map(move |m| (i, m.range())))
+            .collect();
+        assert_eq!(found, expected);
     }
 
     proptest::proptest! {
@@ -1039,7 +1094,7 @@ mod tests {
                 "{prefix} I0901 12:30:00.123456 {year}-{month:02}-{day:02}T03:04:05Z {month}/{day}/{year} 06:07:08 {suffix}"
             );
             let mut candidates = vec![Vec::new(); FORMAT_COUNT];
-            for_each_match(&text, |index, m| candidates[index].push(m.range()));
+            for_each_match(&SPECS, &text, |index, m| candidates[index].push(m.range()));
             for (index, pattern) in patterns().iter().enumerate() {
                 proptest::prop_assert_eq!(
                     &candidates[index],
