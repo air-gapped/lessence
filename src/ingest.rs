@@ -157,10 +157,6 @@ impl Ingestor {
         self
     }
 
-    fn max_lines_reached_at(&self, lines_seen: usize) -> Option<usize> {
-        self.max_lines.filter(|&max_lines| lines_seen >= max_lines)
-    }
-
     fn fail_pattern_matches_raw(&self, raw_line: &str) -> bool {
         self.fail_regex
             .as_ref()
@@ -193,13 +189,9 @@ impl Ingestor {
             let mut source_hash = self.hash_input.then(SourceHash::default);
             let mut reader = hash_below_line_decoder(reader, source_hash.as_mut());
             let lines = PhysicalLines::new(reader.by_ref(), self.max_line_length);
-            for (line_index, line) in lines.enumerate() {
+            let remaining = self.max_lines.map_or(usize::MAX, |max| max - lines_seen);
+            for (line_index, line) in lines.take(remaining).enumerate() {
                 let line_number = SourceLineNumber::of_physical_line_index(line_index);
-                if let Some(max_lines) = self.max_lines_reached_at(lines_seen) {
-                    eprintln!("lessence: Line limit of {max_lines} reached, stopping processing");
-                    report.max_lines_reached = true;
-                    break;
-                }
                 let line = line.map_err(|e| {
                     anyhow::anyhow!("{}: line {}: {e}", source.display_name(), line_number.get())
                 })?;
@@ -219,7 +211,7 @@ impl Ingestor {
                     }
                 };
 
-                if self.fail_pattern_matches_raw(&line) {
+                if !report.fail_pattern_matched && self.fail_pattern_matches_raw(&line) {
                     report.fail_pattern_matched = true;
                 }
 
@@ -242,6 +234,10 @@ impl Ingestor {
                 }
             }
 
+            if self.max_lines == Some(lines_seen) && !at_eof(reader.as_mut()) {
+                eprintln!("lessence: Line limit of {lines_seen} reached, stopping processing");
+                report.max_lines_reached = true;
+            }
             drop(reader);
             if let (Some(aggregate), Some(source)) = (aggregate.as_mut(), source_hash) {
                 aggregate.push(source);
@@ -259,6 +255,16 @@ impl Ingestor {
             report.complete_input_hash = aggregate.map(AggregateHash::finish);
         }
         Ok(report)
+    }
+}
+
+fn at_eof(reader: &mut dyn BufRead) -> bool {
+    loop {
+        match reader.fill_buf() {
+            Ok(bytes) => return bytes.is_empty(),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => return false,
+        }
     }
 }
 
@@ -513,6 +519,14 @@ const ESCAPE_ARMS_IN_MATCH_ORDER: [&str; 5] = [
 /// `String`. Only the 7-bit ESC-introduced forms plus bare C0 controls survive,
 /// and all of those are matched below.
 pub fn strip_terminal_escapes(text: &str) -> Cow<'_, str> {
+    let (blocks, tail) = text.as_bytes().as_chunks::<32>();
+    if blocks
+        .iter()
+        .all(|block| block.iter().copied().min().unwrap() >= b' ')
+        && tail.iter().all(|&b| b >= b' ')
+    {
+        return Cow::Borrowed(text);
+    }
     static ESCAPE_REGEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(&ESCAPE_ARMS_IN_MATCH_ORDER.join("|")).unwrap()
     });
@@ -662,6 +676,54 @@ mod tests {
         let (events, report) = record(&ing, vec![reader(None, "one\ntwo\n")]);
         assert_eq!(events.len(), 3, "BeginInput + 2 lines");
         assert!(!report.max_lines_reached);
+    }
+
+    #[test]
+    fn max_lines_stops_at_the_first_byte_of_the_next_line() {
+        struct Pending;
+        impl Read for Pending {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                panic!("the next line need not be complete to establish the cutoff")
+            }
+        }
+
+        let ing = ingestor(&Config {
+            max_lines: Some(1),
+            ..Config::default()
+        })
+        .with_input_hash_if_every_input_opened(true, 0);
+        let input = InputReader {
+            source: Source::Stdin,
+            reader: Box::new(BufReader::new(b"one\nx".as_slice().chain(Pending))),
+        };
+        let (events, report) = record(&ing, vec![input]);
+        assert_eq!(
+            events,
+            vec![Recorded::Begin(None), Recorded::Line("one".into(), 1)]
+        );
+        assert!(report.max_lines_reached);
+        assert!(report.complete_input_hash.is_none());
+    }
+
+    #[test]
+    fn max_lines_at_a_source_boundary_checks_for_more_input() {
+        let ing = ingestor(&Config {
+            max_lines: Some(1),
+            ..Config::default()
+        })
+        .with_input_hash_if_every_input_opened(true, 0);
+        for (tail, cutoff) in [("", false), ("x", true)] {
+            let (_, report) = record(
+                &ing,
+                vec![
+                    reader(Some("a"), "one"),
+                    reader(Some("b"), ""),
+                    reader(Some("c"), tail),
+                ],
+            );
+            assert_eq!(report.max_lines_reached, cutoff);
+            assert_eq!(report.complete_input_hash.is_none(), cutoff);
+        }
     }
 
     #[test]
@@ -831,6 +893,19 @@ mod tests {
             strip_terminal_escapes("\x1b[31mred\x1b[0m"),
             std::borrow::Cow::Owned(_)
         ));
+    }
+
+    #[test]
+    fn strip_controls_on_either_side_of_a_block_boundary() {
+        let plain = format!("{}å{}", "a".repeat(31), "猫".repeat(12));
+        assert!(matches!(strip_terminal_escapes(&plain), Cow::Borrowed(_)));
+        for offset in [31, 32, 63, 64] {
+            for control in ['\x0b', '\x0c'] {
+                let prefix = "a".repeat(offset);
+                let input = format!("{prefix}{control}猫");
+                assert_eq!(strip_terminal_escapes(&input), format!("{prefix}猫"));
+            }
+        }
     }
 
     #[test]
