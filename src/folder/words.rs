@@ -4,7 +4,7 @@
 //! (`event_words_differ`) and the word families (`word_seats`) both read a
 //! line through `EventWords`, so the two cannot disagree on what a word is.
 
-use super::template::comparable_word_units;
+use super::template::{comparable_word_units, word_unit_spans};
 use crate::patterns::{LogLine, Token};
 
 /// A line read into its event words: the text the word test reads
@@ -22,6 +22,14 @@ impl<'a> EventWords<'a> {
             line,
             text: quoted_words_shown(line),
         }
+    }
+
+    fn units(self) -> Vec<&'a str> {
+        self.line
+            .word_units(|| word_unit_spans(self.text))
+            .iter()
+            .map(|&(at, len)| &self.text[at..at + len])
+            .collect()
     }
 
     /// The whitespace words of the line, in order.
@@ -148,11 +156,11 @@ pub(super) fn line_word_diffs(a: &LogLine, b: &LogLine) -> Option<usize> {
 /// of which identical units the alignment pairs.
 fn compare_words<const COUNT: bool>(a: &LogLine, b: &LogLine) -> Option<usize> {
     let value = |word: &str| shown_as_a_value(a, word) || shown_as_a_value(b, word);
-    let (a, b) = (EventWords::of(a).text, EventWords::of(b).text);
+    let (a, b) = (EventWords::of(a), EventWords::of(b));
     let mark = |w: &str| !w.bytes().any(|b| b.is_ascii_alphanumeric());
     let numbers_differ = |x: &str, y: &str| {
         matches!(
-            (named_number(a, x), named_number(b, y)),
+            (named_number(a.text, x), named_number(b.text, y)),
             (Some(p), Some(q)) if p != q
         )
     };
@@ -167,7 +175,7 @@ fn compare_words<const COUNT: bool>(a: &LogLine, b: &LogLine) -> Option<usize> {
             atoms(x).iter().any(|atom| is_word(atom))
         }
     };
-    let (ua, ub) = comparable_word_units(a, b)?;
+    let (ua, ub) = comparable_word_units(a.units(), b.units())?;
     let mut diffs = 0;
     let mut record = |different: bool| {
         if different {
@@ -1871,6 +1879,22 @@ mod tests {
             r#"teardown (OuterVolumeSpecName: "scratch-vol") InnerVolumeSpecName "scratch-vol". PluginName "kubernetes.io/host-path""#,
         );
         assert_eq!(placeholder_words(&shown_elsewhere), Some(vec![None, host]));
+    }
+
+    #[test]
+    fn comparisons_index_the_restored_word_and_the_words_after_it() {
+        let mut quoted = make_line(
+            "open <QUOTED_STRING> now",
+            vec![Token::QuotedString("cache".into())],
+        );
+        let literal = make_line("open cache now", vec![]);
+        let later = make_line("open cache later", vec![]);
+        assert_eq!(quoted_words_shown(&quoted), "open cache now");
+        assert_eq!(line_word_diffs(&quoted, &literal), Some(0));
+        assert_eq!(line_word_diffs(&later, &quoted), Some(1));
+        quoted.discard_comparison_caches();
+        assert!(same_event_words(&literal, &quoted));
+        assert!(!same_event_words(&quoted, &later));
     }
 
     #[test]

@@ -544,6 +544,7 @@ pub struct LogLine {
     pub(crate) json_record: bool,
     sim_cache: std::sync::OnceLock<Box<SimTokens>>,
     word_view: std::sync::OnceLock<Option<Box<str>>>,
+    word_units: std::sync::OnceLock<Box<[(usize, usize)]>>,
     value_marks: std::sync::OnceLock<Box<[u64]>>,
 }
 
@@ -560,6 +561,7 @@ impl LogLine {
             json_record: false,
             sim_cache: std::sync::OnceLock::new(),
             word_view: std::sync::OnceLock::new(),
+            word_units: std::sync::OnceLock::new(),
             value_marks: std::sync::OnceLock::new(),
         }
     }
@@ -577,6 +579,7 @@ impl LogLine {
     pub(crate) fn discard_comparison_caches(&mut self) {
         self.sim_cache.take();
         self.word_view.take();
+        self.word_units.take();
         self.value_marks.take();
     }
 
@@ -588,6 +591,14 @@ impl LogLine {
             .get_or_init(|| build(self).map(String::into_boxed_str))
             .as_deref()
             .unwrap_or(&self.normalized)
+    }
+
+    /// Byte offsets and lengths in the word view, including restored quoted words.
+    pub(crate) fn word_units(
+        &self,
+        build: impl FnOnce() -> Vec<(usize, usize)>,
+    ) -> &[(usize, usize)] {
+        self.word_units.get_or_init(|| build().into_boxed_slice())
     }
 
     /// A sorted digest of the line's tokens, built once by `build`, for the
@@ -762,14 +773,19 @@ mod similarity_token_boundaries {
         let mut line = LogLine::new("source".into(), "plain words".into(), vec![], 0);
         let hashes = line.sim().sorted_hashes().to_vec();
         assert_eq!(line.word_view(|_| Some("restored".to_string())), "restored");
+        assert_eq!(line.word_units(|| vec![(0, 8)]), [(0, 8)]);
+        assert_eq!(line.word_units(|| panic!("already built")), [(0, 8)]);
         assert_eq!(line.value_marks(|_| Box::new([2, 7])), [2, 7]);
 
         line.discard_comparison_caches();
         assert!(line.sim_cache.get().is_none());
         assert!(line.word_view.get().is_none());
+        assert!(line.word_units.get().is_none());
         assert!(line.value_marks.get().is_none());
         assert_eq!(line.original, "source");
         assert_eq!(line.normalized(), "plain words");
+        assert_eq!(line.word_view(|_| None), "plain words");
+        assert_eq!(line.word_units(|| vec![(0, 5), (6, 5)]), [(0, 5), (6, 5)]);
         assert_eq!(line.sim().sorted_hashes(), hashes);
     }
 

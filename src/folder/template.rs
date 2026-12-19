@@ -264,16 +264,9 @@ fn alignable(left: usize, right: usize) -> bool {
 
 /// Keep the same length limits as template alignment, even when comparing by membership.
 pub(super) fn comparable_word_units<'a, 'b>(
-    a: &'a str,
-    b: &'b str,
+    ua: Vec<&'a str>,
+    ub: Vec<&'b str>,
 ) -> Option<(Vec<&'a str>, Vec<&'b str>)> {
-    fn units(s: &str) -> Vec<&str> {
-        word_unit_spans(s)
-            .into_iter()
-            .map(|(at, len)| &s[at..at + len])
-            .collect()
-    }
-    let (ua, ub) = (units(a), units(b));
     alignable(ua.len(), ub.len()).then_some((ua, ub))
 }
 
@@ -1446,7 +1439,7 @@ fn apply_edits(template: &mut String, edits: &[Edit]) {
     }
 }
 
-fn word_unit_spans(s: &str) -> Vec<(usize, usize)> {
+pub(super) fn word_unit_spans(s: &str) -> Vec<(usize, usize)> {
     const VALUE_WORDS: usize = 3;
     let mut units: Vec<(usize, usize)> = Vec::with_capacity(16);
     let mut open = None;
