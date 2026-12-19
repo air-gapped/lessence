@@ -1109,6 +1109,15 @@ fn change_text(change: &ChangeRecord, count: usize) -> String {
     }
 }
 
+fn write_words<'a>(out: &mut Vec<u8>, words: impl Iterator<Item = &'a [u8]>) {
+    for (i, word) in words.enumerate() {
+        if i > 0 {
+            out.push(b' ');
+        }
+        out.extend_from_slice(word);
+    }
+}
+
 /// One event of the ranked map:
 /// `[<count>x] id=<id> <level|-> L<first>[..L<last>] <first time>[ → <last time>] |<timeline>| [<change>] <template>  <variation>`.
 fn write_line(out: &mut Vec<u8>, record: &Record) -> std::io::Result<()> {
@@ -1146,11 +1155,15 @@ fn write_line(out: &mut Vec<u8>, record: &Record) -> std::io::Result<()> {
         write!(out, " [{}]", change_text(change, record.count))?;
     }
     out.push(b' ');
-    for (i, word) in record.normalized.split_whitespace().enumerate() {
-        if i > 0 {
-            out.push(b' ');
-        }
-        out.extend_from_slice(word.as_bytes());
+    if record.normalized.is_ascii() {
+        let words = record
+            .normalized
+            .as_bytes()
+            .split(|&b| matches!(b, b' ' | b'\t'..=b'\r'))
+            .filter(|word| !word.is_empty());
+        write_words(out, words);
+    } else {
+        write_words(out, record.normalized.split_whitespace().map(str::as_bytes));
     }
     write_ranked_variation(out, record)?;
     out.push(b'\n');
@@ -3666,6 +3679,22 @@ mod tests {
 
     fn record_of(json: &str) -> Record {
         serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn ranked_templates_join_whitespace_separated_words() {
+        let mut record = record_of(r#"{"id":1,"count":1,"normalized":""}"#);
+        for text in [
+            "",
+            "  ",
+            "plain text",
+            " a  b\tc\nd\x0be\x0cf\rg\r\n",
+            " \u{2003}café\u{a0}茶\t end ",
+        ] {
+            record.normalized = text.to_string();
+            let expected = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            assert_eq!(render_line(&record), format!("[1x] id=1 - L- {expected}\n"));
+        }
     }
 
     #[test]
