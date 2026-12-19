@@ -129,26 +129,26 @@ fn ends_in_another_mark(a: &str, b: &str) -> bool {
 /// folds them back once the log shows that slot holds more than
 /// `MAX_EVENT_WORDS` different words.
 pub(super) fn same_event_words(a: &LogLine, b: &LogLine) -> bool {
-    line_word_diffs(a, b) == Some(0)
+    compare_words::<false>(a, b).is_some()
         && !event_words_differ(a, b)
         && !ends_in_another_mark(a.normalized(), b.normalized())
 }
 
-/// The plain words two lines differ in (`plain_word_diffs_valued`), for two lines that name some of their words as
+/// The plain words two lines differ in, for two lines that name some of their words as
 /// values (`shown_as_a_value`): such a word is a value here too, so the
 /// join and the word families read one word test.
 pub(super) fn line_word_diffs(a: &LogLine, b: &LogLine) -> Option<usize> {
-    let (ours, theirs) = (EventWords::of(a).text, EventWords::of(b).text);
-    plain_word_diffs_valued(ours, theirs, &|word| {
-        shown_as_a_value(a, word) || shown_as_a_value(b, word)
-    })
+    compare_words::<true>(a, b)
 }
 
+/// Count every difference for the census, or return None on the first for a join.
 /// At equal lengths we compare by position. At unequal lengths the template
 /// alignment only pairs identical units. Every word in such a pair is already
 /// present on both sides, so the count of units with a new word is independent
 /// of which identical units the alignment pairs.
-fn plain_word_diffs_valued(a: &str, b: &str, value: &dyn Fn(&str) -> bool) -> Option<usize> {
+fn compare_words<const COUNT: bool>(a: &LogLine, b: &LogLine) -> Option<usize> {
+    let value = |word: &str| shown_as_a_value(a, word) || shown_as_a_value(b, word);
+    let (a, b) = (EventWords::of(a).text, EventWords::of(b).text);
     let mark = |w: &str| !w.bytes().any(|b| b.is_ascii_alphanumeric());
     let numbers_differ = |x: &str, y: &str| {
         matches!(
@@ -157,7 +157,7 @@ fn plain_word_diffs_valued(a: &str, b: &str, value: &dyn Fn(&str) -> bool) -> Op
         )
     };
     let differs = |x: &str, y: &str| {
-        (mark(x) && mark(y)) || token_words_differ(x, y, value) || numbers_differ(x, y)
+        (mark(x) && mark(y)) || token_words_differ(x, y, &value) || numbers_differ(x, y)
     };
     let lone = |x: &str| {
         let is_word = |atom: &str| atom_word(atom).is_some_and(|word| !value(word));
@@ -168,41 +168,65 @@ fn plain_word_diffs_valued(a: &str, b: &str, value: &dyn Fn(&str) -> bool) -> Op
         }
     };
     let (ua, ub) = comparable_word_units(a, b)?;
-    let unit_diffs = |x: &str, y: &str| -> usize {
+    let mut diffs = 0;
+    let mut record = |different: bool| {
+        if different {
+            if !COUNT {
+                return None;
+            }
+            diffs += 1;
+        }
+        Some(())
+    };
+    let mut compare_unit = |x: &str, y: &str| {
         let mut xs = x.split_whitespace();
         let mut ys = y.split_whitespace();
-        let mut diffs = 0;
         loop {
             match (xs.next(), ys.next()) {
-                (Some(p), Some(q)) => diffs += usize::from(p != q && differs(p, q)),
-                (None, None) => return diffs,
-                (Some(w), None) => return diffs + usize::from(lone(w) || xs.any(lone)),
-                (None, Some(w)) => return diffs + usize::from(lone(w) || ys.any(lone)),
+                (Some(p), Some(q)) => record(p != q && differs(p, q))?,
+                (None, None) => return Some(()),
+                (Some(w), None) => return record(lone(w) || xs.any(lone)),
+                (None, Some(w)) => return record(lone(w) || ys.any(lone)),
             }
         }
     };
     if ua.len() == ub.len() {
-        let mut diffs = 0;
         for (x, y) in ua.into_iter().zip(ub) {
             if x != y {
                 if component_names_differ(x, y) {
                     return None;
                 }
-                diffs += unit_diffs(x, y);
+                compare_unit(x, y)?;
             }
         }
         return Some(diffs);
     }
 
-    let lone_units = |units: &[&str], other: &[&str]| {
+    let (mut left, mut right) = (ua.as_slice(), ub.as_slice());
+    while let ([x, xs @ ..], [y, ys @ ..]) = (left, right)
+        && x == y
+    {
+        (left, right) = (xs, ys);
+    }
+    while let ([xs @ .., x], [ys @ .., y]) = (left, right)
+        && x == y
+    {
+        (left, right) = (xs, ys);
+    }
+    for (units, other) in [(left, &ub), (right, &ua)] {
+        if units.is_empty() {
+            continue;
+        }
         let mut words = ahash::AHashSet::with_capacity(other.len());
         words.extend(other.iter().flat_map(|u| u.split_whitespace()));
-        units
-            .iter()
-            .filter(|u| u.split_whitespace().any(|w| !words.contains(w) && lone(w)))
-            .count()
-    };
-    Some(lone_units(&ua, &ub) + lone_units(&ub, &ua))
+        for unit in units {
+            record(
+                unit.split_whitespace()
+                    .any(|w| !words.contains(w) && lone(w)),
+            )?;
+        }
+    }
+    Some(diffs)
 }
 
 fn named_component(w: &str) -> Option<(&str, &str)> {
@@ -1473,6 +1497,25 @@ mod tests {
             &make_line(r#"{"namespace":"orchard"}"#, vec![]),
             &make_line(r#"{"namespace":"tundra"}"#, vec![])
         ));
+    }
+
+    #[test]
+    fn shared_ends_still_supply_words_to_the_middle_of_unequal_lines() {
+        for (short, long, count) in [
+            ("start end", "start end start end", 0),
+            ("start 1 end", "start end start end", 0),
+            ("start 1 end", "start end retry end", 1),
+            ("start retry end", "start skip again end", 3),
+            ("retry end", "skip again end", 3),
+            ("start retry", "start skip again", 3),
+        ] {
+            let a = make_line(short, vec![]);
+            let b = make_line(long, vec![]);
+            for (x, y) in [(&a, &b), (&b, &a)] {
+                assert_eq!(line_word_diffs(x, y), Some(count), "{short} vs {long}");
+                assert_eq!(same_event_words(x, y), count == 0, "{short} vs {long}");
+            }
+        }
     }
 
     #[test]
