@@ -292,15 +292,19 @@ impl NetworkDetector {
                     &mut tokens,
                 );
             }
-            if may_have_ipv4 {
-                Self::fold_ipv4_with_port(&mut result, &mut tokens, normalize_ports);
+            if has_colon {
+                if may_have_ipv4 {
+                    Self::fold_ipv4_with_port(&mut result, &mut tokens, normalize_ports);
+                }
+                if Self::may_have_bracketed_port(&result) {
+                    Self::fold_ipv6_literal_with_port(&mut result, &mut tokens, normalize_ports);
+                }
+                Self::fold_port_after_an_address_tag(&mut result, &mut tokens, normalize_ports);
             }
-            if text.contains("]:") {
-                Self::fold_ipv6_literal_with_port(&mut result, &mut tokens, normalize_ports);
-            }
-            Self::fold_port_after_an_address_tag(&mut result, &mut tokens, normalize_ports);
             if may_have_ipv4 {
-                Self::fold_ipv4_mapped_before_ipv4_takes_its_tail(&mut result, &mut tokens);
+                if may_have_ipv6 {
+                    Self::fold_ipv4_mapped_before_ipv4_takes_its_tail(&mut result, &mut tokens);
+                }
                 Self::fold_ipv4(&mut result, &mut tokens);
             }
             if may_have_ipv6 {
@@ -354,6 +358,12 @@ impl NetworkDetector {
         if let std::borrow::Cow::Owned(s) = folded {
             *result = s;
         }
+    }
+
+    fn may_have_bracketed_port(text: &str) -> bool {
+        text.split(']')
+            .skip(1)
+            .any(|rest| matches!(rest.as_bytes(), [b':', b'0'..=b'9' | 0x80..=0xff, ..]))
     }
 
     fn fold_ipv6_literal_with_port(
@@ -450,6 +460,9 @@ impl NetworkDetector {
     }
 
     fn fold_host_ports(result: &mut String, tokens: &mut Vec<Token>) {
+        if !result.contains('.') && !result.contains(LOCALHOST) {
+            return;
+        }
         let folded = DOTTED_HOST_PORT_REGEX.replace_all(result, |caps: &regex::Captures| {
             let whole = caps.get(0).unwrap();
             let hostname = caps.get(1).unwrap().as_str();
@@ -685,6 +698,36 @@ mod tests {
         assert_eq!(tokens.len(), 2);
         assert!(matches!(tokens[0], Token::IPv4(_)));
         assert!(matches!(tokens[1], Token::Port(8080)));
+    }
+
+    #[test]
+    fn bracketed_ports_can_follow_other_brackets_and_keep_unparsed_digits() {
+        for line in ["[worker]: ready", "[::]:", "443 [::]: "] {
+            assert!(!NetworkDetector::may_have_bracketed_port(line), "{line}");
+        }
+        let line = "[worker]: ready [::]:443 [::1]:١٢";
+        assert!(NetworkDetector::may_have_bracketed_port("[::1]:١٢"));
+        assert!(NetworkDetector::may_have_bracketed_port("[::1]:é"));
+        for ports in [true, false] {
+            let (result, tokens) = NetworkDetector::detect_and_replace(line, true, ports, false);
+            assert_eq!(result, "[worker]: ready [<IP>]:<PORT> [<IP>]:١٢");
+            let mut expected = vec![Token::IPv6("::".into())];
+            if ports {
+                expected.push(Token::Port(443));
+            }
+            expected.push(Token::IPv6("::1".into()));
+            assert_eq!(tokens, expected);
+        }
+    }
+
+    #[test]
+    fn ports_only_mode_recognizes_localhost_and_dotted_hosts_independently() {
+        for host in ["localhost", "db.example", "192.0.2.1"] {
+            let line = format!("dial {host}:443");
+            let (result, tokens) = NetworkDetector::detect_and_replace(&line, false, true, false);
+            assert_eq!(result, format!("dial {host}:<PORT>"));
+            assert_eq!(tokens, [Token::Port(443)]);
+        }
     }
 
     #[test]
