@@ -315,7 +315,8 @@ printf '#!/bin/sh\necho RAN "$@"\n' >"$mt/bin/cargo"; cp "$mt/bin/cargo" "$mt/bi
 chmod +x "$mt/bin/cargo" "$mt/bin/systemd-run"
 printf 'MemTotal: 16777216 kB\nMemAvailable: 3145728 kB\n' >"$mt/meminfo"
 mt_rc=0
-(cd "$mt" && PATH="$mt/bin:$PATH" MUTANTS_MEMINFO="$mt/meminfo" "$ROOT/scripts/mutants.sh" --list) >"$mt/out" 2>&1 || mt_rc=$?
+(cd "$mt" && unset MUTANTS_MEM_MAX MUTANTS_RESERVE_GIB &&
+    PATH="$mt/bin:$PATH" MUTANTS_MEMINFO="$mt/meminfo" "$ROOT/scripts/mutants.sh" --list) >"$mt/out" 2>&1 || mt_rc=$?
 if [ "$mt_rc" -ne 0 ] && ! grep -q RAN "$mt/out"; then ok "3 GiB free under a 16 GiB reserve refuses to start"; else
     bad "3 GiB free under a 16 GiB reserve still started (rc=$mt_rc): $(head -c 300 "$mt/out")"
 fi
@@ -413,6 +414,10 @@ check "release budget: v0.9.0's commit allows no slowdown" "0.0" "$(rb_run HEAD~
 check "release budget: any other release keeps 2%" "2.0" "$(rb_run HEAD)"
 check "release budget: no release known keeps 2%" "2.0" "$(rb_run "")"
 check "release budget: an unknown ref keeps 2%" "2.0" "$(rb_run no-such-ref)"
+check "release budget: the tagged build also allows no slowdown after the version bump" "0.0" "$(
+    cd "$rb" && . "$ROOT/scripts/gate-measure.sh" &&
+        RELEASE_FLOOR_TAG=HEAD && release_budget "$(git rev-parse HEAD)"
+)"
 check "release budget: the shipped floor is v0.9.0's commit" "d29f354ad184c040b667e56562f5dfd3893a6ac0" "$( . "$ROOT/scripts/gate-measure.sh"; echo "$RELEASE_FLOOR_COMMIT")"
 
 mut_case() { # mut_case <name> <rc> <outcomes json> <expected prefix>

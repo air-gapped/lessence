@@ -187,13 +187,19 @@ gate_number() {
 # release_budget <release ref> — prints the default GATE_PERF_RELEASE_MAX:
 # 0.0 while the ref is v0.9.0's commit, so no change may leave lessence
 # slower than v0.9.0 (owner, 2026-12-13, docs/decisions/lessence-perf-floor-v0.9.0.md);
-# 2.0 for any other release. v0.9.0 is named by its commit so a clone without
-# tags gets the same floor from RELEASE_BASE=d29f354.
+# 2.0 for any other release. The v0.9.0 tag includes changes after the
+# version bump used by clones without tags (RELEASE_BASE=d29f354).
 RELEASE_FLOOR_COMMIT="d29f354ad184c040b667e56562f5dfd3893a6ac0"
+RELEASE_FLOOR_TAG="refs/tags/v0.9.0"
 release_budget() {
-    local c=""
+    local c="" tagged
     [ -z "$1" ] || c="$(git rev-parse -q --verify "${1}^{commit}" 2>/dev/null || true)"
-    if [ -n "$c" ] && [ "$c" = "$RELEASE_FLOOR_COMMIT" ]; then echo "0.0"; else echo "2.0"; fi
+    tagged="$(git rev-parse -q --verify "${RELEASE_FLOOR_TAG}^{commit}" 2>/dev/null || true)"
+    if [ -n "$c" ] && { [ "$c" = "$RELEASE_FLOOR_COMMIT" ] || [ "$c" = "$tagged" ]; }; then
+        echo "0.0"
+    else
+        echo "2.0"
+    fi
 }
 
 # json_str <text> — prints <text> as one JSON string.
