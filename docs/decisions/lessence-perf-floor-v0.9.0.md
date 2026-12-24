@@ -30,10 +30,11 @@ The per-commit limit of 1% against the previous commit is unchanged.
 
 `release_budget` in `scripts/gate-measure.sh` gives the default
 `GATE_PERF_RELEASE_MAX`: 0.0 when the release the gate measures against is
-v0.9.0's commit (d29f354, "chore: release 0.9.0"), 2.0 for any other
-release. v0.9.0 is named by its commit rather than its tag, so a clone
-without tags gets the same floor with `RELEASE_BASE=d29f354`; without it
-such a clone skips the release measurement and says so. A newer tag brings
+v0.9.0, 2.0 for any other release. Two commits count as v0.9.0: the one the
+tag `v0.9.0` points at, and the version bump before it (d29f354, "chore:
+release 0.9.0"). A clone without tags gets the same floor with
+`RELEASE_BASE=d29f354`; without it such a clone skips the release
+measurement and says so. A newer tag brings
 back the 2% budget against that tag without an edit; whether the floor
 should then stay at v0.9.0 is open. `scripts/gate-selftest.sh` checks both
 budgets and the commit.
