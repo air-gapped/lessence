@@ -1,11 +1,14 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::LazyLock;
 
 use rand::prelude::*;
 use rand_chacha::ChaCha8Rng;
+use regex::Regex;
 
 use crate::folder::{MIN_CREDENTIAL_VALUE, credential_spans};
 use crate::patterns::Token;
 use crate::patterns::names::K8S_RAND_ALPHABET;
+use crate::patterns::network::NetworkDetector;
 use crate::sanitize::{authorization_credential_spans, userinfo_password_spans};
 
 const CROCKFORD: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -150,6 +153,166 @@ pub struct Anonymizer {
 
 pub struct SealedAnonymizer(Anonymizer);
 
+/// A network detector match is mandatory, including when a longer name
+/// contains it. Only additional candidates can be files, units or code.
+fn dns_spans(text: &str) -> Vec<(usize, usize)> {
+    static NAME: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?:[A-Za-z0-9_][A-Za-z0-9_-]*\.)+[A-Za-z]{2,}").unwrap());
+    if !text.contains('.') {
+        return Vec::new();
+    }
+    let required = NetworkDetector::dns_shaped_spans(text);
+    let mut spans = required.clone();
+    spans.extend(NAME.find_iter(text).filter_map(|m| {
+        let after = &text[m.end()..];
+        if after.starts_with(|c: char| c.is_ascii_digit()) {
+            return None;
+        }
+        Some((m.start(), m.end()))
+    }));
+    for (start, _) in &mut spans {
+        if *start > 0
+            && percent_escape_starts_at(text.as_bytes(), *start - 1)
+            && text.as_bytes().get(*start + 2) != Some(&b'.')
+        {
+            *start += 2;
+        }
+    }
+    spans.sort_unstable();
+    let mut merged: Vec<(usize, usize)> = Vec::new();
+    for (start, stop) in spans {
+        if let Some((_, end)) = merged.last_mut()
+            && start < *end
+        {
+            *end = (*end).max(stop);
+        } else {
+            merged.push((start, stop));
+        }
+    }
+    merged.retain(|&(start, stop)| {
+        let next = required.partition_point(|&(_, end)| end <= start);
+        if required.get(next).is_some_and(|&(s, _)| s < stop) {
+            return true;
+        }
+        let name = &text[start..stop];
+        let after = &text[stop..];
+        let before = &text[..start];
+        let Some((labels, suffix)) = name.rsplit_once('.') else {
+            return false;
+        };
+        if !labels.bytes().any(|b| b.is_ascii_alphanumeric()) {
+            return false;
+        }
+        if before.ends_with("//") || before.ends_with(r"\/\/") || before.ends_with('@') {
+            return true;
+        }
+        if before.ends_with('/')
+            && [".tar.gz", ".tar.xz", ".tar.zst", ".log.gz"]
+                .iter()
+                .any(|ending| name.ends_with(ending))
+        {
+            return false;
+        }
+        const FILE: &[&str] = &[
+            "log", "so", "md", "conf", "json", "yaml", "yml", "xml", "html", "css", "txt", "sock",
+        ];
+        const UNIT: &[&str] = &[
+            "service",
+            "socket",
+            "timer",
+            "target",
+            "mount",
+            "automount",
+            "path",
+            "slice",
+            "scope",
+            "device",
+            "swap",
+        ];
+        let short = name.matches('.').count() == 1;
+        let priority = before
+            .trim_end()
+            .strip_suffix('>')
+            .and_then(|s| s.rsplit_once('<'))
+            .is_some_and(|(_, p)| p.parse::<u8>().is_ok());
+        if short
+            && !before.ends_with('/')
+            && !after.starts_with('/')
+            && !name.contains('_')
+            && (priority || suffix == "info")
+        {
+            return false;
+        }
+        let location = after
+            .strip_prefix(':')
+            .filter(|s| s.starts_with(|c: char| c.is_ascii_digit()));
+        if let Some(port) = location {
+            let rest = port.trim_start_matches(|c: char| c.is_ascii_digit());
+            if rest.starts_with('/') || rest.starts_with(r"\/") {
+                return true;
+            }
+        }
+        let file = !after.starts_with('/')
+            && (short || before.ends_with('/') || location.is_some())
+            && (crate::patterns::is_source_file_name(name) || FILE.contains(&suffix));
+        let unit = (short || before.ends_with('/')) && UNIT.contains(&suffix);
+        !file && !unit && !schema_or_package(before, name, after)
+    });
+    merged
+}
+
+fn dns_names(text: &str) -> impl Iterator<Item = &str> {
+    dns_spans(text).into_iter().map(|(s, e)| &text[s..e])
+}
+
+fn schema_or_package(before: &str, name: &str, after: &str) -> bool {
+    if before.ends_with('"')
+        && let Some((field, items)) = before.rsplit_once('[')
+        && !items.contains(']')
+        && let Some(key) = field.trim_end().strip_suffix(':')
+        && key.trim_end().ends_with("\"apiGroups\"")
+    {
+        return true;
+    }
+    let prefix = before.trim_end_matches([' ', '\t', '"', '\'']);
+    let key = prefix
+        .trim_end_matches([':', '=', ' ', '"', '\''])
+        .rsplit(|c: char| !c.is_ascii_alphanumeric())
+        .next();
+    if prefix.ends_with([':', '='])
+        && matches!(
+            key,
+            Some("apiGroup" | "apiVersion" | "APIGroup" | "APIVersion")
+        )
+    {
+        return true;
+    }
+    static API_VERSION: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^/v[0-9]+(?:(?:alpha|beta)[0-9]+)?(?:$|[^.\w-])").unwrap());
+    if before.ends_with("/apis/") && API_VERSION.is_match(after) {
+        return true;
+    }
+    if before.ends_with('/') {
+        static GO_TYPE: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"^v[0-9]+(?:(?:alpha|beta)[0-9]+)?[.][A-Z][A-Za-z]*$").unwrap()
+        });
+        return GO_TYPE.is_match(name)
+            || after.starts_with('(')
+                && name.rsplit_once('.').is_some_and(|(_, method)| {
+                    method.starts_with(|c: char| c.is_ascii_uppercase())
+                });
+    }
+    if matches!(
+        prefix.split_whitespace().next_back(),
+        Some("import" | "package" | "module")
+    ) {
+        return true;
+    }
+    static FRAME: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^(?:/[\w-]+)+\.\w+\(|^\([^()\s]+\.java:").unwrap());
+    FRAME.is_match(after)
+}
+
 impl Anonymizer {
     pub fn new(seed: u64, vocabulary: impl Into<Vocabulary>) -> Self {
         let vocabulary = vocabulary.into();
@@ -195,16 +358,18 @@ impl Anonymizer {
     }
 
     pub fn learn_text(&mut self, text: &str) {
+        self.learn_text_with_spans(text);
+    }
+
+    pub(crate) fn learn_text_with_spans(&mut self, text: &str) -> Vec<(usize, usize)> {
         self.learn(&crate::sanitize::scanned_entities_without_syslog_host(
             text, true, true, false,
         ));
-        self.learn_dns_names_from_text(text);
-    }
-
-    fn learn_dns_names_from_text(&mut self, text: &str) {
-        for name in crate::patterns::network::NetworkDetector::dns_shaped_names(text) {
-            self.reserve_original(name, Class::Host);
+        let spans = dns_spans(text);
+        for &(start, end) in &spans {
+            self.reserve_original(&text[start..end], Class::Host);
         }
+        spans
     }
 
     fn reserve_original(&mut self, value: &str, class: Class) {
@@ -371,7 +536,7 @@ impl Anonymizer {
         for _ in 0..COLLISION_TOLERATED_AFTER {
             invention = self.draw(class, value);
             let drew_its_own_original = !is_real_replacement(&invention, value);
-            if drew_its_own_original && class == Class::Credential {
+            if drew_its_own_original && matches!(class, Class::Credential | Class::Host) {
                 continue;
             }
             if drew_its_own_original || self.is_free_invention(&invention) {
@@ -381,7 +546,13 @@ impl Anonymizer {
         if class == Class::Credential && !is_real_replacement(&invention, value) {
             invention = invent_ascii_for_every_char(&mut self.rng, value);
         }
-        self.issued_inventions.insert(invention.clone());
+        if matches!(class, Class::Credential | Class::Email) {
+            self.issued_inventions
+                .extend(dns_names(&invention).map(str::to_owned));
+        }
+        if invention != value {
+            self.issued_inventions.insert(invention.clone());
+        }
         invention
     }
 
@@ -592,6 +763,10 @@ impl Anonymizer {
 }
 
 impl SealedAnonymizer {
+    pub(crate) fn has_uninvented_dns_name(&self, line: &str) -> bool {
+        dns_names(line).any(|name| !self.0.issued_inventions.contains(name))
+    }
+
     pub fn vocabulary(&self) -> &[String] {
         self.0.vocabulary.lowercased_longest_first()
     }
@@ -601,10 +776,22 @@ impl SealedAnonymizer {
     }
 
     pub fn rewrite(&mut self, text: &str) -> String {
+        self.rewrite_with_spans(text, &dns_spans(text))
+    }
+
+    pub(crate) fn rewrite_with_spans(&mut self, text: &str, spans: &[(usize, usize)]) -> String {
         let mut edits: Vec<Edit> = Vec::new();
         self.0.positional_credential_edits(text, &mut edits);
         self.0.header_and_url_credential_edits(text, &mut edits);
         self.0.value_edits(text, &mut edits);
+        for &(start, end) in spans {
+            if let Some(invention) = self.0.global_values.get(&text[start..end])
+                && !overlaps_without_containing(&edits, start, end)
+            {
+                edits.retain(|(s, e, _)| !(start <= *s && *e <= end));
+                edits.push((start, end, invention.clone()));
+            }
+        }
         self.0.word_edits(text, &mut edits);
         apply_edits_back_to_front(text, edits)
     }
@@ -1075,6 +1262,134 @@ mod tests {
 
     fn anon() -> Anonymizer {
         Anonymizer::new(1, Vec::new())
+    }
+
+    #[test]
+    fn dns_extensions_never_spare_a_network_detector_match() {
+        let mut survivors = Vec::new();
+        for line in [
+            "import of module www.example-mod.com ok",
+            "at com.example-shop.orders.OrderService.handleGet(OrderService.java:12)",
+            "at org.example.web.Handler.run(Handler.java:12)",
+            "logger=org.example.RequestHandler",
+            "apiGroup=storage.k8s.io",
+            "<30>example.org ready",
+            "source www.example-site.so:42 and www.example-site.md:12",
+            "resolver db01.corp.example-hidden.service timeout",
+            "module example.org.part_one.test",
+        ] {
+            let spans = NetworkDetector::dns_shaped_spans(line);
+            assert!(!spans.is_empty(), "{line}");
+            let mut a = anon();
+            a.learn_text(line);
+            let mut a = a.seal();
+            let out = a.rewrite(line);
+            assert!(!a.has_uninvented_dns_name(&out), "{line} -> {out}");
+            for (s, e) in spans {
+                if out.contains(&line[s..e]) {
+                    survivors.push(line);
+                }
+            }
+        }
+        assert!(survivors.is_empty(), "{survivors:?}");
+    }
+
+    #[test]
+    fn dns_extension_replaces_the_whole_name_over_a_shorter_match() {
+        let line = "module example.org.part_one.test";
+        assert_eq!(NetworkDetector::dns_shaped_names(line), ["example.org"]);
+        assert_eq!(
+            dns_names(line).collect::<Vec<_>>(),
+            ["example.org.part_one.test"]
+        );
+    }
+
+    #[test]
+    fn dns_surroundings_preserve_every_replacement() {
+        let names = [
+            "shop.example.org",
+            "edge.example_under.test",
+            "db.example-site.so",
+        ];
+        for prefix in [
+            "[*",
+            "*/",
+            "/srv/",
+            "x%2F",
+            "_",
+            "'",
+            "\"",
+            "/apis/",
+            "*pkg.Type[*",
+        ] {
+            for suffix in [
+                "]",
+                "/x",
+                "%2Fy",
+                "_",
+                "'",
+                "\"",
+                "/v2.ShopNodeConfig].Start",
+                "/v2.shop.example.org",
+                "/v1beta1/items",
+            ] {
+                for name in names {
+                    let line = format!("function={prefix}{name}{suffix}");
+                    let mut a = anon();
+                    a.learn_text(&line);
+                    let mut a = a.seal();
+                    let out = a.rewrite(&line);
+                    assert!(!a.has_uninvented_dns_name(&out), "{line} -> {out}");
+                    for original in dns_names(&line) {
+                        assert!(!out.contains(original), "{line} -> {out}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn dns_country_suffixes_need_file_evidence() {
+        for ext in ["pl", "rs", "sh", "so", "md", "py"] {
+            let host = format!("www.example-site.{ext}");
+            assert_eq!(dns_names(&host).collect::<Vec<_>>(), [host.as_str()]);
+            assert!(dns_names(&format!("/src/{host}")).next().is_none());
+            let location = format!("{host}:42");
+            assert_eq!(
+                dns_spans(&location),
+                NetworkDetector::dns_shaped_spans(&location)
+            );
+        }
+    }
+
+    #[test]
+    fn encoded_path_boundaries_keep_the_escape_and_share_the_host() {
+        let mut a = anon();
+        a.learn_text("x%2Fshop.example.org%2Fy");
+        let mut a = a.seal();
+        let host = a.rewrite("shop.example.org");
+        assert_ne!(host, "shop.example.org");
+        assert_eq!(
+            a.rewrite("x%2Fshop.example.org%2Fy"),
+            format!("x%2F{host}%2Fy")
+        );
+    }
+
+    #[test]
+    fn dns_scan_leaves_addresses_and_times_to_their_own_detectors() {
+        let line = "12:34:56.789 peer=192.0.2.1:443 [::ffff:192.0.2.2] /srv/example.test/x";
+        assert_eq!(dns_names(line).collect::<Vec<_>>(), ["example.test"]);
+    }
+
+    #[test]
+    fn dns_check_accepts_domains_in_invented_emails_and_credentials() {
+        let line = "mail user.name@example.org password=secret.example.net!";
+        let mut a = anon();
+        a.learn_text(line);
+        let mut a = a.seal();
+        let out = a.rewrite(line);
+        assert!(!out.contains("example"));
+        assert!(!a.has_uninvented_dns_name(&out));
     }
 
     #[test]

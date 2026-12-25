@@ -122,6 +122,7 @@ pub fn distill_and_self_check(
         anonymity_held &=
             contract_no_replaced_value_survives(&a.replaced_originals(), &out_lines, &mut diag);
         anonymity_held &= contract_vocabulary_gone(a, &out_lines, &mut diag);
+        anonymity_held &= contract_dns_invented(a, &out_lines, &mut diag);
     }
     ok &= anonymity_held;
 
@@ -179,6 +180,7 @@ fn anonymize_all(
     normalizer: &Normalizer,
 ) -> (Vec<String>, SealedAnonymizer) {
     const BATCH: usize = 10_000;
+    let mut dns = Vec::with_capacity(lines.len());
     for chunk in lines.chunks(BATCH) {
         let batch: Vec<Vec<Token>> = chunk
             .par_iter()
@@ -190,11 +192,16 @@ fn anonymize_all(
             })
             .collect();
         for (line, tokens) in chunk.iter().zip(&batch) {
-            anonymizer.learn_line(tokens, line);
+            anonymizer.learn(tokens);
+            dns.push(anonymizer.learn_text_with_spans(line).into_boxed_slice());
         }
     }
     let mut sealed = anonymizer.seal();
-    let rewritten = lines.iter().map(|line| sealed.rewrite(line)).collect();
+    let rewritten = lines
+        .iter()
+        .zip(dns)
+        .map(|(line, spans)| sealed.rewrite_with_spans(line, &spans))
+        .collect();
     (rewritten, sealed)
 }
 
@@ -668,10 +675,40 @@ fn contract_coverage_preserved(source: &Fold, output: &Fold, cover: &Cover) -> b
     ok
 }
 
-/// The lines written to stdout: all of them when the anonymisation checks
-/// held, none when either found an original value in them.
+fn contract_dns_invented(a: &SealedAnonymizer, lines: &[String], diag: &mut dyn Write) -> bool {
+    let mut ok = true;
+    for (index, line) in lines.iter().enumerate() {
+        if a.has_uninvented_dns_name(line) {
+            let _ = writeln!(
+                diag,
+                "lessence: uninvented DNS name on output line {}, no output written",
+                index + 1
+            );
+            ok = false;
+        }
+    }
+    ok
+}
+
 fn publishable(out_lines: &[String], anonymity_held: bool) -> &[String] {
     if anonymity_held { out_lines } else { &[] }
+}
+
+fn decoded_dns_separators(line: &str) -> Option<String> {
+    if !line.contains(['\\', '%']) {
+        return None;
+    }
+    static ESCAPE: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"\\u002[eEfF]|%2[eEfF]|\\/").unwrap());
+    match ESCAPE.replace_all(
+        line,
+        |m: &regex::Captures<'_>| {
+            if m[0].ends_with(['e', 'E']) { "." } else { "/" }
+        },
+    ) {
+        std::borrow::Cow::Owned(decoded) => Some(decoded),
+        std::borrow::Cow::Borrowed(_) => None,
+    }
 }
 
 fn contract_no_replaced_value_survives(
@@ -686,7 +723,13 @@ fn contract_no_replaced_value_survives(
 
     let mut survivors: BTreeSet<String> = BTreeSet::new();
     for line in out_lines {
-        for word in line.split_whitespace() {
+        let decoded = decoded_dns_separators(line);
+        for word in line.split_whitespace().chain(
+            decoded
+                .iter()
+                .flat_map(|s| s.split_whitespace())
+                .filter(|w| w.contains('.')),
+        ) {
             let b = word.as_bytes();
             for start in 0..b.len() {
                 if !word.is_char_boundary(start) {
@@ -1050,6 +1093,25 @@ mod tests {
             literal_words("a <UNCLOSED b c"),
             vec!["a"],
             "an unterminated placeholder ends the scan rather than panicking"
+        );
+    }
+
+    #[test]
+    fn dns_check_rejects_an_unlearned_name_without_disclosing_it() {
+        let mut a = Anonymizer::new(1, Vec::new());
+        a.learn_text("https://shop.example.org/index.php");
+        let mut a = a.seal();
+        let lines = [
+            a.rewrite("https://shop.example.org/index.php"),
+            "path /srv/other.example.org/index.php".into(),
+        ];
+        let mut diag = Vec::new();
+        let ok = contract_dns_invented(&a, &lines, &mut diag);
+        assert!(!ok);
+        assert!(publishable(&lines, ok).is_empty());
+        assert_eq!(
+            String::from_utf8(diag).unwrap(),
+            "lessence: uninvented DNS name on output line 2, no output written\n"
         );
     }
 

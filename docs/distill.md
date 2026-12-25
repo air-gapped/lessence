@@ -123,7 +123,19 @@ reproducible; default seed is random.
 | everything else (timestamps, numbers, paths, program names, levels, prose) | unchanged |
 
 Replacement is boundary-aware: `db` is not rewritten inside `dbus`; `%XX`
-counts as a boundary.
+counts as a boundary. DNS names are also replaced inside paths and URLs.
+Every match from `NetworkDetector::dns_shaped_spans` is replaced, even in
+a package name, Java stack frame or Kubernetes API group. If the extended
+scan finds a longer name containing a match, it replaces the whole name.
+
+The extended scan allows underscores inside labels and requires a final
+alphabetic label of at least two ASCII letters. Only additional matches
+can be exempt as files, systemd units, package references, API groups or
+syslog priorities. With three or more labels a file suffix needs evidence
+such as a preceding directory or a source line number. URL hosts take
+precedence over these exceptions. Use the vocabulary file for single-label
+names. A name seen only with escaped dots and a directory such as
+`/var/www/example-web.service/` that resembles a systemd unit can remain unchanged.
 
 ## Self-checks (all run before exit 0)
 
@@ -134,7 +146,9 @@ counts as a boundary.
    set is a subset by design.
 2. Survivors: no value of an invented class from the input remains in the
    output (boundary-aware; classes the table leaves unchanged are not
-   checked). Survivors printed.
+   checked). Lines containing backslashes or percent signs are also checked
+   for replaced names after decoding escaped dots and slashes. If an alias
+   survives, the log is withheld. Only the count is printed.
 3. Vocabulary: no `--anonymize-words` entry remains — an entry of 6 or more
    characters is checked case-insensitively as a substring anywhere; a
    shorter entry is checked case-insensitively only at token boundaries
@@ -142,6 +156,9 @@ counts as a boundary.
    `- _ . / : , = %XX`, not inside a run of letters/digits). A long word
    glued to other letters (`epycd`) is not replaced and fails here — add
    the glued form to the file.
+4. DNS names: every name found by scanning the output must be an invention
+   from this run, even if the input scan missed it. A failure identifies
+   the output line and withholds the entire log.
 
 ## Measured (2026-09-20, `--distill --anonymize --seed 1`, release build)
 

@@ -513,3 +513,209 @@ fn every_set_of_literal_words_keeps_a_representative() {
         );
     }
 }
+
+fn scrub_domain(input: &str, domain: &str) -> String {
+    let output = run_stdin(
+        &["--distill", "--anonymize", "--seed", "1"],
+        input.as_bytes(),
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(!text.contains(domain), "self-check passed with {text}");
+    assert_eq!(text.lines().count(), input.lines().count());
+    text
+}
+
+#[test]
+fn domain_only_in_php_path() {
+    scrub_domain(
+        "PHP Warning: require failed in /var/www/shop.example.org/wp-includes/load.php on line 42\n",
+        "shop.example.org",
+    );
+}
+
+#[test]
+fn domain_only_in_request_url() {
+    scrub_domain(
+        "\"GET https://shop.example.net:8443/index.php HTTP/1.1\" 200 512\n",
+        "shop.example.net",
+    );
+}
+
+#[test]
+fn domain_mapping_is_shared_in_every_order() {
+    let domain = "shop.example.org";
+    let mut lines = [
+        "PHP Warning: failed in /var/www/shop.example.org/index.php on line 12",
+        "\"GET https://shop.example.org:443/index.php HTTP/1.1\" 404 128",
+        "peer shop.example.org disconnected",
+    ];
+    for _ in 0..lines.len() {
+        let input = lines.join("\n") + "\n";
+        let text = scrub_domain(&input, domain);
+        let host = text
+            .split("https://")
+            .nth(1)
+            .unwrap()
+            .split(':')
+            .next()
+            .unwrap();
+        assert_eq!(text, input.replace(domain, host));
+        let fold = |log: &str| {
+            let out = run_stdin(&["--explain", "-q"], log.as_bytes());
+            assert!(out.status.success());
+            let shapes = structures(&out.stdout);
+            assert!(!shapes.is_empty());
+            shapes
+        };
+        assert_eq!(fold(&input), fold(&text));
+        lines.rotate_left(1);
+    }
+}
+
+#[test]
+fn dotted_literals_survive_anonymization() {
+    let input = concat!(
+        "load /tmp/index.php /lib/libfoo.so.1 app.log v1.2.3 at 12:34:56.789\n",
+        "import \"example.org/tools/parser\"\n",
+        "example.net/tools/parser.Parse(0x1)\n",
+        "apiVersion: networking.k8s.io/v1\n",
+        "GET /apis/apps.example.org/v1/widgets\n",
+        "starting worker.service in /system.slice/worker.batch.service\n",
+    );
+    for line in input.lines() {
+        assert!(
+            lessence::patterns::network::NetworkDetector::dns_shaped_spans(line).is_empty(),
+            "{line}"
+        );
+    }
+    let out = run_stdin(&["--anonymize", "--seed", "1"], input.as_bytes());
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), input);
+}
+
+#[test]
+fn dns_go_type_in_hook_is_publishable() {
+    let line = concat!(
+        "time=2026-08-29T01:12:18.768114650Z level=info msg=\"Start hook executed\" ",
+        "module=operator function=*resource.resource[*example.com/shopco/shop/pkg/k8s/apis/",
+        "shop.example/v2.ShopNodeConfig].Start duration=190.38µs\n",
+    );
+    let out = scrub_domain(line, "example.com");
+    assert!(out.contains("/v2.ShopNodeConfig]"), "{out}");
+}
+
+#[test]
+fn dns_free_text_and_underscore_labels_are_scrubbed_whole() {
+    let input = concat!(
+        "connect to db.example-somalia.so port 5432\n",
+        "resolver db01.corp.example-hidden.service timeout\n",
+        "connect to www.example-serbia.rs failed\n",
+        "path /srv/www.example-under_score.org/index.php\n",
+    );
+    let out = run_stdin(
+        &["--distill", "--anonymize", "--seed", "1"],
+        input.as_bytes(),
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(out.lines().count(), 4);
+    assert!(!out.contains("example") && !out.contains("score"), "{out}");
+}
+
+#[test]
+fn dns_syslog_priority_is_literal() {
+    let input = "<30>daemon.info started\n";
+    let out = run_stdin(
+        &["--distill", "--anonymize", "--seed", "1"],
+        input.as_bytes(),
+    );
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), input);
+}
+
+fn anonymized_text(input: &str) -> String {
+    let output = run_stdin(&["--anonymize", "--seed", "1"], input.as_bytes());
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[test]
+fn dns_underscore_only_label_is_literal() {
+    let input = "GET https://_.example/path\nGET https://___.example/path\n";
+    assert_eq!(anonymized_text(input), input);
+}
+
+#[test]
+fn dns_double_file_endings_in_paths_are_literal() {
+    let input = "load /tmp/example-site.tar.gz /tmp/example-site.tar.xz /tmp/example-site.tar.zst /tmp/example-site.log.gz /tmp/example-site.log.1\n";
+    assert_eq!(anonymized_text(input), input);
+}
+
+#[test]
+fn dns_api_groups_list_keeps_only_additional_matches() {
+    let input = "{\"apiGroups\":[\"example-team.example\", \"example-other.example\", \"api.example.org\"]}\n";
+    let out = anonymized_text(input);
+    assert!(
+        out.contains("example-team.example") && out.contains("example-other.example"),
+        "{out}"
+    );
+    assert!(!out.contains("api.example.org"), "{out}");
+}
+
+#[test]
+fn dns_json_escaped_url_host_is_replaced() {
+    let out = anonymized_text("{\"url\":\"https:\\/\\/example-svc.rs\\/path\"}\n");
+    assert!(!out.contains("example-svc.rs"), "{out}");
+    assert!(
+        out.contains("https:\\/\\/") && out.contains(".rs\\/path"),
+        "{out}"
+    );
+}
+
+#[test]
+fn dns_port_before_path_is_not_a_source_location() {
+    let out = anonymized_text("connect example-host.rs:8443/path main.rs:42 main.rs:42:7\n");
+    assert!(!out.contains("example-host.rs"), "{out}");
+    assert!(
+        out.ends_with(".rs:8443/path main.rs:42 main.rs:42:7\n"),
+        "{out}"
+    );
+}
+
+#[test]
+fn dns_escaped_alias_never_leaves_a_replaced_host_visible() {
+    for dot in ["\\u002e", "\\u002E", "%2e", "%2E"] {
+        let line = format!(
+            "{{\"name\":\"example-peer.example\",\"alias\":\"example-peer{dot}example\"}}\n"
+        );
+        let out = run_stdin(
+            &["--distill", "--anonymize", "--seed", "1"],
+            line.as_bytes(),
+        );
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "{dot}: {}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+        assert!(out.stdout.is_empty());
+        assert!(!String::from_utf8_lossy(&out.stderr).contains("example-peer"));
+    }
+}
