@@ -1,6 +1,47 @@
 use std::io::Write;
 use std::process::Stdio;
 
+#[test]
+fn a_leading_id_leaves_the_poll_timeline_on_the_log_clock() {
+    use std::fmt::Write as _;
+    let mut input = String::new();
+    for m in 0..24 {
+        writeln!(
+            input,
+            "fern-20240101T000000Z 2026-12-20T10:{m:02}:00Z poll ok"
+        )
+        .unwrap();
+    }
+    let recs = records(&["--format", "json"], &input);
+    let poll = group_matching(&recs, "poll");
+    assert_eq!(poll["time_range"]["first_seen"], "2026-12-20T10:00:00Z");
+    assert_eq!(poll["time_range"]["last_seen"], "2026-12-20T10:23:00Z");
+    assert_eq!(buckets(poll).iter().sum::<u64>(), 24);
+}
+
+#[test]
+fn an_id_alone_supplies_no_line_time() {
+    let recs = records(
+        &["--format", "json"],
+        "backup fern-20240101T000000Z removed\n",
+    );
+    let g = group_matching(&recs, "backup");
+    assert!(g["time_range"]["first_line"].is_null());
+    assert!(g["time_range"]["last_line"].is_null());
+    assert_eq!(recs.last().unwrap()["briefing"]["span"]["stamped_lines"], 0);
+}
+
+#[test]
+fn a_group_range_includes_an_unpadded_utc_clock() {
+    let recs = records(
+        &["--format", "json"],
+        "2026-07-09T10:00:00Z poll ok\n2026-7-9 10:59:9 UTC poll ok\n",
+    );
+    let range = &group_matching(&recs, "poll")["time_range"];
+    assert_eq!(range["first_seen"], "2026-07-09T10:00:00Z");
+    assert_eq!(range["last_seen"], "2026-7-9 10:59:9 UTC");
+}
+
 fn stamp(seconds_after_nine: u64) -> String {
     let s = 9 * 3600 + seconds_after_nine;
     format!(

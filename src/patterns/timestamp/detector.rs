@@ -92,7 +92,7 @@ fn cloud_iso_with_fraction_width(width: usize) -> String {
     format!(r"\d{{4}}-\d{{2}}-\d{{2}}T\d{{2}}:\d{{2}}:\d{{2}}\.\d{{{width}}}Z")
 }
 
-const FORMAT_COUNT: usize = 39;
+const FORMAT_COUNT: usize = 40;
 static SPECS: LazyLock<[PatternSpec; FORMAT_COUNT]> = LazyLock::new(pattern_specs);
 
 fn pattern_specs() -> [PatternSpec; FORMAT_COUNT] {
@@ -170,6 +170,15 @@ fn pattern_specs() -> [PatternSpec; FORMAT_COUNT] {
                 r"))?\b",
             ]
             .concat(),
+            StructuredFullDateTimeZone,
+            -90,
+        ),
+        p(
+            "unpadded-utc",
+            concat!(
+                r"\b20[0-9]{2}-(?:0?[1-9]|1[0-2])-(?:0?[1-9]|[12][0-9]|3[01]) ",
+                r"(?:[01]?[0-9]|2[0-3])(?::[0-5]?[0-9]){2} UTC\b",
+            ),
             StructuredFullDateTimeZone,
             -90,
         ),
@@ -1578,6 +1587,18 @@ mod shapes_2026_08_29 {
     }
 
     #[test]
+    fn utc_clock_with_unpadded_fields_needs_a_full_date_and_zone() {
+        for stamp in ["2026-7-9 21:9:53 UTC", "2026-12-31 0:0:0 UTC"] {
+            let result = UnifiedTimestampDetector::detect_with_metadata(stamp);
+            assert_eq!(result.normalized_text, "<TIMESTAMP>");
+            assert_eq!(result.matches[0].original, stamp);
+        }
+        for other in ["21:9:53 UTC", "2026-7-9 21:9:53", "2026-7-9 24:9:53 UTC"] {
+            assert_eq!(UnifiedTimestampDetector::detect_and_replace(other).0, other);
+        }
+    }
+
+    #[test]
     fn a_compact_stamp_and_an_ibm_stamp_need_no_other_hint() {
         for line in [
             "20260801142207 checkpoint written to disk",
@@ -1694,6 +1715,12 @@ mod prefilter_boundaries {
     type D = UnifiedTimestampDetector;
 
     #[test]
+    fn repeated_ids_never_enter_timestamp_matching() {
+        let line = "fern-20261201T000000Z ".repeat(40_000);
+        assert!(!D::has_timestamp_indicators(&line));
+    }
+
+    #[test]
     fn the_ibm_stamp_shape_at_every_boundary() {
         assert!(D::has_ibm_stamp("26.213 14:22:07 msg"));
         assert!(D::has_ibm_stamp("26.213    14:22:07"));
@@ -1733,6 +1760,7 @@ mod prefilter_boundaries {
             "x20260801142207",
             "20260801142207x",
             "2026080114220",
+            "2026080114220x",
             "20261301142207",
             "20260001142207",
             "20a60801142207",

@@ -6154,7 +6154,7 @@ Sep 14 06:58:42 xqnl kernel: evm: security.xhvcsnx
                                                             Module unqqwkqi5.so from rpm nss-3.126.0-1.fc43.x86_64
                                                             Module zqdhiaxhvc7.so from rpm nss-3.126.0-1.fc43.x86_64
 
-##TODO lessence-99ra groups=1
+##CASE lessence-99ra groups=1
 ##WHY digits: 2 values of one slot printed as 2 lines; they are one event
 ##FROM nas_dmesg shape, value-hunt e3c3693635, real lines, values invented by lessence --anonymize --seed 20261129
 [   50.316008] 2026-7-9 21:10:4 UTC

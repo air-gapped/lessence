@@ -3,6 +3,15 @@
 use super::*;
 
 #[test]
+fn ids_in_paths_leave_one_path_slot() {
+    let groups = fold_to_the_end(&[
+        "read /srv/fern-20261201T000000Z/db ok",
+        "read /srv/moss/db ok",
+    ]);
+    assert_eq!(groups.len(), 1);
+}
+
+#[test]
 fn an_inserted_value_varies_against_the_members_that_lack_it() {
     let r = rollup_of(&[
         "worker started handling batch alpha beta gamma delta",

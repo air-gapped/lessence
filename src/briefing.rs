@@ -1080,6 +1080,7 @@ pub(crate) fn read_stamp(ts: &str) -> Option<Reading> {
 
     parse_klog(bytes)
         .or_else(|| parse_iso(bytes))
+        .or_else(|| parse_unpadded_utc(trimmed))
         .or_else(|| parse_slash_date(bytes))
         .or_else(|| parse_clf(bytes))
         .or_else(|| parse_compact(bytes))
@@ -1191,6 +1192,27 @@ fn parse_klog(b: &[u8]) -> Option<Reading> {
     let sec = d2(&b[12..14])?;
     let seconds = ymd_hms_to_epoch(YEAR_OF_A_STAMP_WITHOUT_ONE, month, day, hour, min, sec)?;
     Some(reading(seconds, false, None))
+}
+
+fn parse_unpadded_utc(stamp: &str) -> Option<Reading> {
+    let (date, time) = stamp.strip_suffix(" UTC")?.split_once(' ')?;
+    let (year, rest) = date.split_once('-')?;
+    let (month, day) = rest.split_once('-')?;
+    let (hour, rest) = time.split_once(':')?;
+    let (minute, second) = rest.split_once(':')?;
+    let field = |s: &str| match s.as_bytes() {
+        [d] if d.is_ascii_digit() => Some(u32::from(d - b'0')),
+        pair => d2(pair),
+    };
+    let seconds = ymd_hms_to_epoch(
+        d4(year.as_bytes())?,
+        field(month)?,
+        field(day)?,
+        field(hour)?,
+        field(minute)?,
+        field(second)?,
+    )?;
+    Some(reading(seconds, true, Some(0)))
 }
 
 fn parse_iso(b: &[u8]) -> Option<Reading> {
