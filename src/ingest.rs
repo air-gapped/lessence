@@ -40,7 +40,7 @@ pub fn open_inputs(files: &[PathBuf]) -> OpenedInputs {
         return OpenedInputs {
             readers: vec![InputReader {
                 source: Source::Stdin,
-                reader: Box::new(BufReader::new(io::stdin().lock())),
+                reader: Box::new(io::stdin().lock()),
             }],
             failed_opens: 0,
         };
@@ -59,7 +59,7 @@ pub fn open_inputs(files: &[PathBuf]) -> OpenedInputs {
             stdin_taken = true;
             readers.push(InputReader {
                 source: Source::Stdin,
-                reader: Box::new(BufReader::new(io::stdin().lock())),
+                reader: Box::new(io::stdin().lock()),
             });
         } else {
             // Windows refuses to open a directory and Unix fails only on its first
