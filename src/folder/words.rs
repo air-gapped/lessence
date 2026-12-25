@@ -278,9 +278,8 @@ fn placeholder_len(bytes: &[u8]) -> Option<usize> {
 /// definition the join and the word families share: punctuation, quotes and
 /// marks stripped from both ends, then the value after its keys
 /// (`op=login`, `"kind":"Event"`, `mpm_prefork:notice`,
-/// `"x.io/decision":"allow"`), when that value is a plain letter word
-/// (`plain_letter_word`). A placeholder, a number, a path, an id or a host
-/// is a value: None. A bare number that names an action is a word of its
+/// `"x.io/decision":"allow"`), when it is a status class (`5xx`) or passes
+/// `plain_letter_word`. A bare number naming an action is a word of its
 /// line, not of its atom (`named_number`).
 fn atom_word(atom: &str) -> Option<&str> {
     if atom.contains('<') {
@@ -310,7 +309,8 @@ fn atom_word(atom: &str) -> Option<&str> {
         let raw = after_key.trim_start_matches([':', '=', '"', '\'']);
         key.is_empty() && !raw.starts_with('/') && slashed_letter_word(readable)
     } else {
-        plain_letter_word(readable)
+        matches!(value.as_bytes(), [b'1'..=b'5', b'x' | b'X', b'x' | b'X'])
+            || plain_letter_word(readable)
     };
     word.then_some(value)
 }
@@ -1770,6 +1770,20 @@ mod tests {
             None,
             "one-letter parts make no qualified name"
         );
+    }
+
+    #[test]
+    fn status_classes_are_event_words() {
+        for value in [
+            "osd.1", "osd.4", "worker-3", "node2", "eth0", "4xlarge", "0xx", "6xx", "12xx", "2xy",
+            "/2xx",
+        ] {
+            assert_eq!(atom_word(value), None, "{value}");
+        }
+        assert_eq!(atom_word("DownstreamStatus=2xx"), Some("2xx"));
+        assert_eq!(atom_word("2XX"), Some("2XX"));
+        assert_eq!(atom_word("status:5xx"), Some("5xx"));
+        assert_eq!(atom_word(r#"code="5xx""#), Some("5xx"));
     }
 
     #[test]

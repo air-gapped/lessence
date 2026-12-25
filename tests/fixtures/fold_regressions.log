@@ -7747,3 +7747,12 @@ HTTP response sTaTuS=503
 ##WHY Route skeletons retain the original UTF-8 text around variable numbers.
 ##FROM invented multilingual request
 method=GET path="/crème/715/東京-83"
+
+##CASE lessence-kuhg groups=5
+##WHY Each response class describes a different outcome for the same request.
+##FROM invented access log
+level=info RequestMethod=GET RequestPath=/api/items DownstreamStatus=2xx Duration=5 RouterName=shop@kubernetes
+level=info RequestMethod=GET RequestPath=/api/items DownstreamStatus=4xx Duration=5 RouterName=shop@kubernetes
+level=info RequestMethod=GET RequestPath=/api/items DownstreamStatus=5xx Duration=5 RouterName=shop@kubernetes
+level=info RequestMethod=GET RequestPath=/api/items DownstreamStatus=3xx Duration=5 RouterName=shop@kubernetes
+level=info RequestMethod=GET RequestPath=/api/items DownstreamStatus=1xx Duration=5 RouterName=shop@kubernetes
