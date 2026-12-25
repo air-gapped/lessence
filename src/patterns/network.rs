@@ -17,7 +17,10 @@ const DOTTED_HOST: &str = r"(?:[a-zA-Z0-9-]+\.)+[a-zA-Z0-9-]+";
 const LOCALHOST: &str = "localhost";
 
 static DOTTED_HOST_PORT_REGEX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(r"({DOTTED_HOST}|{LOCALHOST}):([1-9]\d{{1,4}})\b")).unwrap()
+    Regex::new(&format!(
+        r#"({DOTTED_HOST}|{LOCALHOST})(['")\]]?):([1-9]\d{{1,4}})\b"#
+    ))
+    .unwrap()
 });
 
 static IPV4_PORT_REGEX: LazyLock<Regex> =
@@ -459,6 +462,23 @@ impl NetworkDetector {
         });
     }
 
+    fn wraps_host(before: &str, close: u8) -> bool {
+        match close {
+            b']' => before.ends_with('['),
+            b')' => before.ends_with('('),
+            b'"' | b'\'' => Self::is_quoted_and_no_map_key(before, close as char),
+            _ => false,
+        }
+    }
+
+    fn is_quoted_and_no_map_key(before: &str, quote: char) -> bool {
+        before.strip_suffix(quote).is_some_and(|prefix| {
+            prefix
+                .trim_end()
+                .ends_with(|c: char| c.is_alphanumeric() || c == '=')
+        })
+    }
+
     fn fold_host_ports(result: &mut String, tokens: &mut Vec<Token>) {
         if !result.contains('.') && !result.contains(LOCALHOST) {
             return;
@@ -469,7 +489,17 @@ impl NetworkDetector {
             if Self::port_rejected(result, &whole, hostname) {
                 return whole.as_str().to_string();
             }
-            let Ok(port) = caps.get(2).unwrap().as_str().parse::<u16>() else {
+            let close = &caps[2];
+            if let Some(&mark) = close.as_bytes().first()
+                && !(Self::wraps_host(&result[..whole.start()], mark)
+                    && Self::is_fqdn_candidate(hostname)
+                    && DOTTED_NAME_REGEX
+                        .find(hostname)
+                        .is_some_and(|m| m.as_str() == hostname))
+            {
+                return whole.as_str().to_string();
+            }
+            let Ok(port) = caps[3].parse::<u16>() else {
                 return whole.as_str().to_string();
             };
             if !tokens
@@ -478,7 +508,7 @@ impl NetworkDetector {
             {
                 tokens.push(Token::Port(port));
             }
-            format!("{hostname}:<PORT>")
+            format!("{hostname}{close}:<PORT>")
         });
         if let std::borrow::Cow::Owned(s) = folded {
             *result = s;
@@ -558,10 +588,17 @@ impl NetworkDetector {
         })
     }
 
-    fn has_port_after(b: &[u8], m: &regex::Match) -> bool {
-        let rest = &b[m.end()..];
-        let numeric_port = rest.len() >= 2 && rest[0] == b':' && rest[1].is_ascii_digit();
-        (numeric_port || rest.starts_with(b":<PORT>")) && !Self::is_source_file(m.as_str())
+    fn has_port_after(line: &str, m: &regex::Match) -> bool {
+        let rest = &line.as_bytes()[m.end()..];
+        let port = match rest {
+            [b':', b'0'..=b'9', ..] => true,
+            [b':', ..] => rest.starts_with(b":<PORT>"),
+            [close, b':', tail @ ..] if tail.starts_with(b"<PORT>") => {
+                Self::wraps_host(&line[..m.start()], *close)
+            }
+            _ => false,
+        };
+        port && !Self::is_source_file(m.as_str())
     }
 
     fn has_scheme_before(haystack: &str, m: &regex::Match) -> bool {
@@ -599,7 +636,7 @@ impl NetworkDetector {
 
     fn fqdn_has_endpoint_evidence(haystack: &str, m: &regex::Match) -> bool {
         Self::has_dns_only_suffix(m.as_str())
-            || Self::has_port_after(haystack.as_bytes(), m)
+            || Self::has_port_after(haystack, m)
             || Self::has_scheme_before(haystack, m)
             || Self::in_syslog_host_slot(haystack, m)
             || Self::is_value_of_a_host_key(haystack, m)
@@ -1265,6 +1302,64 @@ mod tests {
         ] {
             let (r, _) = NetworkDetector::detect_and_replace(line, false, false, true);
             assert_eq!(r, want, "{line}: evidence {evidence}");
+        }
+    }
+
+    #[test]
+    fn host_port_wrappers() {
+        for (input, expected) in [
+            ("gorse.zelim.io:20000", "<FQDN>:<PORT>"),
+            ("'gorse.zelim.io:20000'", "'<FQDN>:<PORT>'"),
+            ("'gorse.zelim.io':20000", "'<FQDN>':<PORT>"),
+            (r#""gorse.zelim.io":20000"#, r#""<FQDN>":<PORT>"#),
+            ("[gorse.zelim.io]:20000", "[<FQDN>]:<PORT>"),
+            ("(gorse.zelim.io):20000", "(<FQDN>):<PORT>"),
+            ("'10.4.1.7':20000", "'<IP>':20000"),
+        ] {
+            let line = format!("sent to {input}");
+            let (result, tokens) = NetworkDetector::detect_and_replace(&line, true, true, true);
+            assert_eq!(result, format!("sent to {expected}"), "{line}: {tokens:?}");
+        }
+    }
+
+    #[test]
+    fn host_port_wrapper_requires_a_dotted_host_even_without_ip_detection() {
+        for line in [
+            "sent to '10.4.1.7':20000",
+            "sent to 'localhost':20000",
+            "sent to 'user.info':20000",
+            "sent to 'bad-.zelim.io':20000",
+            "sent to gorse.zelim.io]:<PORT>",
+            r#"sent to 'gorse.zelim.io":20000"#,
+        ] {
+            let (result, _) = NetworkDetector::detect_and_replace(line, false, true, true);
+            assert_eq!(result, line);
+        }
+        let (result, _) =
+            NetworkDetector::detect_and_replace(r#"peer="gorse.zelim.io":80"#, false, true, true);
+        assert_eq!(result, r#"peer="<FQDN>":<PORT>"#);
+    }
+
+    #[test]
+    fn host_port_wrapper_near_misses() {
+        for line in [
+            "sent to gorse.zelim.io",
+            "sent to 'gorse.zelim.io'",
+            r#"see "main.rs":42"#,
+            "see (app.py):17",
+            r#""cpu.usage":17"#,
+            r#""a.b.c": 5"#,
+            r#""some.key.io":8080"#,
+            r#"stats { "some.key.io":8080, "more.keys.io":42}"#,
+            "worker {'jobs.failed':12}",
+            "worker {'jobs.done':12,'app.kubernetes.io':42}",
+            "sent to gorse.zelim.io':20000",
+            "sent to [gorse.zelim.io):20000",
+            "sent to (gorse.zelim.io]:20000",
+            "sent to 'gorse.zelim.io':65536",
+        ] {
+            let (result, tokens) = NetworkDetector::detect_and_replace(line, true, true, true);
+            assert_eq!(result, line, "{tokens:?}");
         }
     }
 

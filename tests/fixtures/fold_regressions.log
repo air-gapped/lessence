@@ -7762,3 +7762,14 @@ level=info RequestMethod=GET RequestPath=/api/items DownstreamStatus=1xx Duratio
 ##FROM invented server startup
 a msg="listening port=4071" at noon
 a msg="listening port=4072" at noon
+
+##CASE lessence-cbw7 groups=1
+##WHY The destination varies within one event even when only the host is quoted.
+##FROM synthetic B outbox-publish seed 0x19fc6f0c4a30e844, shrunk from 56 to 7 invented lines
+2026-10-11T16:22:16+02:00  outbox  event  (03QJDXENEFXCGNRCEQRHP23X7B)  vikluduta  to  'gorse.zelim.io':59855
+2026-10-11T16:22:16+02:00  outbox  event  (01QBW4H3A88SHPKGQXYFJY9C9P)  vikluduta  to  'gorlim.zelimtor.dev':20276
+2026-10-11T16:22:23+02:00  outbox  event  (0APZ03VNKV3PPMSGW3GFY0EBA8)  vikluduta  to  'dramilu.penmiko.mitorbako.dev':13211
+2026-10-11T16:22:34+02:00  outbox  event  (0G75NCE3HAEAAKAT7XAD739BAA)  vikluduta  to  'notamilu.nypenqualim.raxselu.io':50500
+2026-10-11T16:22:40+02:00  outbox  event  (05MRT51MFWS0R0TH276WH4YD60)  vikluduta  to  'gipenve.girax.dev':27135
+2026-10-11T16:22:43+02:00  outbox  event  (0ZK3HX19JYD1Z5P9BX1CF54T1P)  vikluduta  to  'limpenlim.vikpopori.nyri.org':10104
+2026-10-11T16:22:43+02:00  outbox  event  (0EA5PJ7F527B31KKS3F3XXF8GF)  vikluduta  to  'torraxzelu.limdu.com':28651
