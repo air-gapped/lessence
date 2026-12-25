@@ -216,10 +216,14 @@ impl KeyValueDetector {
             {
                 continue;
             }
+            let value = Self::without_outer_marks(value);
+            if value.is_empty() {
+                continue;
+            }
             tokens.push(Self::pair(key, value));
             out.push_str(&text[last..value_start]);
             out.push_str("<KEY_VALUE>");
-            last = value_end;
+            last = value_start + value.len();
         }
         if last > 0 {
             out.push_str(&text[last..]);
@@ -241,6 +245,32 @@ impl KeyValueDetector {
             return None;
         }
         Some(close + 1)
+    }
+
+    fn without_outer_marks(value: &str) -> &str {
+        if value.starts_with(['"', '\'']) {
+            return value;
+        }
+        let stem = value.trim_end_matches([')', ']', '}', '"', '\'']);
+        if stem.len() == value.len() {
+            return value;
+        }
+        let suffix = &value[stem.len()..];
+        let mut end = stem.len();
+        for (open, close) in [('(', ')'), ('[', ']'), ('{', '}'), ('"', '"'), ('\'', '\'')] {
+            if let Some(i) = suffix.rfind(close)
+                && stem.contains(open)
+            {
+                end = end.max(stem.len() + i + 1);
+            }
+        }
+        if end != stem.len() {
+            return &value[..end];
+        }
+        if suffix.starts_with('"') {
+            return stem.trim_end_matches('\\');
+        }
+        stem
     }
 
     fn split_pair(m: &str) -> (&str, &str) {
@@ -342,6 +372,67 @@ impl KeyValueDetector {
 
 #[cfg(test)]
 mod tests {
+    fn check_port(input: &str, expected: &str) {
+        let (line, tokens) = KeyValueDetector::detect_and_replace(input);
+        assert_eq!(line, expected);
+        assert_eq!(tokens, vec![KeyValueDetector::pair("port", "80")]);
+    }
+
+    #[test]
+    fn boundary_outer_quote() {
+        check_port(
+            r#"msg="up port=80" at x"#,
+            r#"msg="up port=<KEY_VALUE>" at x"#,
+        );
+        check_port("port=80", "port=<KEY_VALUE>");
+    }
+
+    #[test]
+    fn boundary_unclosed_quote() {
+        for line in [r#"err="unfinished"#, r#"port="80"#] {
+            let (out, tokens) = KeyValueDetector::detect_and_replace(line);
+            assert_eq!(out, line);
+            assert!(tokens.is_empty());
+        }
+    }
+
+    #[test]
+    fn boundary_escaped_quote() {
+        check_port(
+            r#"sent \"up port=80\" here"#,
+            r#"sent \"up port=<KEY_VALUE>\" here"#,
+        );
+        check_port(
+            r#"sent \\\"up port=80\\\" here"#,
+            r#"sent \\\"up port=<KEY_VALUE>\\\" here"#,
+        );
+    }
+
+    #[test]
+    fn boundary_punctuation() {
+        check_port("[port=80],", "[port=<KEY_VALUE>],");
+        check_port("port=80,", "port=<KEY_VALUE>,");
+        check_port(r#""(up port=80)""#, r#""(up port=<KEY_VALUE>)""#);
+        check_port("'up port=80'", "'up port=<KEY_VALUE>'");
+        assert_eq!(KeyValueDetector::without_outer_marks("[::1]"), "[::1]");
+        assert_eq!(KeyValueDetector::without_outer_marks("[::1]\""), "[::1]");
+        assert_eq!(KeyValueDetector::without_outer_marks("80"), "80");
+        assert!(KeyValueDetector::detect_and_replace("port=]").1.is_empty());
+        let (line, tokens) = KeyValueDetector::detect_and_replace("(now CPU: 85%)");
+        assert_eq!(
+            line, "(now CPU: 85%)",
+            "a value refused with its bracket stays refused"
+        );
+        assert!(tokens.is_empty());
+    }
+
+    #[test]
+    fn boundary_paired_quotes() {
+        let (line, tokens) = KeyValueDetector::detect_and_replace(r#"port="80""#);
+        assert_eq!(line, "port=<KEY_VALUE>");
+        assert_eq!(tokens, vec![KeyValueDetector::pair("port", r#""80""#)]);
+    }
+
     #[test]
     fn a_quoted_value_keeps_both_quotes_or_neither() {
         let cases = [

@@ -1639,6 +1639,20 @@ fn a_count_only_type_at_its_cap_is_capped_only_by_a_new_value() {
 }
 
 #[test]
+fn outer_quotes_do_not_create_distinct_port_values() {
+    use crate::patterns::key_value::KeyValueDetector;
+
+    let rows = ["port=80", r#"msg="up port=80""#, r#"msg="up port=81""#]
+        .map(|line| KeyValueDetector::detect_and_replace(line).1);
+    for (row, want) in rows.iter().zip(["port=80", "port=80", "port=81"]) {
+        assert_eq!(token_value_string(&row[0]), want);
+    }
+    let group = make_group("port=<KEY_VALUE>", rows.into());
+    let rollup = RollupComputer::with_defaults().compute(&group);
+    assert_eq!(rollup["KEY_VALUE"].distinct_count, 2);
+}
+
+#[test]
 fn key_value_pairs_with_one_key_and_type_but_different_values_count_as_different_values() {
     let pair = |value: &str| Token::KeyValuePair {
         key: "used".into(),
