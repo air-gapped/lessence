@@ -7773,3 +7773,8 @@ a msg="listening port=4072" at noon
 2026-10-11T16:22:40+02:00  outbox  event  (05MRT51MFWS0R0TH276WH4YD60)  vikluduta  to  'gipenve.girax.dev':27135
 2026-10-11T16:22:43+02:00  outbox  event  (0ZK3HX19JYD1Z5P9BX1CF54T1P)  vikluduta  to  'limpenlim.vikpopori.nyri.org':10104
 2026-10-11T16:22:43+02:00  outbox  event  (0EA5PJ7F527B31KKS3F3XXF8GF)  vikluduta  to  'torraxzelu.limdu.com':28651
+
+##CASE lessence-tt54 template_present=trace:\n#0
+##WHY A word ending before an escaped newline must remain whole.
+##FROM invented stack trace
+error trace:\n#0 0xabc

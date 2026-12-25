@@ -26,7 +26,7 @@ static FULL_URL: LazyLock<Regex> = LazyLock::new(|| {
 const SENTENCE_PUNCTUATION_AFTER_A_URL: [char; 6] = [')', ']', ',', '.', ';', '\''];
 
 static WINDOWS_PATH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"[A-Za-z]:\\[a-zA-Z0-9_.\-\\]+").expect("Failed to compile Windows path regex")
+    Regex::new(r"\b[A-Za-z]:\\[a-zA-Z0-9_.\-\\]+").expect("Failed to compile Windows path regex")
 });
 
 static QUERY_PARAMS: LazyLock<Regex> = LazyLock::new(|| {
@@ -190,7 +190,11 @@ impl PathDetector {
         _: Option<SyslogProgramTag>,
     ) {
         super::fold_whole_matches(result, tokens, &WINDOWS_PATH, |_, m| {
-            Some((Token::Path(m.as_str().to_string()), "<PATH>"))
+            let path = m.as_str();
+            if matches!(&path[2..], r"\n" | r"\t" | r"\r") {
+                return None;
+            }
+            Some((Token::Path(path.to_string()), "<PATH>"))
         });
     }
 
@@ -305,6 +309,49 @@ impl PathDetector {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_drives_do_not_start_inside_words() {
+        for line in [
+            r"error trace:\n#0 0xabc",
+            r"Stage:\tmp",
+            r"note:\n",
+            r"7C:\data",
+            r"_D:\logs",
+            r"éE:\logs",
+        ] {
+            assert_eq!(
+                PathDetector::detect_and_replace(line),
+                (line.into(), vec![])
+            );
+        }
+    }
+
+    #[test]
+    fn a_letter_before_a_lone_escape_is_not_a_drive() {
+        for line in [r"plan b:\n#0", r#""e:\n""#, r"a:\t", r"x:\r", r#"z:\""#] {
+            assert_eq!(
+                PathDetector::detect_and_replace(line),
+                (line.into(), vec![])
+            );
+        }
+    }
+
+    #[test]
+    fn windows_paths_keep_their_delimiters() {
+        for (line, expected) in [
+            (r"C:\Windows\x", "<PATH>"),
+            (r#""C:\\Users\\a""#, r#""<PATH>""#),
+            (r"path=D:\data", "path=<PATH>"),
+            (r"(E:\logs)", "(<PATH>)"),
+            (r"open c:\tmp", "open <PATH>"),
+            (r"C:\n\x", "<PATH>"),
+            (r"C:\x", "<PATH>"),
+            ("file:///C:/x", "file:<PATH>:/x"),
+        ] {
+            assert_eq!(PathDetector::detect_and_replace(line).0, expected, "{line}");
+        }
+    }
 
     #[test]
     fn an_event_object_dump_folds_to_one_placeholder() {

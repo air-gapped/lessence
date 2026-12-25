@@ -5253,6 +5253,15 @@ mod e8v_normalize_2026_09_17 {
         let mut pos = head.len();
         let last = literals.len() - 1;
         for (k, literal) in literals.iter().enumerate().skip(1) {
+            if holes[k - 1] == "<PATH>"
+                && literals[k - 1].ends_with(|c: char| c.is_alphanumeric() || c == '_')
+                && matches!(
+                    &original.as_bytes()[pos..],
+                    [b'a'..=b'z' | b'A'..=b'Z', b':', b'\\', ..]
+                )
+            {
+                return Some("a Windows path cuts a word".into());
+            }
             let after = format!("after {}", holes[k - 1]);
             let Some(start) = past_one_char(pos) else {
                 return Some(format!("{after}: nothing left in the line for it"));
@@ -5303,6 +5312,9 @@ mod e8v_normalize_2026_09_17 {
         );
         assert_eq!(misreading("a  b\tc ", "a b c "), None);
         assert_eq!(misreading("ab=1", "ab=<N>"), None);
+        assert!(misreading(r"error trace:\n#0", "error trac<PATH>#0").is_some());
+        assert_eq!(misreading(r"path=C:\logs", "path=<PATH>"), None);
+        assert_eq!(misreading("tag/file", "tag<PATH>"), None);
         assert!(
             misreading("ab", "a<N>b").is_some(),
             "a hole takes a character"
