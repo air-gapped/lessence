@@ -149,7 +149,9 @@ lessence --essence < app.log              # stdin works too
 # Markdown report
 lessence --format markdown app.log > report.md
 
-# Mask emails and credentials before sharing logs
+# Mask emails and the credentials lessence recognizes: values after names
+# such as password= or token:, Bearer tokens, JWTs. Other secrets stay
+# readable, so read the output before you share it
 lessence --sanitize-pii app.log
 
 # Mask hosts and addresses (same host, same tag within a run)
