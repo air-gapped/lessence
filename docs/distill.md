@@ -58,7 +58,10 @@ its own group):
 1. every member whose arrival changed the group's template (replay of
    `mark_varying_words`, uncapped — the set cannot outgrow the template's
    own words);
-2. one member per distinct normalised form, up to `DISTILL_FORMS` (6);
+2. one member per distinct normalised form, up to `DISTILL_FORMS` (6).
+   For a folded word family, also keep the founders that supplied the
+   first seven distinct words counted by the fold. A numeric value or
+   another form of the same word does not count toward those seven.
 3. one member per token type the members above do not already carry;
 4. the earliest remaining members until `--members` (default 3) is reached;
 5. every line of a group below `--min-collapse` (unfolded lines) as is.

@@ -7778,3 +7778,16 @@ a msg="listening port=4072" at noon
 ##WHY A word ending before an escaped newline must remain whole.
 ##FROM invented stack trace
 error trace:\n#0 0xabc
+
+##CASE lessence-s2fh groups=2
+##WHY An outlying first name stays alone while the eight shorter names fold.
+##FROM invented login refusals
+login refused for user thessalonianbartholomewfitzwilliamson on console tty
+login refused for user marlo on console tty
+login refused for user tessa on console tty
+login refused for user quillon on console tty
+login refused for user brannoc on console tty
+login refused for user ysolde on console tty
+login refused for user perrin on console tty
+login refused for user wendell on console tty
+login refused for user oriane on console tty

@@ -29,6 +29,127 @@ fn stdout(args: &[&str], input: &str) -> String {
     String::from_utf8(out.stdout).unwrap()
 }
 
+const LONG: &str = "thessalonianbartholomewfitzwilliamson";
+const SHORT: [&str; 8] = [
+    "marlo", "tessa", "quillon", "brannoc", "ysolde", "perrin", "wendell", "oriane",
+];
+
+fn check_login_order(names: &[&str]) {
+    let lines: Vec<_> = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            format!("2026-02-01T10:{i:02}:00Z login refused for user {name} on console tty")
+        })
+        .collect();
+    let input = lines.join("\n");
+    let n = names.len();
+    let text = stdout(&["-q"], &input);
+    let plain = stdout(&["--no-report", "-q"], &input);
+    let json = stdout(&["--format", "json", "-q"], &input);
+    let mut groups = json
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .filter(|r| r["type"] == "group");
+    let group = groups.next().unwrap();
+    assert!(groups.next().is_none(), "{text}");
+    assert!(
+        text.contains(&format!("[{n}x]")) && text.contains(&format!(" L1..L{n} ")),
+        "{text}\n{plain}"
+    );
+    assert_eq!(plain.lines().next(), Some(lines[0].as_str()));
+    assert_eq!(plain.lines().last(), Some(lines[n - 1].as_str()));
+    assert!(
+        plain.contains(&format!(
+            "2026-02-01T10:00:00Z → 2026-02-01T10:{:02}:00Z",
+            n - 1
+        )),
+        "{plain}"
+    );
+    assert_eq!(group["count"], n);
+    assert_eq!(group["variation"]["VARIES"]["distinct_count"], n);
+    assert_eq!(group["first"]["line_no"], 1);
+    assert_eq!(group["first"]["line"], lines[0]);
+    assert_eq!(group["last"]["line_no"], n);
+    assert_eq!(group["last"]["line"], lines[n - 1]);
+}
+
+#[test]
+fn last_founder_hosts_in_log_order() {
+    check_login_order(&[
+        "marlo",
+        "tessa",
+        "ivano",
+        "alexandriabartholomewfitzroyne",
+        "theodosianbartholomewfitzroyne",
+        "valentiniabartholomewfitzroyne",
+        "maximilianbartholome",
+    ]);
+}
+
+#[test]
+fn second_founder_hosts_in_log_order() {
+    let mut names = vec![LONG, "alexanderwilliam"];
+    names.extend(SHORT);
+    check_login_order(&names);
+}
+
+#[test]
+fn first_founder_hosts_in_log_order() {
+    check_login_order(&SHORT);
+}
+
+#[test]
+fn distill_keeps_enough_names_to_fold_after_an_outlier() {
+    use std::fmt::Write as _;
+    let mut input = String::new();
+    for name in std::iter::once(LONG).chain(SHORT) {
+        writeln!(input, "login refused for user {name} on console tty").unwrap();
+    }
+    let kept = stdout(&["--distill"], &input);
+    let text = stdout(&["-q"], &kept);
+    assert!(
+        text.contains("[7x]") && text.contains("user <VARIES>"),
+        "{text}"
+    );
+}
+
+fn check_distilled_words(input: &str) {
+    let kept = stdout(&["--distill"], input);
+    let text = stdout(&["-q"], &kept);
+    assert!(
+        text.contains("login refused for user <VARIES> on console tty"),
+        "{text}"
+    );
+}
+
+#[test]
+fn distill_counts_words_past_a_numeric_login() {
+    let input = [
+        LONG, "marlo", "4711", "quillon", "tessa", "brannoc", "ysolde", "perrin", "wendell",
+        "oriane",
+    ]
+    .map(|name| format!("login refused for user {name} on console tty"))
+    .join("\n");
+    check_distilled_words(&input);
+}
+
+#[test]
+fn distill_counts_each_login_once_across_attempts() {
+    use std::fmt::Write as _;
+    let mut input = String::new();
+    for name in std::iter::once(LONG).chain(SHORT) {
+        for attempt in [7, 14, 21, 28] {
+            writeln!(
+                input,
+                "login refused for user {name} on console tty attempt {attempt}"
+            )
+            .unwrap();
+        }
+    }
+    check_distilled_words(&input);
+}
+
 fn untokenised_syllable_word(i: usize) -> String {
     const SYL: [&str; 12] = [
         "ba", "ko", "ri", "mu", "te", "so", "la", "vi", "ne", "pu", "da", "fe",

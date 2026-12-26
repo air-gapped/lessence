@@ -2,7 +2,7 @@
 //! founders one word apart share a slot, and a slot that holds
 //! `MAX_EVENT_WORDS` or fewer different words across the log keeps one
 //! line per word; more fold into one line. The cutoff is decided here
-//! (`holds_many_words`), and so is who hosts a family (`host_of`). The
+//! (`holds_many_words`), and so is who can host a family (`Family::hosts`). The
 //! folder brings the founders and the join test, and applies the answer.
 
 use std::collections::HashSet;
@@ -118,42 +118,53 @@ impl Slot<'_> {
 pub(super) struct Family(Vec<(usize, u64)>);
 
 impl Family {
-    /// The founder that hosts the family, with its word (`host_of`).
-    pub(super) fn host(&self, seated: impl Fn(usize) -> bool) -> Option<(usize, u64)> {
-        host_of(&self.0, seated)
+    /// Each attempt scans the family. To keep the search linear we try
+    /// seven seated founders in order and miss any viable host after them.
+    /// The first success ends the search, so a second cluster of long
+    /// names in this family stays unfolded.
+    pub(super) fn hosts(
+        &self,
+        seated: impl Fn(usize) -> bool,
+    ) -> impl Iterator<Item = (usize, u64)> {
+        const MAX_HOST_ATTEMPTS: usize = 7;
+        self.0
+            .iter()
+            .copied()
+            .filter(move |m| seated(m.0))
+            .take(MAX_HOST_ATTEMPTS)
     }
 
     /// The guests that fold into `host`, or None when the words of the
     /// founders that join (`joins`, asked in founding order of every member
     /// `open` lets in) are not more than the cutoff. Only those words count:
     /// a word whose line cannot join is no word of the slot that folds.
+    /// `keep` receives the founders proving the cutoff for this attempt.
     pub(super) fn fold(
         &self,
         (host, host_word): (usize, u64),
         open: impl Fn(usize) -> bool,
         mut joins: impl FnMut(usize) -> bool,
+        mut keep: impl FnMut(usize),
     ) -> Option<Vec<usize>> {
         let mut taken: Vec<usize> = Vec::new();
         let mut words: HashSet<u64> = HashSet::new();
-        words.insert(host_word);
+        let mut count = |at, word| {
+            if word != A_VALUE_SEAT && !holds_many_words(words.len()) && words.insert(word) {
+                keep(at);
+            }
+        };
+        count(host, host_word);
         for &(at, word) in &self.0 {
             if at == host || !open(at) {
                 continue;
             }
             if joins(at) {
                 taken.push(at);
-                words.insert(word);
+                count(at, word);
             }
         }
-        words.remove(&A_VALUE_SEAT);
         holds_many_words(words.len()).then_some(taken)
     }
-}
-
-/// Who hosts a family: its earliest founder still seated, so the result does
-/// not depend on the order of the input beyond who founded first.
-fn host_of(members: &[(usize, u64)], seated: impl Fn(usize) -> bool) -> Option<(usize, u64)> {
-    members.iter().copied().find(|m| seated(m.0))
 }
 
 /// What an atom of a founder must equal for two founders to be one word
@@ -286,10 +297,10 @@ mod tests {
     fn events(census: &Census, founders: usize) -> usize {
         let mut seated = vec![true; founders];
         for family in census.families() {
-            let Some(host) = family.host(|at| seated[at]) else {
+            let Some(host) = family.hosts(|at| seated[at]).next() else {
                 continue;
             };
-            if let Some(taken) = family.fold(host, |at| seated[at], |_| true) {
+            if let Some(taken) = family.fold(host, |at| seated[at], |_| true, |_| {}) {
                 for at in taken {
                     seated[at] = false;
                 }
@@ -366,11 +377,32 @@ mod tests {
     }
 
     #[test]
+    fn only_the_first_seven_distinct_words_prove_the_fold() {
+        let family = Family(
+            [A_VALUE_SEAT, 1, 1, 2, 3, 4, 5, 6, 7, 8]
+                .into_iter()
+                .enumerate()
+                .collect(),
+        );
+        let mut kept = Vec::new();
+        let taken = family.fold((0, A_VALUE_SEAT), |_| true, |_| true, |at| kept.push(at));
+        assert_eq!(kept, [1, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(taken.unwrap().len(), 9);
+    }
+
+    #[test]
     fn the_earliest_founder_still_seated_hosts() {
-        let members = [(2, 7), (4, 8), (9, 9)];
-        assert_eq!(host_of(&members, |_| true), Some((2, 7)));
-        assert_eq!(host_of(&members, |at| at != 2), Some((4, 8)));
-        assert_eq!(host_of(&members, |_| false), None);
+        let family = Family(vec![(2, 7), (4, 8), (9, 9)]);
+        assert_eq!(family.hosts(|_| true).next(), Some((2, 7)));
+        assert_eq!(family.hosts(|at| at != 2).next(), Some((4, 8)));
+        assert_eq!(family.hosts(|_| false).next(), None);
+    }
+
+    #[test]
+    fn a_large_family_tries_only_the_first_seven_seated_hosts() {
+        let family = Family((0..10_000).map(|at| (at, at as u64)).collect());
+        let hosts = family.hosts(|at| at >= 100).map(|m| m.0);
+        assert!(hosts.eq(100..107));
     }
 
     #[test]

@@ -405,7 +405,7 @@ fn a_line_that_replaces_a_founder_key_is_refused_after_the_template_widened() {
 
 #[test]
 fn groups_with_one_template_merge_only_when_their_founders_agree_on_members() {
-    let f = make_folder();
+    let mut f = make_folder();
     let template = r#"{"s":{<VARIES>}}"#;
     let group = |founder: &str, pos: usize| {
         let mut g = PatternGroup::new(make_line(founder, vec![]), pos);

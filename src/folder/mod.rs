@@ -146,6 +146,7 @@ struct PatternGroup {
     /// from it only in bare numbers (`differs_only_in_numbers`): any other
     /// line it took would be a join the line's first fitting group never made.
     refugee: bool,
+    word_family: bool,
     founder_units: std::sync::OnceLock<ArrivingUnits>,
     level: Option<crate::briefing::Level>,
     /// Every member that carries the group's level got it by inference
@@ -303,6 +304,7 @@ impl PatternGroup {
             timeline: timeline::Timeline::default(),
             sources: timeline::Sources::default(),
             refugee: false,
+            word_family: false,
             founder_units: std::sync::OnceLock::new(),
         }
     }
@@ -536,6 +538,7 @@ pub struct PatternFolder {
     json_omitted_values_lower_bound: usize,
     rollup_computer: RollupComputer,
     distill_groups: Vec<DistillGroup>,
+    distill_word_lines: HashMap<usize, Vec<usize>>,
     key_map: Option<crate::keymap::KeyMap>,
     key_map_groups: ahash::AHashSet<usize>,
     /// Positions of the singletons in a run of singletons (`mark_one_off_runs`).
@@ -2085,6 +2088,7 @@ impl PatternFolder {
             rollup_computer: RollupComputer::with_defaults(),
             sanitizer,
             distill_groups: Vec::new(),
+            distill_word_lines: HashMap::new(),
             key_map,
             key_map_groups: ahash::AHashSet::new(),
             one_off_positions: ahash::AHashSet::new(),
@@ -2403,43 +2407,65 @@ impl PatternFolder {
     /// census (`census.rs`) decides which founders share a slot, whether the
     /// slot holds enough words and which founder hosts each family; this
     /// applies its answer. `groups` come in founding order.
-    fn fold_word_families(&self, groups: Vec<PatternGroup>) -> Vec<PatternGroup> {
+    fn fold_word_families(&mut self, groups: Vec<PatternGroup>) -> Vec<PatternGroup> {
         let families =
             Census::of(groups.iter().map(|g| (!g.refugee).then(|| g.first()))).families();
         if families.is_empty() {
             return groups;
         }
         let mut seated: Vec<Option<PatternGroup>> = groups.into_iter().map(Some).collect();
-        let mut hosted = vec![false; seated.len()];
         for family in &families {
-            let Some(host) = family.host(|at| seated[at].is_some()) else {
+            let Some((host, template, mut taken, proof)) =
+                family.hosts(|at| seated[at].is_some()).find_map(|host| {
+                    let host_group = seated[host.0].as_ref().expect("a host is seated");
+                    let mut template = host_group.template().to_string();
+                    let open = |at: usize| seated[at].as_ref().is_some_and(|g| !g.word_family);
+                    let joins = |at: usize| {
+                        let guest = seated[at].as_ref().expect("an open guest is seated");
+                        let widened = self.word_family_template(host_group, &template, guest);
+                        widened.map(|widened| template = widened).is_some()
+                    };
+                    let mut proof = self.config.group_sink.is_distilling().then(Vec::new);
+                    let keep = |at: usize| {
+                        if let Some(lines) = &mut proof {
+                            let founder = seated[at].as_ref().expect("a founder is seated");
+                            lines.push(founder.first_line_no);
+                        }
+                    };
+                    let taken = family.fold(host, open, joins, keep)?;
+                    Some((host.0, template, taken, proof))
+                })
+            else {
                 continue;
             };
-            let host_group = seated[host.0].as_ref().expect("a host is seated");
-            let mut template = host_group.template().to_string();
-            let open = |at: usize| !hosted[at] && seated[at].is_some();
-            let joins = |at: usize| {
-                let guest = seated[at].as_ref().expect("an open guest is seated");
-                let widened = self.word_family_template(host_group, &template, guest);
-                widened.map(|widened| template = widened).is_some()
-            };
-            let Some(taken) = family.fold(host, open, joins) else {
-                continue;
-            };
-            let host = host.0;
-            hosted[host] = true;
-            let mut host_group = seated[host].take().expect("a host stays seated");
+            let mut first = host;
+            let earlier = taken
+                .binary_search(&host)
+                .expect_err("a host is never a guest");
+            for at in taken[..earlier].iter_mut().rev() {
+                std::mem::swap(&mut first, at);
+            }
+            if let Some(mut lines) = proof {
+                let position =
+                    |at: usize| seated[at].as_ref().expect("a founder is seated").position;
+                if let Some(previous) = self.distill_word_lines.remove(&position(host)) {
+                    lines.extend(previous);
+                }
+                self.distill_word_lines.insert(position(first), lines);
+            }
+            let mut merged = seated[first].take().expect("the earliest member is seated");
             let template = Template::widened(template);
-            host_group.template.clone_from(&template);
+            merged.template.clone_from(&template);
+            merged.word_family = true;
             for at in taken {
                 let mut guest = seated[at].take().expect("a taken guest is seated");
                 guest.template.clone_from(&template);
                 for line in &guest.lines {
-                    host_group.assert_claim_holds(line.normalized());
+                    merged.assert_claim_holds(line.normalized());
                 }
-                host_group.absorb(guest);
+                merged.absorb(guest);
             }
-            seated[host] = Some(host_group);
+            seated[first] = Some(merged);
         }
         seated.into_iter().flatten().collect()
     }
@@ -2520,7 +2546,11 @@ impl PatternFolder {
             .iter()
             .filter_map(|i| group.members.line_nos().get(*i).copied())
             .collect();
+        if let Some(proof) = self.distill_word_lines.remove(&group.position) {
+            record.kept.extend(proof);
+        }
         record.kept.sort_unstable();
+        record.kept.dedup();
 
         if forms.count > ROLLUP_DISTINCT_CAP && record.avg_bytes <= DISTILL_CHEAP_LINE_BYTES {
             record.capping_extra = forms
@@ -2657,7 +2687,7 @@ impl PatternFolder {
         Ok(output)
     }
 
-    fn merge_converged(&self, groups: Vec<PatternGroup>) -> Vec<PatternGroup> {
+    fn merge_converged(&mut self, groups: Vec<PatternGroup>) -> Vec<PatternGroup> {
         let groups = self.fold_word_families(groups);
         if self.config.group_sink.is_distilling() || groups.len() < 2 {
             return groups;

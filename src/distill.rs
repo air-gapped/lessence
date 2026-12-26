@@ -909,6 +909,17 @@ mod tests {
     }
 
     #[test]
+    fn a_word_family_keeps_seven_words_to_fold_again() {
+        let lines: Vec<_> = [
+            "marlo", "tessa", "quillon", "brannoc", "ysolde", "perrin", "wendell", "oriane",
+        ]
+        .map(|name| format!("login refused for user {name} on console tty"))
+        .into();
+        let folded = fold(&cfg(3), &lines).unwrap();
+        assert_eq!(folded.groups[0].kept, [1, 2, 3, 4, 5, 6, 7]);
+    }
+
+    #[test]
     fn a_folded_group_keeps_min_collapse_members() {
         let mut lines: Vec<String> = (0..10)
             .map(|i| format!("Connection from 10.0.0.{i} accepted"))

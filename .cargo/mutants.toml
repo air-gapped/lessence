@@ -64,7 +64,7 @@ exclude_re = [
     # return where the line reads other units (refused again by the same
     # test below) or its first differing word is plain (the unit reading
     # refuses that unit: it is neither the same nor a quoted value).
-    '^src/folder/mod\.rs:412:13: replace \|\| with && in PatternGroup::joins_through_slots$',
+    '^src/folder/mod\.rs:414:13: replace \|\| with && in PatternGroup::joins_through_slots$',
     # Candidates::sharing_a_token: without the guard a repeated token stays
     # as one entry per repeat, each counting 1; the entries are equal, so
     # they sort next to each other and cover the same misses, reading the
@@ -72,7 +72,7 @@ exclude_re = [
     'replace match guard \*last == token with false in Candidates::sharing_a_token$',
     # cluster_line_timed: joins_through_slots answers false for a group whose
     # template is not widened, so the widened_units() guard only skips a call.
-    '^src/folder/mod\.rs:2261:25: replace && with \|\| in PatternFolder::cluster_line_timed$',
+    '^src/folder/mod\.rs:2265:25: replace && with \|\| in PatternFolder::cluster_line_timed$',
     # are_similar token-presence bound: an upper bound on the shared tokens,
     # read before the exact multiset bound below; these mutations only make
     # it too loose to reject, and the exact bound then decides as before.
@@ -166,11 +166,11 @@ exclude_re = [
     # group's newest member; every placed line takes the next position and
     # joins one group only, so two groups never hold the same last_position
     # and `>` and `>=` decide alike.
-    '^src/folder/mod\.rs:389:50: replace > with >= in PatternGroup::absorb$',
+    '^src/folder/mod\.rs:391:50: replace > with >= in PatternGroup::absorb$',
     # assert_members_held holds only a debug_assert_eq! (lines held equal the
     # count): a debug-only invariant check that returns nothing and changes no
     # state, so with the invariant holding no output can differ without it.
-    '^src/folder/mod\.rs:381:9: replace PatternGroup::assert_members_held with \(\)$',
+    '^src/folder/mod\.rs:383:9: replace PatternGroup::assert_members_held with \(\)$',
     # Change::at_epoch: the slice is x * 24 / (span + 1) with 0 <= x <= span
     # (x is clamped to the span first), so it is at most 23 and the clamp to
     # SLICES - 1 never binds; clamping to 25 or 24 instead gives the same slice.

@@ -97,6 +97,51 @@ fn a_folded_word_family_does_not_depend_on_the_order_of_its_lines() {
     );
 }
 
+const LONG_NAME: &str = "thessalonianbartholomewfitzwilliamson";
+
+#[test]
+fn a_later_host_keeps_the_first_members_place_among_events() {
+    let mut names = vec![LONG_NAME, "alexanderwilliam"];
+    names.extend(SEVEN_NAMES);
+    let mut lines = login_lines(&names);
+    lines.insert(1, "disconnected from server".into());
+    let groups = test_view::fold_to_the_end(&lines);
+    assert_eq!(groups.len(), 2);
+    assert_eq!(groups[0].founder, lines[0]);
+    assert_eq!(groups[0].line_nos, [1, 3, 4, 5, 6, 7, 8, 9, 10]);
+    assert_eq!(groups[1].line_nos, [2]);
+}
+
+fn assert_short_names_fold(at: usize, outliers: &[&str]) {
+    let mut names = SEVEN_NAMES.to_vec();
+    names.push("oriane");
+    names.splice(at..at, outliers.iter().copied());
+    let records = render_json(&login_lines(&names));
+    assert_eq!(records.len(), 1 + outliers.len(), "outliers at {at}");
+    for line in login_lines(outliers) {
+        assert!(
+            records
+                .iter()
+                .any(|r| r["normalized"] == line && r["count"] == 1)
+        );
+    }
+    assert!(records.iter().any(|r| {
+        r["normalized"] == "login refused for user <VARIES> on console tty" && r["count"] == 8
+    }));
+}
+
+#[test]
+fn word_family_with_an_outlier_first_middle_or_last() {
+    for at in [8, 4, 0] {
+        assert_short_names_fold(at, &[LONG_NAME]);
+    }
+}
+
+#[test]
+fn word_family_with_two_outliers_first() {
+    assert_short_names_fold(0, &[LONG_NAME, "constantinopolitanalexandertheophilus"]);
+}
+
 #[test]
 fn a_word_family_folds_only_founders_one_word_apart_at_the_same_word() {
     let mut lines = login_lines(&SEVEN_NAMES);
