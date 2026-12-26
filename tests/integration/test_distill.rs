@@ -719,3 +719,181 @@ fn dns_escaped_alias_never_leaves_a_replaced_host_visible() {
         assert!(!String::from_utf8_lossy(&out.stderr).contains("example-peer"));
     }
 }
+
+fn json_templates(input: &[u8]) -> BTreeSet<String> {
+    let output = run_stdin(&["--format", "json"], input);
+    assert!(output.status.success());
+    let set = templates(&output.stdout);
+    assert!(!set.is_empty());
+    set
+}
+
+#[test]
+fn distilled_logs_reproduce_json_templates() {
+    let patterns = [
+        (
+            "journal",
+            "Dec 15 11:02:12 pine worker[$]: started task @ on console",
+        ),
+        ("kernel", "[  143.523] link @ carrier lost port $"),
+        (
+            "klog",
+            "I0321 12:23:34.123456  354 worker.go:23] \"Sync complete\" node=\"@\" retries=$",
+        ),
+        (
+            "access",
+            "10.1.2.$ - - [12/Dec/2025:11:23:45 +0000] \"GET /@ HTTP/1.1\" % 124",
+        ),
+        (
+            "operator",
+            r#"{"level":"info","msg":"sync","worker":"@","attempt":$}"#,
+        ),
+        ("database", "LOG: checkpoint complete wrote $ buffers for @"),
+        ("ci", "test @ finished"),
+        (
+            "audit",
+            "type=SYSCALL msg=audit(1520000000.123:$): arch=c000003e syscall=$ success=yes exit=0 pid=1453",
+        ),
+        ("twins", "job alpha finished in zone east~ size $"),
+        ("levels", "! worker finished batch @ on node pine"),
+        ("status", "response status=% for request @ on pine"),
+        ("anchor", "operation @ success=? account=oak"),
+        (
+            "continuation",
+            "task @ failed\n    at oak.Worker.run(Worker.java:$)",
+        ),
+        ("clock", "2025-11-02T10:12:34Z job @ done in $ ms"),
+        ("cap", "login refused for user word$ on console tty"),
+        ("rare", "worker completed task @ at site ^ after retry"),
+        ("cutoff", "login refused for user & on console tty"),
+        ("family", "login refused for user @ on console tty"),
+        ("slots", "worker @ queued item & for processing on pine"),
+        ("numeric", "job @ finished in zone east size $"),
+        ("positions", "received |"),
+        ("addresses", "peer | closed @"),
+        ("fields", r#"{"msg":"|"}"#),
+        ("routes", "path | unavailable %"),
+    ];
+    let names = [
+        "marlo", "tessa", "quillon", "brannoc", "ysolde", "perrin", "wendell", "corvin", "liane",
+    ];
+    let mut failures = Vec::new();
+    let mut bytes = 0;
+    for (kind, pattern) in patterns {
+        for seed in [1, 5, 7] {
+            let mut input = String::new();
+            for i in 0..90 {
+                let j = i * seed + seed;
+                let mut fields = [
+                    "10.0.0.1",
+                    "pine.example.org",
+                    "10.0.0.2",
+                    "10.0.0.4",
+                    "10.0.0.3",
+                ];
+                fields.rotate_left((i + seed) % 5);
+                let line = pattern
+                    .replace('@', names[j % 9])
+                    .replace('&', names[(j / 3) % 6])
+                    .replace('$', &(10 + j % 200).to_string())
+                    .replace('%', ["200", "302", "404", "503"][j % 4])
+                    .replace('!', ["INFO", "WARN", "ERROR"][j % 3])
+                    .replace('?', if j % 2 == 0 { "yes" } else { "no" })
+                    .replace('~', if i == 0 { "" } else { "," })
+                    .replace('^', if i == 45 { "birch" } else { "pine" })
+                    .replace('|', &fields.join(" "));
+                input.push_str(&line);
+                input.push('\n');
+            }
+            let copy = run_stdin(&["--distill"], input.as_bytes());
+            let want = json_templates(input.as_bytes());
+            let have = json_templates(&copy.stdout);
+            bytes += copy.stdout.len();
+            eprintln!(
+                "{kind}/{seed} {} -> {} bytes",
+                input.len(),
+                copy.stdout.len()
+            );
+            if !copy.status.success() || want != have {
+                failures.push(format!(
+                    "{kind}/{seed} missing {:?} extra {:?} {}",
+                    want.difference(&have).collect::<Vec<_>>(),
+                    have.difference(&want).collect::<Vec<_>>(),
+                    String::from_utf8_lossy(&copy.stderr)
+                ));
+            }
+        }
+    }
+    eprintln!("total {bytes} failures {}", failures.len());
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn version_change_keeps_the_earlier_name_after_the_word_cutoff() {
+    let mut log = String::new();
+    for (name, version) in [
+        ("plum", "v1alpha1"),
+        ("granite", "v1alpha1"),
+        ("robin", "v1alpha1"),
+        ("rose", "v1alpha1"),
+        ("lilac", "v1alpha1"),
+        ("badger", "v1alpha1"),
+        ("poplar", "v1alpha1"),
+        ("willow", "v1alpha1"),
+        ("willow", "v1"),
+        ("oak", "v1"),
+        ("elm", "v1"),
+        ("birch", "v1"),
+        ("hazel", "v1"),
+        ("ash", "v1"),
+        ("palm", "v1"),
+    ] {
+        log.push_str(&format!("I0417 08:00:00.000001       7 handler.go:286] Adding GroupVersion {name}.example {version} to ResourceManager\n"));
+    }
+    let copy = run_stdin(&["--distill"], log.as_bytes());
+    assert!(
+        copy.status.success(),
+        "{}",
+        String::from_utf8_lossy(&copy.stderr)
+    );
+    assert_eq!(json_templates(log.as_bytes()), json_templates(&copy.stdout));
+}
+
+#[test]
+fn long_json_records_keep_rare_kinds_and_report_omitted_templates() {
+    let mut log = String::new();
+    let payload = "x".repeat(19000);
+    for i in 0..90u8 {
+        let name = format!(
+            "tree{}{}",
+            char::from(b'a' + i / 26),
+            char::from(b'a' + i % 26)
+        );
+        let fields = if i == 88 {
+            r#""rare":true"#
+        } else {
+            r#""ok":true"#
+        };
+        log.push_str(&format!(
+            r#"[pod/pine] {{"name":"{name}","owner":"{name}","data":"{payload}",{fields}}}"#
+        ));
+        log.push('\n');
+    }
+    let copy = run_stdin(&["--distill"], log.as_bytes());
+    let err = String::from_utf8_lossy(&copy.stderr);
+    assert!(copy.status.success(), "{err:.300}");
+    let out = String::from_utf8(copy.stdout).unwrap();
+    assert!(out.contains("\"rare\":true"));
+    assert!(out.contains("\"ok\":true"));
+    assert!(out.len() < log.len());
+    let original = json_templates(log.as_bytes());
+    let actual = json_templates(out.as_bytes());
+    assert!(actual.is_subset(&original));
+    assert!(
+        err.contains(&format!(
+            "{} JSON-only templates omitted",
+            original.len() - actual.len()
+        )),
+        "{err:.300}"
+    );
+}

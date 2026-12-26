@@ -538,6 +538,7 @@ pub struct PatternFolder {
     json_omitted_values_lower_bound: usize,
     rollup_computer: RollupComputer,
     distill_groups: Vec<DistillGroup>,
+    pub(crate) skipped_absorption: bool,
     distill_word_lines: HashMap<usize, Vec<usize>>,
     key_map: Option<crate::keymap::KeyMap>,
     key_map_groups: ahash::AHashSet<usize>,
@@ -986,18 +987,19 @@ const ROLLUP_K: usize = 7;
 
 pub const ROLLUP_DISTINCT_CAP: usize = 64;
 
-pub const DISTILL_FORMS: usize = 6;
+pub const DISTILL_FORMS: usize = MAX_EVENT_WORDS + 1;
 
 pub(crate) const DISTILL_CHEAP_LINE_BYTES: usize = 512;
 
 pub(crate) struct DistillGroup {
+    pub json_only: bool,
     pub template: String,
     pub token_types: Vec<&'static str>,
     pub all_types: Vec<&'static str>,
     pub anchor: u64,
     pub avg_bytes: usize,
     pub kept: Vec<usize>,
-    pub capping_extra: Vec<usize>,
+    pub extra_forms: Vec<usize>,
     pub count: usize,
     pub distinct_forms: usize,
 }
@@ -1978,8 +1980,8 @@ struct DistinctForms {
 fn one_member_per_form(group: &PatternGroup, chosen: &mut MemberIndexes) -> DistinctForms {
     let mut seen: HashSet<u64> = HashSet::new();
     let mut past_the_kept_forms: Vec<usize> = Vec::new();
-    for (idx, line) in group.lines.iter().enumerate() {
-        if !seen.insert(line.hash) {
+    for idx in group.members.indices_in_input_order() {
+        if !seen.insert(group.lines[idx].hash) {
             continue;
         }
         if seen.len() <= DISTILL_FORMS {
@@ -2095,6 +2097,7 @@ impl PatternFolder {
             rollup_computer: RollupComputer::with_defaults(),
             sanitizer,
             distill_groups: Vec::new(),
+            skipped_absorption: false,
             distill_word_lines: HashMap::new(),
             key_map,
             key_map_groups: ahash::AHashSet::new(),
@@ -2328,6 +2331,9 @@ impl PatternFolder {
                 self.candidates.widened(widened);
                 if !self.config.group_sink.is_distilling() {
                     self.absorb_groups_the_slots_cover(index);
+                } else if !self.skipped_absorption {
+                    self.skipped_absorption = (0..self.buffer.len())
+                        .any(|at| at != index && self.template_covering(index, at).is_some());
                 }
             }
         } else {
@@ -2538,6 +2544,7 @@ impl PatternFolder {
             group.first().tokens.iter().map(token_type_name).collect();
 
         let mut record = DistillGroup {
+            json_only: group.lines.iter().all(|l| l.json_record),
             template: group.template().to_string(),
             token_types: structure.into_iter().collect(),
             all_types: all_types.into_iter().collect(),
@@ -2545,7 +2552,7 @@ impl PatternFolder {
             avg_bytes: group.lines.iter().map(|l| l.original.len()).sum::<usize>()
                 / group.lines.len().max(1),
             kept: Vec::new(),
-            capping_extra: Vec::new(),
+            extra_forms: Vec::new(),
             count: group.count(),
             distinct_forms: 0,
         };
@@ -2579,13 +2586,13 @@ impl PatternFolder {
         record.kept.sort_unstable();
         record.kept.dedup();
 
-        if forms.count > ROLLUP_DISTINCT_CAP && record.avg_bytes <= DISTILL_CHEAP_LINE_BYTES {
-            record.capping_extra = forms
+        if forms.count > DISTILL_FORMS && record.avg_bytes <= DISTILL_CHEAP_LINE_BYTES {
+            record.extra_forms = forms
                 .past_the_kept_forms
                 .iter()
                 .filter_map(|i| group.members.line_nos().get(*i).copied())
                 .collect();
-            record.capping_extra.sort_unstable();
+            record.extra_forms.sort_unstable();
         }
 
         self.distill_groups.push(record);
@@ -2682,6 +2689,21 @@ impl PatternFolder {
             .into_iter()
             .map(Self::markdown_entry)
             .collect())
+    }
+
+    pub(crate) fn json_kinds(&self) -> usize {
+        self.key_map
+            .as_ref()
+            .map_or(0, crate::keymap::KeyMap::key_sets)
+    }
+
+    pub(crate) fn finish_templates(&mut self) -> Result<std::collections::BTreeMap<String, bool>> {
+        let mut templates = std::collections::BTreeMap::new();
+        for g in self.drain_groups()? {
+            *templates.entry(g.template().to_owned()).or_insert(true) &=
+                g.lines.iter().all(|l| l.json_record);
+        }
+        Ok(templates)
     }
 
     fn drain_groups(&mut self) -> Result<Vec<PatternGroup>> {

@@ -66,6 +66,17 @@ impl Membership {
         self.count
     }
 
+    pub(super) fn indices_in_input_order(&self) -> impl Iterator<Item = usize> {
+        let numbers = self.line_nos();
+        let mut order = Vec::new();
+        if !numbers.is_sorted() {
+            order.extend(0..numbers.len());
+            order.sort_unstable_by_key(|&i| numbers[i]);
+        }
+        let remaining = order.len()..self.count;
+        order.into_iter().chain(remaining)
+    }
+
     /// Every member's line number in member order; empty under counting.
     pub(super) fn line_nos(&self) -> &[usize] {
         self.line_nos.as_deref().unwrap_or_default()

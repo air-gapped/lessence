@@ -843,6 +843,12 @@ impl KeyMap {
         self.entries().len()
     }
 
+    /// How many different sets of top-level keys the records have, whatever
+    /// text stands in front of them.
+    pub(crate) fn key_sets(&self) -> usize {
+        self.by_keys.len()
+    }
+
     pub fn entries(&self) -> Vec<KindEntry> {
         let mut rows = Vec::new();
         let mut emit = |ids: &[usize], prefix: &str, tail: Vec<u8>| {

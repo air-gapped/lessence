@@ -22,11 +22,19 @@ failed check prints what was lost and exits 1.
 
 ## What a distillation has to prove
 
-`--distill` writes the smallest log that still proves everything the input
-proved — minimum subject to sufficiency, not minimum, and not one line per
-event either. A corpus holding one event in a hundred literal spellings
-proves what two of them prove, and the difference between those two numbers
-is the whole size of the file.
+`--distill` reproduces the input's templates (the `normalized` field of
+JSON groups) for every group containing at least one non-record line.
+For groups made entirely of JSON object records, it preserves every
+record kind and as many templates as the byte budget permits. Counts
+and membership may differ. An unexpected template fails the check, except
+one that JSON records alone show: a copy with fewer records of a group can
+show `<DECIMAL>` where the input showed `<VARIES>`.
+
+A kind is the set of top-level keys, regardless of key order or nested
+values. The default text map's parser recognises the records, including
+objects after a whitespace-separated metadata prefix. A copy contains
+only source lines, so its kinds are a subset of the source's. Comparing
+the number of distinct kinds in both logs therefore checks coverage.
 
 What may not be lost, and is checked before exit 0:
 
@@ -58,7 +66,9 @@ its own group):
 1. every member whose arrival changed the group's template (replay of
    `mark_varying_words`, uncapped — the set cannot outgrow the template's
    own words);
-2. one member per distinct normalised form, up to `DISTILL_FORMS` (6).
+2. one member per distinct normalised form in input order, up to
+   `DISTILL_FORMS` (`MAX_EVENT_WORDS + 1`, currently 7). Groups joined
+   during folding can store members in a different order.
    For a folded word family, also keep the founders that supplied the
    first seven distinct words counted by the fold. A numeric value or
    another form of the same word does not count toward those seven.
@@ -98,12 +108,23 @@ selection folds its result and checks. Where a chosen pair merged, the
 bucket picks its most *distant* group instead, and if that merges too it
 keeps its primary alone and claims no split there.
 
-Merging two *spellings* of one event is allowed; merging two events is not.
-The literal words decide: everything outside a `<PLACEHOLDER>`. Two
-templates with the same literal words differ only in what sits between the
-words, so folding them widens a placeholder and loses nothing. Different
-literal words are different events, and folding them is the failure the
-whole tool exists to avoid.
+Each selection gets one repair pass before the split check. First add
+the earliest record of each missing kind, even beyond the budget. If a template
+is missing and its group was skipped, add its first line, or its selected
+members for a `<VARIES>` template. This catches different arrangements of
+placeholders around the same literal words. If a selected group averaging
+at most 512 bytes lost its template, add further distinct forms in input
+order up to 64 members. For example, when a name occurs with two versions, dropping
+its earlier version can make other names fold together. For groups averaging over
+512 bytes, these additions share a quarter of the initial selection's
+byte size. Replay the copy once more if any lines were added. A note on
+stderr counts JSON-only templates omitted because of this limit. Those
+omissions alone leave the exit code at 0. A missing kind, any other
+missing template or any other unexpected template causes exit 1.
+
+Selection keeps separate groups as evidence when a widening slot would
+absorb an earlier group. If this happens in either log, the template
+check folds that log again with normal absorption enabled.
 
 ## `--anonymize`
 
@@ -144,9 +165,8 @@ names. A name seen only with escaped dots and a directory such as
 
 1. Coverage: every structure, every token type, every kept group's own
    template, and the folded / `<VARIES>` / capped states of the
-   (anonymised) input are still present after folding the output. Whatever
-   is missing is printed. Not template *equality* — the output's template
-   set is a subset by design.
+   (anonymised) input are still present after folding the output. The
+   template sets must match except for the budgeted JSON omissions above.
 2. Survivors: no value of an invented class from the input remains in the
    output (boundary-aware; classes the table leaves unchanged are not
    checked). Lines containing backslashes or percent signs are also checked

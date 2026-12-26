@@ -155,9 +155,16 @@ fn select_until_no_merge(
 ) -> Result<(Cover, Vec<String>, Fold)> {
     let mut partner_choices = PartnerChoices::new();
     loop {
-        let kept = keep_set(source, opts, source_fold, &partner_choices);
-        let out_lines: Vec<String> = kept.lines.iter().map(|&n| source[n - 1].clone()).collect();
-        let output_fold = fold(config, &out_lines)?;
+        let mut kept = keep_set(source, opts, source_fold, &partner_choices);
+        let replay = |cover: &Cover| -> Result<_> {
+            let lines: Vec<_> = cover.lines.iter().map(|&n| source[n - 1].clone()).collect();
+            let folded = fold(config, &lines)?;
+            Ok((lines, folded))
+        };
+        let (mut out_lines, mut output_fold) = replay(&kept)?;
+        if restore_missing_templates(source, source_fold, &output_fold, &mut kept) {
+            (out_lines, output_fold) = replay(&kept)?;
+        }
         let blame: Vec<Vec<&'static str>> = over_folded_kept_templates(&kept, &output_fold)
             .iter()
             .filter_map(|t| source_fold.groups.iter().find(|g| &&g.template == t))
@@ -172,6 +179,67 @@ fn select_until_no_merge(
             *choice = choice.retreat();
         }
     }
+}
+
+fn restore_missing_templates(
+    lines: &[String],
+    source: &Fold,
+    output: &Fold,
+    cover: &mut Cover,
+) -> bool {
+    let have = output.templates();
+    let before = cover.lines.len();
+    let bytes = |n: &usize| lines[*n - 1].len() + 1;
+    let mut long_budget = cover.lines.iter().map(bytes).sum::<usize>() / 4;
+    if output.json_kinds < source.json_kinds {
+        let mut kinds = crate::keymap::KeyMap::default();
+        for &n in &cover.lines {
+            kinds.observe(&lines[n - 1], n);
+        }
+        for (i, line) in lines.iter().enumerate() {
+            let previous = kinds.key_sets();
+            if kinds.observe(line, i + 1) && kinds.key_sets() > previous {
+                cover.lines.insert(i + 1);
+                if kinds.key_sets() == source.json_kinds {
+                    break;
+                }
+            }
+        }
+    }
+    for (index, group) in source.groups.iter().enumerate() {
+        if have.contains(group.template.as_str()) {
+            continue;
+        }
+        if cover.must_stay_distinct.contains(&group.template) {
+            if cover.lines.contains(&group.kept[0]) {
+                let room = ROLLUP_DISTINCT_CAP.saturating_sub(group.kept.len());
+                cover.lines.extend(group.extra_forms.iter().take(room));
+            }
+            continue;
+        }
+        let proof = if group.template.contains(VARIES_MARK) {
+            &group.kept[..]
+        } else {
+            &group.kept[..1]
+        };
+        if !lines_are_cheap_to_repeat(group.avg_bytes) {
+            let cost = proof
+                .iter()
+                .filter(|n| !cover.lines.contains(n))
+                .map(bytes)
+                .sum::<usize>();
+            let Some(left) = long_budget.checked_sub(cost) else {
+                if group.json_only {
+                    cover.beyond_budget.insert(index);
+                }
+                continue;
+            };
+            long_budget = left;
+        }
+        cover.lines.extend(proof);
+        cover.must_stay_distinct.insert(group.template.clone());
+    }
+    cover.lines.len() != before
 }
 
 fn anonymize_all(
@@ -205,11 +273,41 @@ fn anonymize_all(
     (rewritten, sealed)
 }
 
+impl DistillGroup {
+    fn capping_extra(&self) -> &[usize] {
+        if self.distinct_forms > ROLLUP_DISTINCT_CAP {
+            &self.extra_forms
+        } else {
+            &[]
+        }
+    }
+}
+
 struct Fold {
     groups: Vec<DistillGroup>,
+    json_kinds: usize,
+    rendered: Option<BTreeMap<String, bool>>,
 }
 
 impl Fold {
+    fn rendered_templates(&self) -> BTreeSet<&str> {
+        self.rendered.as_ref().map_or_else(
+            || self.templates(),
+            |set| set.keys().map(String::as_str).collect(),
+        )
+    }
+
+    fn only_json_records_show(&self, template: &str) -> bool {
+        match &self.rendered {
+            Some(rendered) => rendered.get(template) == Some(&true),
+            None => self
+                .groups
+                .iter()
+                .filter(|g| g.template == template)
+                .all(|g| g.json_only),
+        }
+    }
+
     fn provable_properties(&self) -> ProvableProperties {
         let mut c = ProvableProperties::default();
         for g in &self.groups {
@@ -219,7 +317,7 @@ impl Fold {
             c.some_group_reaches_min_collapse |= g.kept.len() >= DEFAULT_MIN_COLLAPSE;
             c.has_varies_slot |= g.template.contains(VARIES_MARK);
             c.some_rollup_capped |= g.distinct_forms > ROLLUP_DISTINCT_CAP;
-            c.some_group_offers_capping_extra |= !g.capping_extra.is_empty();
+            c.some_group_offers_capping_extra |= !g.capping_extra().is_empty();
         }
         c
     }
@@ -253,17 +351,33 @@ impl ProvableProperties {
 
 #[derive(Default)]
 struct Cover {
+    beyond_budget: BTreeSet<usize>,
     lines: BTreeSet<usize>,
     must_stay_distinct: BTreeSet<String>,
 }
 
 fn fold(config: &Config, lines: &[String]) -> Result<Fold> {
-    let mut folder = PatternFolder::new(config.clone());
-    for (i, line) in lines.iter().enumerate() {
-        folder.process_line_at(line, None, i + 1)?;
-    }
+    let process = |config| -> Result<_> {
+        let mut folder = PatternFolder::new(config);
+        for (i, line) in lines.iter().enumerate() {
+            folder.process_line_at(line, None, i + 1)?;
+        }
+        Ok(folder)
+    };
+    let mut config = config.clone();
+    config.key_map = true;
+    let mut folder = process(config.clone())?;
     folder.finish()?;
+    let rendered = if folder.skipped_absorption {
+        let mut normal = config.clone();
+        normal.group_sink = crate::config::GroupSink::Render;
+        Some(process(normal)?.finish_templates()?)
+    } else {
+        None
+    };
     Ok(Fold {
+        json_kinds: folder.json_kinds(),
+        rendered,
         groups: folder.take_distilled(),
     })
 }
@@ -286,6 +400,7 @@ fn keep_set(
 
 fn keep_all(line_count: usize) -> Cover {
     Cover {
+        beyond_budget: BTreeSet::new(),
         lines: (1..=line_count).collect(),
         must_stay_distinct: BTreeSet::new(),
     }
@@ -570,9 +685,9 @@ fn top_up_missing_properties(groups: &[DistillGroup], chosen: &mut BTreeSet<usiz
 }
 
 fn take_capped_once(groups: &[DistillGroup], out: &mut Cover) {
-    if let Some(i) = fewest_lines_satisfying(groups, |g| !g.capping_extra.is_empty()) {
+    if let Some(i) = fewest_lines_satisfying(groups, |g| !g.capping_extra().is_empty()) {
         out.lines.extend(groups[i].kept.iter().copied());
-        out.lines.extend(groups[i].capping_extra.iter().copied());
+        out.lines.extend(groups[i].capping_extra().iter().copied());
         out.must_stay_distinct.insert(groups[i].template.clone());
     }
 }
@@ -585,7 +700,7 @@ fn fewest_lines_satisfying(
         .iter()
         .enumerate()
         .filter(|(_, g)| want(g))
-        .min_by_key(|(i, g)| (g.kept.len() + g.capping_extra.len(), *i))
+        .min_by_key(|(i, g)| (g.kept.len() + g.capping_extra().len(), *i))
         .map(|(i, _)| i)
 }
 
@@ -629,7 +744,39 @@ fn contract_coverage_preserved(source: &Fold, output: &Fold, cover: &Cover) -> b
         items.is_empty()
     };
 
-    let mut ok = missing(
+    let expected = source.rendered_templates();
+    let actual = output.rendered_templates();
+    let beyond_budget: BTreeSet<_> = cover
+        .beyond_budget
+        .iter()
+        .map(|&i| source.groups[i].template.as_str())
+        .collect();
+    let omitted = expected
+        .difference(&actual)
+        .filter(|t| beyond_budget.contains(**t) && source.only_json_records_show(t))
+        .count();
+    let lost = expected.difference(&actual).count() - omitted;
+    let unexpected = actual
+        .difference(&expected)
+        .filter(|t| !output.only_json_records_show(t))
+        .count();
+    let mut ok = lost == 0 && unexpected == 0;
+    if omitted != 0 {
+        eprintln!("lessence: note: {omitted} JSON-only templates omitted at the byte budget");
+    }
+    if !ok {
+        eprintln!(
+            "lessence: distilled template mismatch after bounded replay: {lost} missing, {unexpected} unexpected"
+        );
+    }
+    if source.json_kinds > output.json_kinds {
+        eprintln!(
+            "lessence: {} JSON record kinds missing from the distilled output",
+            source.json_kinds - output.json_kinds
+        );
+        ok = false;
+    }
+    ok &= missing(
         "token-type structure missing from the distilled output",
         want.structures
             .difference(&have.structures)
@@ -1057,20 +1204,24 @@ mod tests {
     #[test]
     fn a_merge_across_a_literal_word_is_an_over_fold_and_one_across_a_value_is_not() {
         let cover = Cover {
+            beyond_budget: BTreeSet::new(),
             lines: BTreeSet::new(),
             must_stay_distinct: ["<TIMESTAMP> fs (<VARIES> unmounting volume <UUID>".to_string()]
                 .into_iter()
                 .collect(),
         };
         let surviving = |t: &str| Fold {
+            json_kinds: 0,
+            rendered: None,
             groups: vec![DistillGroup {
+                json_only: false,
                 template: t.to_string(),
                 token_types: Vec::new(),
                 all_types: Vec::new(),
                 anchor: 0,
                 avg_bytes: 0,
                 kept: Vec::new(),
-                capping_extra: Vec::new(),
+                extra_forms: Vec::new(),
                 count: 1,
                 distinct_forms: 1,
             }],
@@ -1183,6 +1334,7 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(i, &(structure, anchor, count))| DistillGroup {
+                json_only: false,
                 template: format!("g{i}"),
                 token_types: vec![structure],
                 all_types: vec![structure],
@@ -1191,7 +1343,7 @@ mod tests {
                 kept: (0..LINES_PER_ANCHOR_GROUP)
                     .map(|line| 1 + i * LINES_PER_ANCHOR_GROUP + line)
                     .collect(),
-                capping_extra: Vec::new(),
+                extra_forms: Vec::new(),
                 count,
                 distinct_forms: 1,
             })
@@ -1211,13 +1363,14 @@ mod tests {
             .zip(counts)
             .enumerate()
             .map(|(i, (template, count))| DistillGroup {
+                json_only: false,
                 template: (*template).to_string(),
                 token_types: vec!["A"],
                 all_types: vec!["A"],
                 anchor: 0,
                 avg_bytes: 10,
                 kept: vec![i + 1],
-                capping_extra: Vec::new(),
+                extra_forms: Vec::new(),
                 count,
                 distinct_forms: 1,
             })
@@ -1246,6 +1399,86 @@ mod tests {
             .iter()
             .map(String::as_str)
             .collect()
+    }
+
+    #[test]
+    fn budget_never_excuses_a_missing_kind_or_an_unexpected_template() {
+        let config = cfg(1);
+        let lines = [r#"{"oak":"green"}"#, r#"[pod/pine] {"fir":"blue"}"#].map(String::from);
+        let source = fold(&config, &lines).unwrap();
+        let copy = fold(&config, &lines[..1]).unwrap();
+        assert_eq!(source.json_kinds, 2);
+        let mut cover = keep_all(1);
+        cover.beyond_budget.insert(1);
+        assert!(!contract_coverage_preserved(&source, &copy, &cover));
+        let plain = ["the oak is green", "a fir"].map(String::from);
+        let source = fold(&config, &plain[..1]).unwrap();
+        let copy = fold(&config, &plain).unwrap();
+        assert!(!contract_coverage_preserved(&source, &copy, &keep_all(1)));
+    }
+
+    #[test]
+    fn a_narrower_template_of_json_records_alone_is_no_fault() {
+        let config = cfg(1);
+        let lines = [r#"{"oak":"green"}"#, r#"{"oak":"blue"}"#].map(String::from);
+        let source = fold(&config, &lines[..1]).unwrap();
+        let mut copy = fold(&config, &lines[1..]).unwrap();
+        let mut cover = keep_all(1);
+        cover.beyond_budget.insert(0);
+        assert!(contract_coverage_preserved(&source, &copy, &cover));
+        copy.groups[0].json_only = false;
+        assert!(!contract_coverage_preserved(&source, &copy, &cover));
+    }
+
+    #[test]
+    fn a_mixed_template_still_requires_exact_coverage() {
+        let config = cfg(1);
+        let lines = [r#"{"oak":"green"}"#, r#"{"oak":"blue"}"#].map(String::from);
+        let mut source = fold(&config, &lines).unwrap();
+        let copy = fold(&config, &lines[..1]).unwrap();
+        assert_eq!(source.json_kinds, 1);
+        let mut cover = keep_all(1);
+        cover.beyond_budget.insert(1);
+        assert!(contract_coverage_preserved(&source, &copy, &cover));
+        source.groups[1].json_only = false;
+        assert!(!contract_coverage_preserved(&source, &copy, &cover));
+    }
+
+    #[test]
+    fn slot_absorption_changes_the_rendered_set_but_keeps_both_selection_groups() {
+        let lines = [
+            r#"failed to start "a1 b1" on node "n1 m1""#,
+            r#"failed to start "a2 b2" on node "n2 m2""#,
+            r#"failed to start "a1 b1" on node "n2 m2""#,
+        ]
+        .map(String::from);
+        let folded = fold(&cfg(1), &lines).unwrap();
+        assert_eq!(folded.templates().len(), 2);
+        assert_eq!(folded.rendered_templates().len(), 1);
+    }
+
+    #[test]
+    fn long_template_repairs_stop_at_a_quarter_and_report_incomplete_coverage() {
+        let (groups, _) = long_line_anchor_buckets();
+        let source = Fold {
+            json_kinds: 0,
+            groups,
+            rendered: None,
+        };
+        let (mut groups, _) = long_line_anchor_buckets();
+        groups.truncate(2);
+        let output = Fold {
+            json_kinds: 0,
+            groups,
+            rendered: None,
+        };
+        let mut cover = keep_all(4);
+        let lines = vec!["x".repeat(LONG_LINE_BYTES); 14];
+        assert!(restore_missing_templates(
+            &lines, &source, &output, &mut cover
+        ));
+        assert_eq!(cover.lines, BTreeSet::from([1, 2, 3, 4, 5]));
+        assert!(!contract_coverage_preserved(&source, &output, &cover));
     }
 
     #[test]
