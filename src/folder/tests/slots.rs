@@ -187,7 +187,7 @@ fn a_quoted_sentence_keeps_its_words_and_a_quoted_name_is_one_slot() {
     ]
     .iter()
     .map(|vol| format!(
-        r#"I0914 09:34:56.988344  752362 reconciler_common.go:245] "operationExecutor.VerifyControllerAttachedVolume started for volume \"{vol}\" (UniqueName: \"kubernetes.io/host-path/fe082e26-f4ea-4de8-a42e-4c3b91c60916-{vol}\") pod \"gpu-feature-discovery-mrgp8\" (UID: \"fe082e26-f4ea-4de8-a42e-4c3b91c60916\") " pod="gpu-operator/gpu-feature-discovery-mrgp8""#
+        r#"I0914 09:34:56.988344  752362 reconciler_common.go:245] "operationExecutor.VerifyControllerAttachedVolume started for volume \"{vol}\" (UniqueName: \"kubernetes.io/host-path/ba280b44-d0db-4dc6-a74c-8c7e83a39506-{vol}\") pod \"gpu-feature-discovery-skzg6\" (UID: \"ba280b44-d0db-4dc6-a74c-8c7e83a39506\") " pod="gpu-operator/gpu-feature-discovery-skzg6""#
     ))
     .collect();
     assert_eq!(

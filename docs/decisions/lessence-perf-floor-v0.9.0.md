@@ -20,7 +20,7 @@ default run, the measurement the gate already makes.
 The allowance had done its job. The performance series that landed in
 ab87f5a took distilled kubelet from 994,582,221 instructions (main before
 the series, +19.7% over v0.9.0) to 793,955,853, against 830,801,069 for
-v0.9.0 built from d29f354: 4.43% faster than v0.9.0, measured on epyc by
+v0.9.0 built from d29f354: 4.43% faster than v0.9.0, measured on a server by
 the merger (merge report, 2026-12-13; numbers copied into the roadmap's
 State 2026-12-13 paragraph). So main passes the floor on the day it is set.
 

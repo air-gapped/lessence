@@ -184,17 +184,17 @@ mod tests {
     fn test_hyphenated_name_detection() {
         for (input, expected, reason) in [
             (
-                "pod pushprox-kube-proxy-client-9djm4",
+                "pod pushprox-kube-proxy-client-9btb9",
                 "pod pushprox-kube-proxy-client-<SUFFIX>",
                 "hash-like suffix",
             ),
             (
-                "volume kube-api-access-52r58",
+                "volume kube-api-access-96g27",
                 "volume kube-api-access-<SUFFIX>",
                 "hash-like suffix",
             ),
             (
-                "container cilium-kh8lj",
+                "container cilium-kk2dj",
                 "container cilium-<SUFFIX>",
                 "hash-like suffix",
             ),
@@ -233,7 +233,7 @@ mod tests {
                 "CronJob minute already <NUMBER>",
             ),
             (
-                "pod portal-5b8dfd9ck-bdwdp",
+                "pod portal-5b8dfd9ck-ksspx",
                 "pod portal-<SUFFIX>",
                 "non-hex template hash left by the hash detector",
             ),
@@ -293,11 +293,11 @@ mod tests {
     #[test]
     fn generated_family_takes_an_all_letter_suffix() {
         let (r, _) = NameDetector::detect_and_replace(
-            "volume kube-api-access-jwjsk in projected/<UUID>-kube-api-access-hcwqj pod cilium-envoy-vmvkk not osd-prepare-nztxp",
+            "volume kube-api-access-lnwcs in projected/<UUID>-kube-api-access-zwqzm pod cilium-envoy-ffdnf not osd-prepare-bxnmx",
         );
         assert_eq!(
             r,
-            "volume kube-api-access-<SUFFIX> in projected/<UUID>-kube-api-access-<SUFFIX> pod cilium-envoy-<SUFFIX> not osd-prepare-nztxp"
+            "volume kube-api-access-<SUFFIX> in projected/<UUID>-kube-api-access-<SUFFIX> pod cilium-envoy-<SUFFIX> not osd-prepare-bxnmx"
         );
         assert!(!NameDetector::ends_with_segment(
             "mykube-api-access",
@@ -312,9 +312,9 @@ mod tests {
     #[test]
     fn lone_all_letter_suffix_stays_literal() {
         for input in [
-            "port proxy-https open",
+            "port proxy-lfjmv open",
             "db main-pgsql up",
-            "pod osd-prepare-g8-nztxp done",
+            "pod osd-prepare-g8-bxnmx done",
         ] {
             let (result, tokens) = NameDetector::detect_and_replace(input);
             assert_eq!(
@@ -434,7 +434,7 @@ mod hyphen_or_at_fast_path {
 
     #[test]
     fn a_hyphenated_name_without_an_at_sign_is_still_detected() {
-        let line = "pod cebo-model-cache-x7k2q ready";
+        let line = "pod luma-model-cache-x7k2q ready";
         let (out, tokens) = NameDetector::detect_and_replace(line);
         assert_ne!(out, line, "{tokens:?}");
         assert!(out.contains("<SUFFIX>"), "{out}");

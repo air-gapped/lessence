@@ -5,6 +5,7 @@ fuzz/corpus/
 fuzz/Cargo.lock
 examples/
 .blocklist
+.private-values
 .ideas/
 *.log
 !tests/fixtures/*.log

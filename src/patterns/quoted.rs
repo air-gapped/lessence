@@ -339,7 +339,7 @@ mod tests {
 
     #[test]
     fn test_mount_operation_quoted_strings() {
-        let input = r#"operationExecutor.VerifyControllerAttachedVolume started for volume "csi-log" (UniqueName: "kubernetes.io/host-path/01af48d9-3471-4acf-93aa-689c01b31dff-csi-log") pod "csi-rbdplugin-sr56f" (UID: "01af48d9-3471-4acf-93aa-689c01b31dff")"#;
+        let input = r#"operationExecutor.VerifyControllerAttachedVolume started for volume "csi-log" (UniqueName: "kubernetes.io/host-path/92af71c1-1500-4dca-90ee-490a36e19eae-csi-log") pod "csi-rbdplugin-rh76x" (UID: "92af71c1-1500-4dca-90ee-490a36e19eae")"#;
 
         let (normalized, tokens) = QuotedStringDetector::detect_and_replace(input);
 

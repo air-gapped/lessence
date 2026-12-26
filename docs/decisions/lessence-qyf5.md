@@ -48,7 +48,7 @@ prototype to keep the map small, and accepted with the key map on
 
 ```
 1573 of 1629 lines are JSON records, of 2 kinds:
-[975x] {"process_exit":{"process":{"binary":"x27","flags":"x6",…},"status":"x2"},"node_name":"x4","cluster_name":"famuf",…}
+[975x] {"process_exit":{"process":{"binary":"x27","flags":"x6",…},"status":"x2"},"node_name":"x4","cluster_name":"fulat",…}
 ```
 
 The map then tells the agent the log is JSON and which fields to query; the

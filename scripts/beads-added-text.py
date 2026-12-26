@@ -19,7 +19,8 @@ import sys
 import script_limits  # noqa: F401  memory ceiling for scripts that start commands
 
 PATH = '.beads/issues.jsonl'
-NOT_TEXT = {'source_repo_path', 'source_repo', 'created_at', 'updated_at', 'closed_at'}
+NOT_TEXT = {'source_repo_path', 'source_repo', 'created_at', 'updated_at', 'closed_at',
+            'owner', 'created_by', 'assignee', 'author'}
 
 
 def load(obj):

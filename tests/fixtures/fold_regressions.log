@@ -415,9 +415,9 @@ E0910 00:02:41.017803       1 writers.go:135] "Unhandled Error" err="context dea
 ##CASE lessence-ch5 groups=2
 ##WHY auditd's type= is the record kind; CRED_ACQ and CRED_DISP log the same PAM body and only the type differs
 ##FROM linux_auditd shape
-type=CRED_ACQ msg=audit(1481077043.057:413): pid=1298 uid=0 auid=1000 ses=1 subj=system_u:system_r:sshd_t:s0-s0:c0.c1023 msg='op=PAM:setcred grantors=pam_env,pam_unix acct="some_user" exe="/usr/sbin/sshd" hostname=203.0.113.7 addr=203.0.113.7 terminal=ssh res=success'
+type=CRED_ACQ msg=audit(1481077043.057:413): pid=1298 uid=0 auid=1000 ses=1 subj=system_u:system_r:sshd_t:s0-s0:c0.c1023 msg='op=PAM:setcred grantors=pam_env,pam_unix acct="some_user" exe="/usr/sbin/sshd" hostname=203.5.213.3 addr=203.5.213.3 terminal=ssh res=success'
 type=CRED_ACQ msg=audit(1481077101.220:419): pid=1310 uid=0 auid=1000 ses=1 subj=system_u:system_r:sshd_t:s0-s0:c0.c1023 msg='op=PAM:setcred grantors=pam_env,pam_unix acct="some_user" exe="/usr/sbin/sshd" hostname=203.0.113.9 addr=203.0.113.9 terminal=ssh res=success'
-type=CRED_DISP msg=audit(1481077049.058:427): pid=1298 uid=0 auid=1000 ses=1 subj=system_u:system_r:sshd_t:s0-s0:c0.c1023 msg='op=PAM:setcred grantors=pam_env,pam_unix acct="some_user" exe="/usr/sbin/sshd" hostname=203.0.113.7 addr=203.0.113.7 terminal=ssh res=success'
+type=CRED_DISP msg=audit(1481077049.058:427): pid=1298 uid=0 auid=1000 ses=1 subj=system_u:system_r:sshd_t:s0-s0:c0.c1023 msg='op=PAM:setcred grantors=pam_env,pam_unix acct="some_user" exe="/usr/sbin/sshd" hostname=203.5.213.3 addr=203.5.213.3 terminal=ssh res=success'
 type=CRED_DISP msg=audit(1481077107.301:433): pid=1310 uid=0 auid=1000 ses=1 subj=system_u:system_r:sshd_t:s0-s0:c0.c1023 msg='op=PAM:setcred grantors=pam_env,pam_unix acct="some_user" exe="/usr/sbin/sshd" hostname=203.0.113.9 addr=203.0.113.9 terminal=ssh res=success'
 
 ##CASE study-auditd-type-is-identity template_present=type=USYS_CONFIG
@@ -488,7 +488,7 @@ payments-stage   11m   Normal   Scheduled   Pod/ledger-worker-all-in-1-v2-7d4b9c
 ##CASE lessence-k2b template_present=kube-api-access-<SUFFIX> for pod
 ##WHY the projected-volume name is replaced whole; a placeholder inserted in front of the real suffix left `kube-api-access-<SUFFIX>gm4xp` in 5,902 kubelet lines (k2b item 5)
 ##FROM kubelet projected.go shape
-E0909 13:07:30.032336    3116 projected.go:194] Error preparing data for projected volume kube-api-access-p7wqz for pod metrics-stack/otel-agent-daemonset-x7k2m: failed to fetch token: Post "https://127.0.0.1:6443/api/v1/namespaces/metrics-stack/serviceaccounts/otel-agent/token": net/http: TLS handshake timeout
+E0909 13:07:30.032336    3116 projected.go:194] Error preparing data for projected volume kube-api-access-p7wqz for pod metrics-stack/otel-agent-daemonset-z8f2b: failed to fetch token: Post "https://127.0.0.1:6443/api/v1/namespaces/metrics-stack/serviceaccounts/otel-agent/token": net/http: TLS handshake timeout
 E0909 13:07:30.032352    3116 projected.go:194] Error preparing data for projected volume kube-api-access-d4kml for pod metrics-stack/otel-collector-validator-b2m9q: failed to fetch token: Post "https://127.0.0.1:6443/api/v1/namespaces/metrics-stack/serviceaccounts/otel-collector-validator/token": net/http: TLS handshake timeout
 E0909 13:07:30.032492    3116 projected.go:194] Error preparing data for projected volume kube-api-access-n2xrt for pod metrics-stack/otel-exporter-daemonset-k4c7w: failed to fetch token: Post "https://127.0.0.1:6443/api/v1/namespaces/metrics-stack/serviceaccounts/otel-exporter/token": net/http: TLS handshake timeout
 
@@ -525,9 +525,9 @@ Feb 22 16:48:04 slave22 sshd[2805]: Accepted publickey for drewr from 69.245.39.
 Sep 14 06:58:42 oryx systemd[1]: modprobe@configfs.service: Deactivated successfully.
 
 ##CASE lessence-27p template_absent=<IP>:<IP>
-##WHY [::ffff:172.26.1.74] is one address (root cause 6)
+##WHY [::ffff:172.17.0.11] is one address (root cause 6)
 ##FROM examples/vllm_embedding_production.log
-[W920 01:39:36.529051908 socket.cpp:755] [c10d] The client socket cannot be initialized to connect to [::ffff:172.26.1.74]:60835 (errno: 97 - Address family not supported by protocol).
+[W920 01:39:36.529051908 socket.cpp:755] [c10d] The client socket cannot be initialized to connect to [::ffff:172.17.0.11]:60835 (errno: 97 - Address family not supported by protocol).
 
 ##CASE lessence-27p template_present=<DURATION_FIELD>
 ##WHY duration=272ms and duration=2.9s are the same field; detector order must not differ by unit
@@ -553,7 +553,7 @@ type=SOCKADDR msg=audit(1481077254.276:518): saddr=02000050A9FEA9FE0000000000000
 ##CASE lessence-27p template_absent=<IP>
 ##WHY a dotted quad starting with 0 is a version, never a host (root cause 6)
 ##FROM the dpkg status shape
-2025-01-20 10:15:30 status installed apt-transport-https:amd64 (0.8.10.3)
+2025-01-20 10:15:30 status installed apt-transport-lfjmv:amd64 (0.8.10.3)
 
 ##CASE lessence-27p template_present=3.3.4
 ##WHY a dotted version is kept whole, not `<DECIMAL>.4` (root cause 6)
@@ -640,33 +640,33 @@ Sep 14 06:56:02 oryx systemd[1]: Unmounting var-lib-kubelet-pods-3f1c9a2e\x2d5b7
 ##FROM the gateway error log (scrubbed)
 2025-06-26T00:45:25+00:00 UXG Max mcad[1886]: ace_reporter.reporter_fail(): Unreachable (http://unifi:8080/inform)
 2025-10-03T05:11:57+02:00 UXG Max mcad[2872]: ace_reporter.reporter_fail(): Timeout (http://unifi:8080/inform)
-2025-09-22T03:38:42+00:00 UXG Max mcad[1886]: ace_reporter.reporter_fail(): Unknown[13] (http://10.59.118.9:8080/inform)
+2025-09-22T03:38:42+00:00 UXG Max mcad[1886]: ace_reporter.reporter_fail(): Unknown[13] (http://10.0.0.3:8080/inform)
 
 ##CASE lessence-098 groups=2
 ##WHY the one Server Reject among the Server Busy lines is visible on a line of its own, with its count
 ##FROM the gateway error log (scrubbed)
-2025-09-15T03:35:29+00:00 UXG Max mcad[1886]: ace_reporter.reporter_fail(): Server Busy (http://10.59.118.9:8080/inform)
-2025-09-14T15:05:19+00:00 UXG Max mcad[1886]: ace_reporter.reporter_fail(): Server Reject (http://10.59.118.9:8080/inform)
-2025-09-15T03:36:29+00:00 UXG Max mcad[1886]: ace_reporter.reporter_fail(): Server Busy (http://10.59.118.9:8080/inform)
+2025-09-15T03:35:29+00:00 UXG Max mcad[1886]: ace_reporter.reporter_fail(): Server Busy (http://10.0.0.3:8080/inform)
+2025-09-14T15:05:19+00:00 UXG Max mcad[1886]: ace_reporter.reporter_fail(): Server Reject (http://10.0.0.3:8080/inform)
+2025-09-15T03:36:29+00:00 UXG Max mcad[1886]: ace_reporter.reporter_fail(): Server Busy (http://10.0.0.3:8080/inform)
 
 ##CASE lessence-pdr template_present=DHCPREQUEST(br0) <IP> <MAC>
 ##WHY a MAC is one atom; its last byte used to be read as a port (f2:ff:9b:f1:5f:<PORT>)
 ##FROM the gateway daemon log (scrubbed)
-2026-08-25T21:38:33+02:00 UXG Max dnsmasq-dhcp[4893]: DHCPREQUEST(br0) 10.63.37.193 f2:ff:9b:f1:5f:29
-2026-08-25T21:38:34+02:00 UXG Max dnsmasq-dhcp[4893]: DHCPREQUEST(br0) 10.63.37.194 be:44:07:5f:1e:78
-2026-08-25T21:38:35+02:00 UXG Max dnsmasq-dhcp[4893]: DHCPREQUEST(br0) 10.63.37.195 a6:84:24:4f:8b:66
+2026-08-25T21:38:33+02:00 UXG Max dnsmasq-dhcp[4893]: DHCPREQUEST(br0) 10.0.0.101 00:00:5e:00:53:a1
+2026-08-25T21:38:34+02:00 UXG Max dnsmasq-dhcp[4893]: DHCPREQUEST(br0) 10.0.0.102 00:00:5e:00:53:a8
+2026-08-25T21:38:35+02:00 UXG Max dnsmasq-dhcp[4893]: DHCPREQUEST(br0) 10.0.0.103 00:00:5e:00:53:af
 
 ##CASE lessence-pdr template_present=Failed to find <MAC> vid:
 ##WHY the same MAC was cut twice (<SIZE>, <PORT>) in an IGMP line
 ##FROM the gateway daemon log (scrubbed)
-2026-08-29T03:11:33+02:00 UXG Max ubios-udapi-server[2332]: [IGMP] Failed to find 6A:D1:EA:BB:8B:14 vid:1 type:0x16
+2026-08-29T03:11:33+02:00 UXG Max ubios-udapi-server[2332]: [IGMP] Failed to find 00:00:5E:00:53:B6 vid:1 type:0x16
 
 ##CASE lessence-pdr template_present=Invalid MAC@ - using <MAC>
 ##WHY a MAC that varies every boot is a token, not the first boot's literal
 ##FROM the gateway dmesg log (scrubbed)
-[   11.545591] GMAC2(ffffff800a3028c0) Invalid MAC@ - using 86:5a:a5:af:c8:7e
-[   11.536112] GMAC2(ffffff800a3068c0) Invalid MAC@ - using 9a:53:6f:82:32:96
-[   11.659932] GMAC1(ffffff800a3068c0) Invalid MAC@ - using 86:33:d3:49:95:52
+[   11.545591] GMAC2(dacaeb160f0869f9) Invalid MAC@ - using 00:00:5e:00:53:bd
+[   11.536112] GMAC2(bcfddb653b6808d1) Invalid MAC@ - using 00:00:5e:00:53:c4
+[   11.659932] GMAC1(bcfddb653b6808d1) Invalid MAC@ - using 00:00:5e:00:53:cb
 
 ##CASE lessence-t8q groups=4
 ##WHY a JSON msg string is a sentence: its words are the event identity; 13,590 lines of four tasks used to be one "msg":<KEY_VALUE> group
@@ -720,8 +720,8 @@ Sep 14 06:56:02 oryx systemd[1]: Unmounting var-lib-kubelet-pods-3f1c9a2e\x2d5b7
 ##CASE lessence-6cb template_present=type:0x22
 ##WHY a two-digit hex literal is a type code, not a memory address
 ##FROM the gateway error log (scrubbed)
-2025-06-26T00:45:39+00:00 UXG Max snoopd[1878]: [IGMP] Failed to find 66:87:D9:ED:7D:04 vid:1044 type:0x22
-2025-09-14T14:59:20+00:00 UXG Max snoopd[2249]: [IGMP] Failed to find 76:F9:83:DE:C5:77 vid:11 type:0x22
+2025-06-26T00:45:39+00:00 UXG Max snoopd[1878]: [IGMP] Failed to find 00:00:5E:00:53:D2 vid:1044 type:0x22
+2025-09-14T14:59:20+00:00 UXG Max snoopd[2249]: [IGMP] Failed to find 00:00:5E:00:53:D9 vid:11 type:0x22
 
 ##CASE lessence-6cb template_present=ssh2: ED25519 SHA256:<HASH>
 ##WHY ED25519 is an algorithm name; a short sha is lower case
@@ -755,9 +755,9 @@ Sep 14 06:56:02 oryx systemd[1]: Unmounting var-lib-kubelet-pods-3f1c9a2e\x2d5b7
 ##CASE lessence-a8t template_present=PVC=<VARIES>
 ##WHY one PVC's name must not stand for twenty-eight
 ##FROM the openebs csi-resizer (scrubbed)
-[pod/lvm-controller-95d4c9856-vbr64/csi-resizer] I0827 03:39:10.204696       1 controller.go:332] "No need to resize PVC" PVC="grafana/grafana"
-[pod/lvm-controller-95d4c9856-vbr64/csi-resizer] I0829 07:21:56.828596       1 controller.go:332] "No need to resize PVC" PVC="litellm/pgdata-litellm-pg-0"
-[pod/lvm-controller-95d4c9856-vbr64/csi-resizer] I0827 03:40:10.204696       1 controller.go:332] "No need to resize PVC" PVC="harbor/pgdata-harbor-postgres-cluster-1"
+[pod/lvm-controller-29f9k5768-cmq76/csi-resizer] I0827 03:39:10.204696       1 controller.go:332] "No need to resize PVC" PVC="grafana/grafana"
+[pod/lvm-controller-29f9k5768-cmq76/csi-resizer] I0829 07:21:56.828596       1 controller.go:332] "No need to resize PVC" PVC="litellm/pgdata-litellm-pg-0"
+[pod/lvm-controller-29f9k5768-cmq76/csi-resizer] I0827 03:40:10.204696       1 controller.go:332] "No need to resize PVC" PVC="harbor/pgdata-harbor-postgres-cluster-1"
 
 ##CASE lessence-a8t template_present="NodeName":<VARIES>
 ##WHY one differing field in a spaceless JSON record folds, and keeps its key
@@ -799,17 +799,17 @@ ifodes-volef   31m         Normal    SuccessfulCreate               statefulset/
 ##CASE lessence-a8t groups=2
 ##WHY an HTTP status class in a JSON access log is matched, never scored: a 500 is not a 204
 ##FROM traefik (scrubbed)
-[pod/traefik-67zzm/traefik] {"ClientAddr":"10.53.18.6:43478","DownstreamStatus":500,"RequestMethod":"POST","RequestPath":"/api/v4/jobs/request","RouterName":"gitlab@kubernetes"}
-[pod/traefik-67zzm/traefik] {"ClientAddr":"10.53.18.6:40304","DownstreamStatus":204,"RequestMethod":"POST","RequestPath":"/api/v4/jobs/request","RouterName":"gitlab@kubernetes"}
-[pod/traefik-bbfg7/traefik] {"ClientAddr":"10.53.18.7:40305","DownstreamStatus":204,"RequestMethod":"POST","RequestPath":"/api/v4/jobs/request","RouterName":"gitlab@kubernetes"}
+[pod/traefik-45lhs/traefik] {"ClientAddr":"10.0.0.4:43478","DownstreamStatus":500,"RequestMethod":"POST","RequestPath":"/api/v4/jobs/request","RouterName":"gitlab@kubernetes"}
+[pod/traefik-45lhs/traefik] {"ClientAddr":"10.0.0.4:40304","DownstreamStatus":204,"RequestMethod":"POST","RequestPath":"/api/v4/jobs/request","RouterName":"gitlab@kubernetes"}
+[pod/traefik-smcg6/traefik] {"ClientAddr":"10.0.0.5:40305","DownstreamStatus":204,"RequestMethod":"POST","RequestPath":"/api/v4/jobs/request","RouterName":"gitlab@kubernetes"}
 
 ##CASE lessence-a8t groups=2
 ##WHY the kubectl prefix is an anchor: replicas of one workload fold, different workloads with the same container name do not
 ##FROM vllm (scrubbed)
-[pod/llm-d-sim-67cb674c47-d6ms5/vllm-render] INFO:     10.100.192.128:53146 - "GET /health HTTP/1.1" 200 OK
-[pod/llm-d-sim-67cb674c47-f86lm/vllm-render] INFO:     10.100.192.129:53147 - "GET /health HTTP/1.1" 200 OK
-[pod/render-twin-gemma4-5c9c5df548-dxqmk/vllm-render] INFO:     10.72.178.55:35848 - "GET /health HTTP/1.1" 200 OK
-[pod/render-twin-gemma4-5c9c5df548-sprtr/vllm-render] INFO:     10.72.178.55:52368 - "GET /health HTTP/1.1" 200 OK
+[pod/llm-d-sim-49lg298t25-s7qh9/vllm-render] INFO:     10.0.0.30:53146 - "GET /health HTTP/1.1" 200 OK
+[pod/llm-d-sim-44nr848k56-f57kj/vllm-render] INFO:     10.0.0.31:53147 - "GET /health HTTP/1.1" 200 OK
+[pod/render-twin-gemma4-8l8m2hs926-rgndd/vllm-render] INFO:     10.0.0.11:35848 - "GET /health HTTP/1.1" 200 OK
+[pod/render-twin-gemma4-4f4k4zb579-xtbrq/vllm-render] INFO:     10.0.0.11:52368 - "GET /health HTTP/1.1" 200 OK
 
 ##CASE lessence-a8t template_present=[pod/csi-plugin-<SUFFIX>/
 ##WHY two containers of one workload were both erased to [<PATH>]; the split the prefix forces was invisible on the line
@@ -824,29 +824,29 @@ ifodes-volef   31m         Normal    SuccessfulCreate               statefulset/
 ##CASE lessence-a8t groups=2
 ##WHY blank stdout from two containers is two groups; the prefix alone tells them apart, and two mons are one daemon
 ##FROM rook-ceph (scrubbed)
-[pod/rook-ceph-mgr-a-645c7c5d95-gd5pj/log-collector] 
-[pod/rook-ceph-mon-bp-74f99bc8b4-v8d9g/mon] 
-[pod/rook-ceph-mon-cc-69db7dc6fc-72pbb/mon] 
+[pod/rook-ceph-mgr-a-489w9l7c76-vs2cg/log-collector] 
+[pod/rook-ceph-mon-bp-64m55jr6m7-b4l6f/mon] 
+[pod/rook-ceph-mon-cc-76sb5bl5kp-66cnt/mon] 
 
 ##CASE lessence-a8t groups=1
 ##WHY a content-addressed sha256 path segment is one route id, so identical requests fold across digests
 ##FROM the harbor registry (scrubbed)
-[pod/harbor-registry-67777d78c9-b2k6b/registry] 10.195.145.142 - - [29/Aug/2026:00:00:03 +0000] "GET /v2/projects/tups/manifests/sha256:25fef6f1f6fe9f1e4bd6fbfc6b173cc2867c9f0da03e6aa1df030d2a7a049a4c HTTP/1.1" 200 2936 "" "go-containerregistry/v0.14.0"
-[pod/harbor-registry-67777d78c9-b2k6b/registry] 10.195.145.142 - - [29/Aug/2026:00:00:13 +0000] "GET /v2/projects/tups/manifests/sha256:8bd94c55d8e8710e5631589640219a2a4016c99a4d7189aca62b98bb087a7161 HTTP/1.1" 200 2936 "" "go-containerregistry/v0.14.0"
-[pod/harbor-registry-67777d78c9-b2k6b/registry] 10.195.145.142 - - [29/Aug/2026:00:00:23 +0000] "GET /v2/projects/tups/manifests/sha256:9cd94c55d8e8710e5631589640219a2a4016c99a4d7189aca62b98bb087a7162 HTTP/1.1" 200 2936 "" "go-containerregistry/v0.14.0"
+[pod/harbor-registry-56594h82l7-m6b9b/registry] 10.0.0.32 - - [29/Aug/2026:00:00:03 +0000] "GET /v2/projects/tups/manifests/sha256:25fef6f1f6fe9f1e4bd6fbfc6b173cc2867c9f0da03e6aa1df030d2a7a049a4c HTTP/1.1" 200 2936 "" "go-containerregistry/v0.14.0"
+[pod/harbor-registry-56594h82l7-m6b9b/registry] 10.0.0.32 - - [29/Aug/2026:00:00:13 +0000] "GET /v2/projects/tups/manifests/sha256:8bd94c55d8e8710e5631589640219a2a4016c99a4d7189aca62b98bb087a7161 HTTP/1.1" 200 2936 "" "go-containerregistry/v0.14.0"
+[pod/harbor-registry-56594h82l7-m6b9b/registry] 10.0.0.32 - - [29/Aug/2026:00:00:23 +0000] "GET /v2/projects/tups/manifests/sha256:9cd94c55d8e8710e5631589640219a2a4016c99a4d7189aca62b98bb087a7162 HTTP/1.1" 200 2936 "" "go-containerregistry/v0.14.0"
 
 ##CASE lessence-a8t groups=2
 ##WHY the call site a klog message opens with is the code that spoke; the header's is the shim
 ##FROM the openebs csi-provisioner (scrubbed)
-[pod/lvm-controller-95d4c9856-vbr64/csi-provisioner] I0829 04:26:56.231168       1 reflector.go:397] k8s.io/client-go/informers/factory.go:160: forcing resync
-[pod/lvm-controller-95d4c9856-vbr64/csi-provisioner] I0829 04:27:08.310956       1 reflector.go:397] sigs.k8s.io/sig-storage-lib-external-provisioner/v11/controller/controller.go:872: forcing resync
+[pod/lvm-controller-29f9k5768-cmq76/csi-provisioner] I0829 04:26:56.231168       1 reflector.go:397] k8s.io/client-go/informers/factory.go:160: forcing resync
+[pod/lvm-controller-29f9k5768-cmq76/csi-provisioner] I0829 04:27:08.310956       1 reflector.go:397] sigs.k8s.io/sig-storage-lib-external-provisioner/v11/controller/controller.go:872: forcing resync
 
 ##CASE lessence-a8t groups=2
 ##WHY a traceback frame is its (file, line, function); frames of one exception do not fold together
 ##FROM the grafana sidecar (scrubbed)
-[pod/grafana-7dbb9cd4c-5wqcg/grafana-sc-dashboard]   File "/usr/lib/python3.11/site-packages/urllib3/response.py", line 779, in _error_catcher
-[pod/grafana-7dbb9cd4c-5wqcg/grafana-sc-dashboard]   File "/usr/share/k8s-sidecar/resources.py", line 418, in _watch_resource_loop
-[pod/grafana-7dbb9cd4c-5wqcg/grafana-sc-dashboard]   File "/usr/lib/python3.11/site-packages/urllib3/response.py", line 779, in _error_catcher
+[pod/grafana-5xdq2hl7g-7hdfh/grafana-sc-dashboard]   File "/usr/lib/python3.11/site-packages/urllib3/response.py", line 779, in _error_catcher
+[pod/grafana-5xdq2hl7g-7hdfh/grafana-sc-dashboard]   File "/usr/share/k8s-sidecar/resources.py", line 418, in _watch_resource_loop
+[pod/grafana-5xdq2hl7g-7hdfh/grafana-sc-dashboard]   File "/usr/lib/python3.11/site-packages/urllib3/response.py", line 779, in _error_catcher
 
 ##CASE lessence-a8t template_absent=<PORT>
 ##WHY a bare word before a colon and a number is a field, not a host: count:26, size:107, Threshold:80
@@ -864,7 +864,7 @@ Thu Aug 27 05:04:52 2026 daemon.info hostapd[24917]: wifi0ap1: STA 9e:84:ae:a1:8
 
 ##CASE lessence-a8t groups=1
 ##WHY the kernel uptime stamp is one shape whatever its digit count; bracket padding used to split a group in two
-##FROM the NAS dmesg (scrubbed)
+##FROM the NAV dmesg (scrubbed)
 [  3054.599909] BTRFS notice (device dm-4): Drop snapshot finished [fs_id=eacd56f8-28b6-1988-5bbf-1b4cbca123d7] [subvol_id=592] [free_extent_called_cnt=1000] [reclaimed_extent_cnt=12] [reclaimed_bytes=200704]
 [4324019.474441] BTRFS notice (device dm-4): Drop snapshot finished [fs_id=eacd56f8-28b6-1988-5bbf-1b4cbca123d7] [subvol_id=592] [free_extent_called_cnt=1000] [reclaimed_extent_cnt=12] [reclaimed_bytes=200704]
 [4324119.474441] BTRFS notice (device dm-4): Drop snapshot finished [fs_id=eacd56f8-28b6-1988-5bbf-1b4cbca123d7] [subvol_id=593] [free_extent_called_cnt=1000] [reclaimed_extent_cnt=12] [reclaimed_bytes=200704]
@@ -878,7 +878,7 @@ Thu Aug 27 05:04:52 2026 daemon.info hostapd[24917]: wifi0ap1: STA 9e:84:ae:a1:8
 ##CASE lessence-a8t template_present="time_micros": <TIMESTAMP>
 ##WHY a 16-digit decimal starting with 1 is an epoch in microseconds, not a hash
 ##FROM rook-ceph rocksdb (scrubbed)
-[pod/rook-ceph-mon-bp-74f99bc8b4-v8d9g/mon] debug 2026-08-29T02:03:38.584+0000 7fa8be34d640  4 rocksdb: EVENT_LOG_v1 {"time_micros": 1787969018585092, "job": 22162, "event": "flush_started", "num_memtables": 1, "num_entries": 2078, "num_deletes": 475, "total_data_size": 3209698, "memory_usage": 3297504, "flush_reason": "Manual Compaction"}
+[pod/rook-ceph-mon-bp-64m55jr6m7-b4l6f/mon] debug 2026-08-29T02:03:38.584+0000 7fa8be34d640  4 rocksdb: EVENT_LOG_v1 {"time_micros": 1787969018585092, "job": 22162, "event": "flush_started", "num_memtables": 1, "num_entries": 2078, "num_deletes": 475, "total_data_size": 3209698, "memory_usage": 3297504, "flush_reason": "Manual Compaction"}
 
 ##CASE lessence-a8t groups=1
 ##WHY two small integers are one shape to the similarity metric; the line keeps them literal via <VARIES> with counts
@@ -890,7 +890,7 @@ Aug 26 11:39:30 gasida chrony-gps-toff[5097]: 2026-08-26 11:39:30,065 INFO GPS m
 
 ##CASE lessence-a8t template_absent=<PID>
 ##WHY a bracketed number is a pid only in a syslog tag, a leading bracket or a pid= field; slot[2], sta_cnt[5], GENPLL[5], round[1], disk[0] and FWLOG: [N] are indices and counts
-##FROM switch, access point, harbor and NAS logs (scrubbed)
+##FROM switch, access point, harbor and NAV logs (scrubbed)
 [1829954.042457] rai0: total mc2uc sta_cnt[5] pending[0] unknown_free[0] accu[0] !
 [    0.060000] GENPLL[5] mdiv=40 rate=2000000000
 [   23.169804] got SATA disk[0]
@@ -954,9 +954,9 @@ Aug 29 03:10:07 USW16PoE daemon.err mcad: mcad[459]: ace_reporter.reporter_fail(
 ##CASE lessence-a8t groups=1
 ##WHY an id-named JSON field with a short opaque value is an id; literal, a per-call token fragments one event into singleton chains
 ##FROM the argocd repo-server (scrubbed)
-[pod/argocd-repo-server-58644f48f7-65x6t/repo-server] {"dir":"/tmp/_argocd-repo/f4957bc8-a143-4254-1ab5-42e9f4bfcc62","execID":"003d3","level":"info","msg":"git checkout --force 95e66ff726627b3ff1de09a87c50b8c6257c1a12","time":"2026-08-29T04:02:52Z"}
-[pod/argocd-repo-server-58644f48f7-65x6t/repo-server] {"dir":"/tmp/_argocd-repo/f4957bc8-a143-4254-1ab5-42e9f4bfcc62","execID":"59c92","level":"info","msg":"git checkout --force e94d55d7ad4ca15e082479fbec0c40737190c9fe","time":"2026-08-29T04:03:11Z"}
-[pod/argocd-repo-server-58644f48f7-65x6t/repo-server] {"dir":"/tmp/_argocd-repo/f4957bc8-a143-4254-1ab5-42e9f4bfcc62","execID":"93a3c","level":"info","msg":"git checkout --force 95e66ff726627b3ff1de09a87c50b8c6257c1a12","time":"2026-08-29T04:03:30Z"}
+[pod/argocd-repo-server-57582d76t2-98w2k/repo-server] {"dir":"/tmp/_argocd-repo/f4957bc8-a143-4254-1ab5-42e9f4bfcc62","execID":"003d3","level":"info","msg":"git checkout --force 95e66ff726627b3ff1de09a87c50b8c6257c1a12","time":"2026-08-29T04:02:52Z"}
+[pod/argocd-repo-server-57582d76t2-98w2k/repo-server] {"dir":"/tmp/_argocd-repo/f4957bc8-a143-4254-1ab5-42e9f4bfcc62","execID":"59c92","level":"info","msg":"git checkout --force e94d55d7ad4ca15e082479fbec0c40737190c9fe","time":"2026-08-29T04:03:11Z"}
+[pod/argocd-repo-server-57582d76t2-98w2k/repo-server] {"dir":"/tmp/_argocd-repo/f4957bc8-a143-4254-1ab5-42e9f4bfcc62","execID":"93a3c","level":"info","msg":"git checkout --force 95e66ff726627b3ff1de09a87c50b8c6257c1a12","time":"2026-08-29T04:03:30Z"}
 
 ##CASE lessence-a8t groups=2
 ##WHY the program a record names (exe=, comm=, "binary":) is its identity, as the syslog tag is a syslog line's
@@ -2141,7 +2141,7 @@ conn from db-04.example.com established host=db-04.example.com
 peer 10.20.30.1 connected
 peer 10.20.30.2 connected
 peer 10.20.30.3 connected
-peer 10.20.30.4 connected
+peer 10.0.0.6 connected
 
 ##CASE lessence-o0w out_present=10.20.30.1 holds-on-base
 ##WHY the bare --sanitize-pii keeps exactly today's set: emails and credentials, never addresses
@@ -5650,12 +5650,12 @@ redis: 2031/08/28 01:15:40 pubsub.go:168: discarding bad connection: EOF
 ##CASE lessence-c1p4 groups=3
 ##WHY _x / add_action / add_filter: 3 different happenings printed as one line
 ##FROM apache_error_production shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
-[Sun Jan 19 10:57:54 2024] [php:error] [pid 3476557] [client 10.166.37.135:57595] PHP Fatal error:  Uncaught Error: Call to undefined function add_action() in /var/www/lqxeoysalxjrha.com/wp-includes/block-bindings/pattern-overrides.php:47\nStack trace:\n#0 {main}\n  thrown in /var/www/lqxeoysalxjrha.com/wp-includes/block-bindings/pattern-overrides.php on line 47
-[Sun Jan 19 10:58:00 2024] [php:error] [pid 3474139] [client 10.166.37.135:53154] PHP Fatal error:  Uncaught Error: Call to undefined function add_action() in /var/www/lqxeoysalxjrha.com/wp-includes/block-bindings/post-meta.php:70\nStack trace:\n#0 {main}\n  thrown in /var/www/lqxeoysalxjrha.com/wp-includes/block-bindings/post-meta.php on line 70
-[Sun Jan 19 10:58:21 2024] [php:error] [pid 3476680] [client 10.166.37.135:56209] PHP Fatal error:  Uncaught Error: Call to undefined function _x() in /var/www/lqxeoysalxjrha.com/wp-includes/block-patterns/query-grid-posts.php:9\nStack trace:\n#0 {main}\n  thrown in /var/www/lqxeoysalxjrha.com/wp-includes/block-patterns/query-grid-posts.php on line 9
-[Sun Jan 19 10:58:26 2024] [php:error] [pid 3476679] [client 10.166.37.135:56740] PHP Fatal error:  Uncaught Error: Call to undefined function _x() in /var/www/lqxeoysalxjrha.com/wp-includes/block-patterns/query-large-title-posts.php:9\nStack trace:\n#0 {main}\n  thrown in /var/www/lqxeoysalxjrha.com/wp-includes/block-patterns/query-large-title-posts.php on line 9
-[Sun Jan 19 10:59:33 2024] [php:error] [pid 3477269] [client 10.166.37.135:50292] PHP Fatal error:  Uncaught Error: Call to undefined function add_filter() in /var/www/lqxeoysalxjrha.com/wp-includes/block-supports/dimensions.php:164\nStack trace:\n#0 {main}\n  thrown in /var/www/lqxeoysalxjrha.com/wp-includes/block-supports/dimensions.php on line 164
-[Sun Jan 19 10:59:46 2024] [php:error] [pid 3476679] [client 10.166.37.135:49783] PHP Fatal error:  Uncaught Error: Call to undefined function add_filter() in /var/www/lqxeoysalxjrha.com/wp-includes/block-supports/elements.php:231\nStack trace:\n#0 {main}\n  thrown in /var/www/lqxeoysalxjrha.com/wp-includes/block-supports/elements.php on line 231
+[Sun Jan 19 10:57:54 2024] [php:error] [pid 3476557] [client 10.0.0.104:57595] PHP Fatal error:  Uncaught Error: Call to undefined function add_action() in /var/www/lqxeoysalxjrha.com/wp-includes/block-bindings/pattern-overrides.php:47\nStack trace:\n#0 {main}\n  thrown in /var/www/lqxeoysalxjrha.com/wp-includes/block-bindings/pattern-overrides.php on line 47
+[Sun Jan 19 10:58:00 2024] [php:error] [pid 3474139] [client 10.0.0.104:53154] PHP Fatal error:  Uncaught Error: Call to undefined function add_action() in /var/www/lqxeoysalxjrha.com/wp-includes/block-bindings/post-meta.php:70\nStack trace:\n#0 {main}\n  thrown in /var/www/lqxeoysalxjrha.com/wp-includes/block-bindings/post-meta.php on line 70
+[Sun Jan 19 10:58:21 2024] [php:error] [pid 3476680] [client 10.0.0.104:56209] PHP Fatal error:  Uncaught Error: Call to undefined function _x() in /var/www/lqxeoysalxjrha.com/wp-includes/block-patterns/query-grid-posts.php:9\nStack trace:\n#0 {main}\n  thrown in /var/www/lqxeoysalxjrha.com/wp-includes/block-patterns/query-grid-posts.php on line 9
+[Sun Jan 19 10:58:26 2024] [php:error] [pid 3476679] [client 10.0.0.104:56740] PHP Fatal error:  Uncaught Error: Call to undefined function _x() in /var/www/lqxeoysalxjrha.com/wp-includes/block-patterns/query-large-title-posts.php:9\nStack trace:\n#0 {main}\n  thrown in /var/www/lqxeoysalxjrha.com/wp-includes/block-patterns/query-large-title-posts.php on line 9
+[Sun Jan 19 10:59:33 2024] [php:error] [pid 3477269] [client 10.0.0.104:50292] PHP Fatal error:  Uncaught Error: Call to undefined function add_filter() in /var/www/lqxeoysalxjrha.com/wp-includes/block-supports/dimensions.php:164\nStack trace:\n#0 {main}\n  thrown in /var/www/lqxeoysalxjrha.com/wp-includes/block-supports/dimensions.php on line 164
+[Sun Jan 19 10:59:46 2024] [php:error] [pid 3476679] [client 10.0.0.104:49783] PHP Fatal error:  Uncaught Error: Call to undefined function add_filter() in /var/www/lqxeoysalxjrha.com/wp-includes/block-supports/elements.php:231\nStack trace:\n#0 {main}\n  thrown in /var/www/lqxeoysalxjrha.com/wp-includes/block-supports/elements.php on line 231
 
 ##CASE lessence-c1p4 groups=3
 ##WHY release / update: 2 different happenings printed as one line
@@ -5683,9 +5683,9 @@ Sep 14 06:58:42 xqnl systemd[1]: Mounted run-qemu.mount - Prepare /run/qemu to a
 ##CASE lessence-c1p4 groups=2
 ##WHY offline / online: 2 different happenings printed as one line
 ##FROM host_pi_journal shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
-Aug 28 08:06:50 lqxeoy chronyd[7926]: Source 10.166.37.135 offline
+Aug 28 08:06:50 lqxeoy chronyd[7926]: Source 10.0.0.104 offline
 Aug 28 08:06:50 lqxeoy chronyd[7926]: Source 10.142.100.115 offline
-Aug 28 08:09:53 lqxeoy chronyd[7926]: Source 10.166.37.135 online
+Aug 28 08:09:53 lqxeoy chronyd[7926]: Source 10.0.0.104 online
 Aug 28 08:09:53 lqxeoy chronyd[7926]: Source 10.142.100.115 online
 
 ##CASE lessence-c1p4 groups=2
@@ -5714,38 +5714,38 @@ Aug 28 08:09:53 lqxeoy chronyd[7926]: Source 10.142.100.115 online
 ##CASE lessence-c1p4 groups=2
 ##WHY liveness / readiness: 2 different happenings printed as one line
 ##FROM k8s_events_all shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
-opopaz-dibem   59m         Warning   Unhealthy           pod/gitlab-webservice-default-79e28fb07e-ztkfn    Liveness probe failed: Get "http://10.166.37.135:8080/-/liveness": dial tcp 10.166.37.135:8080: connect: connection refused
-opopaz-dibem   58m         Warning   Unhealthy           pod/gitlab-webservice-default-79e28fb07e-ztkfn    Readiness probe failed: Get "http://10.166.37.135:8080/-/readiness": dial tcp 10.166.37.135:8080: connect: connection refused
+ebipon-masid   59m         Warning   Unhealthy           pod/gitlab-webservice-default-79e28fb07e-tplcr    Liveness probe failed: Get "http://10.0.0.104:8080/-/liveness": dial tcp 10.0.0.104:8080: connect: connection refused
+ebipon-masid   58m         Warning   Unhealthy           pod/gitlab-webservice-default-79e28fb07e-tplcr    Readiness probe failed: Get "http://10.0.0.104:8080/-/readiness": dial tcp 10.0.0.104:8080: connect: connection refused
 
 ##CASE lessence-c1p4 groups=2
 ##WHY configurations... / notification...: 2 different happenings printed as one line
 ##FROM k8s_harbor shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
-[pod/harbor-harbor-core-64645c6d59-68dc9/core] 2026-08-29T01:14:22Z [INFO] [/core/main.go:178]: initializing configurations...
-[pod/harbor-harbor-core-64645c6d59-68dc9/core] 2026-08-29T01:14:22Z [INFO] [/core/main.go:260]: initializing notification...
-[pod/harbor-harbor-core-64645c6d59-bqhmm/core] 2026-08-29T01:14:15Z [INFO] [/core/main.go:178]: initializing configurations...
-[pod/harbor-harbor-core-64645c6d59-bqhmm/core] 2026-08-29T01:14:16Z [INFO] [/core/main.go:260]: initializing notification...
+[pod/harbor-harbor-core-97787c6c98-28tb7/core] 2026-08-29T01:14:22Z [INFO] [/core/main.go:178]: initializing configurations...
+[pod/harbor-harbor-core-97787c6c98-28tb7/core] 2026-08-29T01:14:22Z [INFO] [/core/main.go:260]: initializing notification...
+[pod/harbor-harbor-core-44854p5b75-jhsth/core] 2026-08-29T01:14:15Z [INFO] [/core/main.go:178]: initializing configurations...
+[pod/harbor-harbor-core-44854p5b75-jhsth/core] 2026-08-29T01:14:16Z [INFO] [/core/main.go:260]: initializing notification...
 
 ##CASE lessence-c1p4 groups=2
 ##WHY end / start: 2 different happenings printed as one line
 ##FROM k8s_harbor shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
-[pod/harbor-harbor-jobservice-56b7f985c5-5kqnn/jobservice] 2026-08-29T01:20:06Z [INFO] [/jobservice/worker/cworker/reaper.go:134]: Start: reap outdated job stats
-[pod/harbor-harbor-jobservice-56b7f985c5-5kqnn/jobservice] 2026-08-29T01:20:06Z [INFO] [/jobservice/worker/cworker/reaper.go:223]: End: reap outdated job stats
-[pod/harbor-harbor-jobservice-56b7f985c5-5kqnn/jobservice] 2026-08-29T02:20:06Z [INFO] [/jobservice/worker/cworker/reaper.go:134]: Start: reap outdated job stats
-[pod/harbor-harbor-jobservice-56b7f985c5-5kqnn/jobservice] 2026-08-29T02:20:06Z [INFO] [/jobservice/worker/cworker/reaper.go:223]: End: reap outdated job stats
+[pod/harbor-harbor-jobservice-57n2k726d6-2bzpr/jobservice] 2026-08-29T01:20:06Z [INFO] [/jobservice/worker/cworker/reaper.go:134]: Start: reap outdated job stats
+[pod/harbor-harbor-jobservice-57n2k726d6-2bzpr/jobservice] 2026-08-29T01:20:06Z [INFO] [/jobservice/worker/cworker/reaper.go:223]: End: reap outdated job stats
+[pod/harbor-harbor-jobservice-57n2k726d6-2bzpr/jobservice] 2026-08-29T02:20:06Z [INFO] [/jobservice/worker/cworker/reaper.go:134]: Start: reap outdated job stats
+[pod/harbor-harbor-jobservice-57n2k726d6-2bzpr/jobservice] 2026-08-29T02:20:06Z [INFO] [/jobservice/worker/cworker/reaper.go:223]: End: reap outdated job stats
 
 ##CASE lessence-c1p4 groups=2
 ##WHY end / start / the: 3 different happenings printed as one line
 ##FROM k8s_harbor shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
-[pod/harbor-harbor-jobservice-56b7f985c5-5kqnn/jobservice] 2026-08-29T01:20:06Z [INFO] [/jobservice/worker/cworker/reaper.go:134]: Start: reap outdated job stats
-[pod/harbor-harbor-jobservice-56b7f985c5-5kqnn/jobservice] 2026-08-29T01:20:06Z [INFO] [/jobservice/worker/cworker/reaper.go:223]: End: reap outdated job stats
-[pod/harbor-harbor-jobservice-56b7f985c5-5kqnn/jobservice] 2026-08-29T02:20:06Z [INFO] [/jobservice/worker/cworker/reaper.go:134]: Start: reap outdated job stats
-[pod/harbor-harbor-jobservice-56b7f985c5-5kqnn/jobservice] 2026-08-29T02:20:06Z [INFO] [/jobservice/worker/cworker/reaper.go:223]: End: reap outdated job stats
+[pod/harbor-harbor-jobservice-57n2k726d6-2bzpr/jobservice] 2026-08-29T01:20:06Z [INFO] [/jobservice/worker/cworker/reaper.go:134]: Start: reap outdated job stats
+[pod/harbor-harbor-jobservice-57n2k726d6-2bzpr/jobservice] 2026-08-29T01:20:06Z [INFO] [/jobservice/worker/cworker/reaper.go:223]: End: reap outdated job stats
+[pod/harbor-harbor-jobservice-57n2k726d6-2bzpr/jobservice] 2026-08-29T02:20:06Z [INFO] [/jobservice/worker/cworker/reaper.go:134]: Start: reap outdated job stats
+[pod/harbor-harbor-jobservice-57n2k726d6-2bzpr/jobservice] 2026-08-29T02:20:06Z [INFO] [/jobservice/worker/cworker/reaper.go:223]: End: reap outdated job stats
 
 ##CASE lessence-c1p4 groups=2
 ##WHY get / head: 2 different happenings printed as one line
 ##FROM k8s_harbor shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
-[pod/harbor-harbor-registry-67777d78c9-b2k6b/registry] 10.166.37.135 - - [29/Aug/2026:00:00:28 +0000] "HEAD /v2/lqxeoy.io/library/busybox/blobs/sha256:d4f73d3219b7b98bf96ffb379cc9c5d8b0fedd539553d25865c7cacc583a4243 HTTP/1.1" 307 0 "" "harbor-registry-client"
-[pod/harbor-harbor-registry-67777d78c9-b2k6b/registry] 10.166.37.135 - - [29/Aug/2026:00:00:29 +0000] "GET /v2/lqxeoy.io/library/busybox/blobs/sha256:d4f73d3219b7b98bf96ffb379cc9c5d8b0fedd539553d25865c7cacc583a4243 HTTP/1.1" 307 0 "" "trivy/0.70.0"
+[pod/harbor-harbor-registry-56594h82l7-m6b9b/registry] 10.0.0.104 - - [29/Aug/2026:00:00:28 +0000] "HEAD /v2/lqxeoy.io/library/busybox/blobs/sha256:d9b75f4188f2a02ae72bbc525ab7d9a4c3fcaf292212a95107b4dbfe238e7627 HTTP/1.1" 307 0 "" "harbor-registry-client"
+[pod/harbor-harbor-registry-56594h82l7-m6b9b/registry] 10.0.0.104 - - [29/Aug/2026:00:00:29 +0000] "GET /v2/lqxeoy.io/library/busybox/blobs/sha256:d9b75f4188f2a02ae72bbc525ab7d9a4c3fcaf292212a95107b4dbfe238e7627 HTTP/1.1" 307 0 "" "trivy/0.70.0"
 
 ##CASE lessence-c1p4 groups=2
 ##WHY connecting / connection / monotonic / rdb / reconnecting: 5 different happenings printed as one line
@@ -5758,103 +5758,103 @@ opopaz-dibem   58m         Warning   Unhealthy           pod/gitlab-webservice-d
 ##CASE lessence-c1p4 groups=2
 ##WHY environment / image: 2 different happenings printed as one line
 ##FROM k8s_postgres_operator shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
-[pod/postgres-operator-87676bbd7-vwl8w/postgres-operator] {"cluster-name":"urimer-arafo/urimer-arafo-postgres-cluster","level":"info","msg":"reason: new statefulset containers's postgres (index 0) environment does not match the current one","pkg":"cluster","time":"2026-08-29T05:07:26Z"}
-[pod/postgres-operator-87676bbd7-vwl8w/postgres-operator] {"cluster-name":"urimer-arafo/urimer-arafo-postgres-cluster","level":"info","msg":"reason: new statefulset containers's postgres (index 0) image does not match the current one","pkg":"cluster","time":"2026-08-29T05:07:26Z"}
+[pod/postgres-operator-57926knp9-lrk6f/postgres-operator] {"cluster-name":"amumas-aleta/amumas-aleta-postgres-cluster","level":"info","msg":"reason: new statefulset containers's postgres (index 0) environment does not match the current one","pkg":"cluster","time":"2026-08-29T05:07:26Z"}
+[pod/postgres-operator-57926knp9-lrk6f/postgres-operator] {"cluster-name":"amumas-aleta/amumas-aleta-postgres-cluster","level":"info","msg":"reason: new statefulset containers's postgres (index 0) image does not match the current one","pkg":"cluster","time":"2026-08-29T05:07:26Z"}
 
 ##CASE lessence-c1p4 groups=2
 ##WHY clientprofile / driver: 2 different happenings printed as one line
 ##FROM k8s_rook_ceph shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
-[pod/oysa-lxj-controller-manager-647595d74d-r4ppg/manager] 2026-08-29T01:12:09Z	INFO	Starting workers	{"controller": "clientprofile", "controllerGroup": "xqn.lqxe.io", "controllerKind": "ClientProfile", "worker count": 1}
-[pod/oysa-lxj-controller-manager-647595d74d-r4ppg/manager] 2026-08-29T01:12:09Z	INFO	Starting workers	{"controller": "driver", "controllerGroup": "xqn.lqxe.io", "controllerKind": "Driver", "worker count": 1}
+[pod/oysa-lxj-controller-manager-794566t99n-r6dmd/manager] 2026-08-29T01:12:09Z	INFO	Starting workers	{"controller": "clientprofile", "controllerGroup": "xqn.lqxe.io", "controllerKind": "ClientProfile", "worker count": 1}
+[pod/oysa-lxj-controller-manager-794566t99n-r6dmd/manager] 2026-08-29T01:12:09Z	INFO	Starting workers	{"controller": "driver", "controllerGroup": "xqn.lqxe.io", "controllerKind": "Driver", "worker count": 1}
 
 ##CASE lessence-c1p4 groups=2
 ##WHY creating / deleting: 2 different happenings printed as one line
 ##FROM k8s_rook_ceph shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
-[pod/rook-ceph-operator-5fd755768-lgptf/rook-ceph-operator] 2026-08-29 01:12:15.539168 I | disruption: deleting the default pdb "rook-ceph-osd" with maxUnavailable=1 for all osd
-[pod/rook-ceph-operator-5fd755768-lgptf/rook-ceph-operator] 2026-08-29 01:13:40.316157 I | disruption: creating the default pdb "rook-ceph-osd" with maxUnavailable=1 for all osd
+[pod/rook-ceph-operator-8ht688795-xcpzf/rook-ceph-operator] 2026-08-29 01:12:15.539168 I | disruption: deleting the default pdb "rook-ceph-osd" with maxUnavailable=1 for all osd
+[pod/rook-ceph-operator-8ht688795-xcpzf/rook-ceph-operator] 2026-08-29 01:13:40.316157 I | disruption: creating the default pdb "rook-ceph-osd" with maxUnavailable=1 for all osd
 
 ##CASE lessence-c1p4 groups=2
 ##WHY cumulative / interval: 2 different happenings printed as one line
 ##FROM k8s_rook_ceph shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
-[pod/rook-ceph-mon-bp-74f99bc8b4-v8d9g/mon] Cumulative stall: 00:00:0.000 H:M:S, 0.0 percent
-[pod/rook-ceph-mon-bp-74f99bc8b4-v8d9g/mon] Interval stall: 00:00:0.000 H:M:S, 0.0 percent
-[pod/rook-ceph-mon-bp-74f99bc8b4-v8d9g/mon] Cumulative stall: 00:00:0.000 H:M:S, 0.0 percent
-[pod/rook-ceph-mon-bp-74f99bc8b4-v8d9g/mon] Interval stall: 00:00:0.000 H:M:S, 0.0 percent
+[pod/rook-ceph-mon-bp-64m55jr6m7-b4l6f/mon] Cumulative stall: 00:00:0.000 H:M:S, 0.0 percent
+[pod/rook-ceph-mon-bp-64m55jr6m7-b4l6f/mon] Interval stall: 00:00:0.000 H:M:S, 0.0 percent
+[pod/rook-ceph-mon-bp-64m55jr6m7-b4l6f/mon] Cumulative stall: 00:00:0.000 H:M:S, 0.0 percent
+[pod/rook-ceph-mon-bp-64m55jr6m7-b4l6f/mon] Interval stall: 00:00:0.000 H:M:S, 0.0 percent
 
 ##CASE lessence-c1p4 groups=4 holds-on-base
 ##WHY deep-scrub / scrub: 2 different happenings printed as one line
 ##WHY expectation recounted on 2026-12-02 after the fix landed: each word above is a line of its own
 ##FROM k8s_rook_ceph shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
-[pod/rook-ceph-osd-0-56d5fdf8f8-ltzv5/osd] debug 2026-08-29T05:08:41.839+0000 ea879e28fb07  0 log_channel(cluster) log [DBG] : 12.17 scrub starts
-[pod/rook-ceph-osd-0-56d5fdf8f8-ltzv5/osd] debug 2026-08-29T05:08:41.847+0000 ea879e28fb07  0 log_channel(cluster) log [DBG] : 12.17 scrub ok
-[pod/rook-ceph-osd-1-6bb486f64d-njdks/osd] debug 2026-08-27T07:27:25.742+0000 e6b40b058e58  0 log_channel(cluster) log [DBG] : 9.2f deep-scrub starts
-[pod/rook-ceph-osd-1-6bb486f64d-njdks/osd] debug 2026-08-27T07:27:44.015+0000 e6b40b058e58  0 log_channel(cluster) log [DBG] : 9.2f deep-scrub ok
+[pod/rook-ceph-osd-0-45t9kzs5r6-fzfl2/osd] debug 2026-08-29T05:08:41.839+0000 ea879e28fb07  0 log_channel(cluster) log [DBG] : 12.17 scrub starts
+[pod/rook-ceph-osd-0-45t9kzs5r6-fzfl2/osd] debug 2026-08-29T05:08:41.847+0000 ea879e28fb07  0 log_channel(cluster) log [DBG] : 12.17 scrub ok
+[pod/rook-ceph-osd-1-5wq695m57t-jwsfc/osd] debug 2026-08-27T07:27:25.742+0000 e6b40b058e58  0 log_channel(cluster) log [DBG] : 9.2f deep-scrub starts
+[pod/rook-ceph-osd-1-5wq695m57t-jwsfc/osd] debug 2026-08-27T07:27:44.015+0000 e6b40b058e58  0 log_channel(cluster) log [DBG] : 9.2f deep-scrub ok
 
 ##CASE lessence-c1p4 groups=2
 ##WHY get / head / post / put: 4 different happenings printed as one line
 ##FROM k8s_rook_ceph shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
-[pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:02.735+0000 79e28fb07e6b  1 beast: 0x7caed3fcd4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:02.703 +0000] "POST /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/79453eff-0590-45b8-554d-a6de5a5e7cb4/logical_backups/1787967001.sql.gz?uploads HTTP/1.1" 200 369 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.031999629s
-[pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:22.987+0000 40b058e58f42  1 beast: 0x7caed3fcd4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:22.581 +0000] "PUT /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/79453eff-0590-45b8-554d-a6de5a5e7cb4/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ&partNumber=1 HTTP/1.1" 200 8388608 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.404995263s
-[pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:23.682+0000 5b1dce27b8ce  1 beast: 0x7caed3fcd4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:23.619 +0000] "PUT /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/79453eff-0590-45b8-554d-a6de5a5e7cb4/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ&partNumber=2 HTTP/1.1" 200 750498 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.062999263s
-[pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:23.742+0000 2927ae4ac426  1 beast: 0x7caed3fcd4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:23.694 +0000] "POST /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/79453eff-0590-45b8-554d-a6de5a5e7cb4/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ HTTP/1.1" 200 554 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.047999442s
+[pod/rook-ceph-rgw-s3-a-q89b28z26-jpkhr/rgw] debug 2026-08-29T01:30:02.735+0000 79e28fb07e6b  1 beast: 0x7caed3fcd4a0: 10.0.0.104 - postgres-operator-logical-backup [29/Aug/2026:01:30:02.703 +0000] "POST /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/47174beb-4741-46d7-537b-a9dd8d3b5fb8/logical_backups/1787967001.sql.gz?uploads HTTP/1.1" 200 369 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.031999629s
+[pod/rook-ceph-rgw-s3-a-q89b28z26-jpkhr/rgw] debug 2026-08-29T01:30:22.987+0000 40b058e58f42  1 beast: 0x7caed3fcd4a0: 10.0.0.104 - postgres-operator-logical-backup [29/Aug/2026:01:30:22.581 +0000] "PUT /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/47174beb-4741-46d7-537b-a9dd8d3b5fb8/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ&partNumber=1 HTTP/1.1" 200 8388608 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.404995263s
+[pod/rook-ceph-rgw-s3-a-q89b28z26-jpkhr/rgw] debug 2026-08-29T01:30:23.682+0000 5b1dce27b8ce  1 beast: 0x7caed3fcd4a0: 10.0.0.104 - postgres-operator-logical-backup [29/Aug/2026:01:30:23.619 +0000] "PUT /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/47174beb-4741-46d7-537b-a9dd8d3b5fb8/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ&partNumber=2 HTTP/1.1" 200 750498 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.062999263s
+[pod/rook-ceph-rgw-s3-a-q89b28z26-jpkhr/rgw] debug 2026-08-29T01:30:23.742+0000 2927ae4ac426  1 beast: 0x7caed3fcd4a0: 10.0.0.104 - postgres-operator-logical-backup [29/Aug/2026:01:30:23.694 +0000] "POST /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/47174beb-4741-46d7-537b-a9dd8d3b5fb8/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ HTTP/1.1" 200 554 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.047999442s
 
 ##CASE lessence-c1p4 groups=2
 ##WHY get / post / put: 3 different happenings printed as one line
 ##FROM k8s_rook_ceph shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
-[pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:02.735+0000 79e28fb07e6b  1 beast: 0x7caed3fcd4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:02.703 +0000] "POST /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/79453eff-0590-45b8-554d-a6de5a5e7cb4/logical_backups/1787967001.sql.gz?uploads HTTP/1.1" 200 369 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.031999629s
-[pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:22.987+0000 40b058e58f42  1 beast: 0x7caed3fcd4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:22.581 +0000] "PUT /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/79453eff-0590-45b8-554d-a6de5a5e7cb4/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ&partNumber=1 HTTP/1.1" 200 8388608 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.404995263s
-[pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:23.682+0000 5b1dce27b8ce  1 beast: 0x7caed3fcd4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:23.619 +0000] "PUT /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/79453eff-0590-45b8-554d-a6de5a5e7cb4/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ&partNumber=2 HTTP/1.1" 200 750498 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.062999263s
-[pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:23.742+0000 2927ae4ac426  1 beast: 0x7caed3fcd4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:23.694 +0000] "POST /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/79453eff-0590-45b8-554d-a6de5a5e7cb4/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ HTTP/1.1" 200 554 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.047999442s
+[pod/rook-ceph-rgw-s3-a-q89b28z26-jpkhr/rgw] debug 2026-08-29T01:30:02.735+0000 79e28fb07e6b  1 beast: 0x7caed3fcd4a0: 10.0.0.104 - postgres-operator-logical-backup [29/Aug/2026:01:30:02.703 +0000] "POST /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/47174beb-4741-46d7-537b-a9dd8d3b5fb8/logical_backups/1787967001.sql.gz?uploads HTTP/1.1" 200 369 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.031999629s
+[pod/rook-ceph-rgw-s3-a-q89b28z26-jpkhr/rgw] debug 2026-08-29T01:30:22.987+0000 40b058e58f42  1 beast: 0x7caed3fcd4a0: 10.0.0.104 - postgres-operator-logical-backup [29/Aug/2026:01:30:22.581 +0000] "PUT /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/47174beb-4741-46d7-537b-a9dd8d3b5fb8/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ&partNumber=1 HTTP/1.1" 200 8388608 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.404995263s
+[pod/rook-ceph-rgw-s3-a-q89b28z26-jpkhr/rgw] debug 2026-08-29T01:30:23.682+0000 5b1dce27b8ce  1 beast: 0x7caed3fcd4a0: 10.0.0.104 - postgres-operator-logical-backup [29/Aug/2026:01:30:23.619 +0000] "PUT /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/47174beb-4741-46d7-537b-a9dd8d3b5fb8/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ&partNumber=2 HTTP/1.1" 200 750498 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.062999263s
+[pod/rook-ceph-rgw-s3-a-q89b28z26-jpkhr/rgw] debug 2026-08-29T01:30:23.742+0000 2927ae4ac426  1 beast: 0x7caed3fcd4a0: 10.0.0.104 - postgres-operator-logical-backup [29/Aug/2026:01:30:23.694 +0000] "POST /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/47174beb-4741-46d7-537b-a9dd8d3b5fb8/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ HTTP/1.1" 200 554 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.047999442s
 
 ##CASE lessence-c1p4 groups=2
 ##WHY level / priority: 2 different happenings printed as one line
 ##FROM k8s_rook_ceph shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
-[pod/rook-ceph-mon-bp-74f99bc8b4-v8d9g/mon] Level    Files   Size     Score Read(GB)  Rn(GB) Rnp1(GB) Write(GB) Wnew(GB) Moved(GB) W-Amp Rd(MB/s) Wr(MB/s) Comp(sec) CompMergeCPU(sec) Comp(cnt) Avg(sec) KeyIn KeyDrop Rblob(GB) Wblob(GB)
-[pod/rook-ceph-mon-bp-74f99bc8b4-v8d9g/mon] Priority    Files   Size     Score Read(GB)  Rn(GB) Rnp1(GB) Write(GB) Wnew(GB) Moved(GB) W-Amp Rd(MB/s) Wr(MB/s) Comp(sec) CompMergeCPU(sec) Comp(cnt) Avg(sec) KeyIn KeyDrop Rblob(GB) Wblob(GB)
-[pod/rook-ceph-mon-bp-74f99bc8b4-v8d9g/mon] Level    Files   Size     Score Read(GB)  Rn(GB) Rnp1(GB) Write(GB) Wnew(GB) Moved(GB) W-Amp Rd(MB/s) Wr(MB/s) Comp(sec) CompMergeCPU(sec) Comp(cnt) Avg(sec) KeyIn KeyDrop Rblob(GB) Wblob(GB)
-[pod/rook-ceph-mon-bp-74f99bc8b4-v8d9g/mon] Priority    Files   Size     Score Read(GB)  Rn(GB) Rnp1(GB) Write(GB) Wnew(GB) Moved(GB) W-Amp Rd(MB/s) Wr(MB/s) Comp(sec) CompMergeCPU(sec) Comp(cnt) Avg(sec) KeyIn KeyDrop Rblob(GB) Wblob(GB)
+[pod/rook-ceph-mon-bp-64m55jr6m7-b4l6f/mon] Level    Files   Size     Score Read(GB)  Rn(GB) Rnp1(GB) Write(GB) Wnew(GB) Moved(GB) W-Amp Rd(MB/s) Wr(MB/s) Comp(sec) CompMergeCPU(sec) Comp(cnt) Avg(sec) KeyIn KeyDrop Rblob(GB) Wblob(GB)
+[pod/rook-ceph-mon-bp-64m55jr6m7-b4l6f/mon] Priority    Files   Size     Score Read(GB)  Rn(GB) Rnp1(GB) Write(GB) Wnew(GB) Moved(GB) W-Amp Rd(MB/s) Wr(MB/s) Comp(sec) CompMergeCPU(sec) Comp(cnt) Avg(sec) KeyIn KeyDrop Rblob(GB) Wblob(GB)
+[pod/rook-ceph-mon-bp-64m55jr6m7-b4l6f/mon] Level    Files   Size     Score Read(GB)  Rn(GB) Rnp1(GB) Write(GB) Wnew(GB) Moved(GB) W-Amp Rd(MB/s) Wr(MB/s) Comp(sec) CompMergeCPU(sec) Comp(cnt) Avg(sec) KeyIn KeyDrop Rblob(GB) Wblob(GB)
+[pod/rook-ceph-mon-bp-64m55jr6m7-b4l6f/mon] Priority    Files   Size     Score Read(GB)  Rn(GB) Rnp1(GB) Write(GB) Wnew(GB) Moved(GB) W-Amp Rd(MB/s) Wr(MB/s) Comp(sec) CompMergeCPU(sec) Comp(cnt) Avg(sec) KeyIn KeyDrop Rblob(GB) Wblob(GB)
 
 ##CASE lessence-c1p4 groups=2
 ##WHY mirrorsnapshotschedulehandler / trashpurgeschedulehandler: 2 different happenings printed as one line
 ##FROM k8s_rook_ceph shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
-[pod/rook-ceph-mgr-a-645c7c5d95-gd5pj/mgr] debug 2026-08-29T06:38:25.855+0000 ea879e28fb07  0 [rbd_support INFO root] TrashPurgeScheduleHandler: load_schedules
-[pod/rook-ceph-mgr-a-645c7c5d95-gd5pj/mgr] debug 2026-08-29T06:38:25.860+0000 e6b40b058e58  0 [rbd_support INFO root] MirrorSnapshotScheduleHandler: load_schedules
-[pod/rook-ceph-mgr-a-645c7c5d95-gd5pj/mgr] debug 2026-08-29T06:39:25.866+0000 e6b40b058e58  0 [rbd_support INFO root] MirrorSnapshotScheduleHandler: load_schedules
-[pod/rook-ceph-mgr-a-645c7c5d95-gd5pj/mgr] debug 2026-08-29T06:39:25.871+0000 ea879e28fb07  0 [rbd_support INFO root] TrashPurgeScheduleHandler: load_schedules
+[pod/rook-ceph-mgr-a-489w9l7c76-vs2cg/mgr] debug 2026-08-29T06:38:25.855+0000 ea879e28fb07  0 [rbd_support INFO root] TrashPurgeScheduleHandler: load_schedules
+[pod/rook-ceph-mgr-a-489w9l7c76-vs2cg/mgr] debug 2026-08-29T06:38:25.860+0000 e6b40b058e58  0 [rbd_support INFO root] MirrorSnapshotScheduleHandler: load_schedules
+[pod/rook-ceph-mgr-a-489w9l7c76-vs2cg/mgr] debug 2026-08-29T06:39:25.866+0000 e6b40b058e58  0 [rbd_support INFO root] MirrorSnapshotScheduleHandler: load_schedules
+[pod/rook-ceph-mgr-a-489w9l7c76-vs2cg/mgr] debug 2026-08-29T06:39:25.871+0000 ea879e28fb07  0 [rbd_support INFO root] TrashPurgeScheduleHandler: load_schedules
 
 ##CASE lessence-c1p4 groups=2
 ##WHY ok / starts: 2 different happenings printed as one line
 ##FROM k8s_rook_ceph shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
-[pod/rook-ceph-osd-0-56d5fdf8f8-ltzv5/osd] debug 2026-08-29T05:08:41.839+0000 ea879e28fb07  0 log_channel(cluster) log [DBG] : 12.17 scrub starts
-[pod/rook-ceph-osd-0-56d5fdf8f8-ltzv5/osd] debug 2026-08-29T05:08:41.847+0000 ea879e28fb07  0 log_channel(cluster) log [DBG] : 12.17 scrub ok
-[pod/rook-ceph-osd-0-56d5fdf8f8-ltzv5/osd] debug 2026-08-29T05:23:08.667+0000 e6b40b058e58  0 log_channel(cluster) log [DBG] : 9.27 scrub starts
-[pod/rook-ceph-osd-0-56d5fdf8f8-ltzv5/osd] debug 2026-08-29T05:23:09.150+0000 ea879e28fb07  0 log_channel(cluster) log [DBG] : 9.27 scrub ok
+[pod/rook-ceph-osd-0-45t9kzs5r6-fzfl2/osd] debug 2026-08-29T05:08:41.839+0000 ea879e28fb07  0 log_channel(cluster) log [DBG] : 12.17 scrub starts
+[pod/rook-ceph-osd-0-45t9kzs5r6-fzfl2/osd] debug 2026-08-29T05:08:41.847+0000 ea879e28fb07  0 log_channel(cluster) log [DBG] : 12.17 scrub ok
+[pod/rook-ceph-osd-0-45t9kzs5r6-fzfl2/osd] debug 2026-08-29T05:23:08.667+0000 e6b40b058e58  0 log_channel(cluster) log [DBG] : 9.27 scrub starts
+[pod/rook-ceph-osd-0-45t9kzs5r6-fzfl2/osd] debug 2026-08-29T05:23:09.150+0000 ea879e28fb07  0 log_channel(cluster) log [DBG] : 9.27 scrub ok
 
 ##CASE lessence-c1p4 groups=2
 ##WHY post / put: 2 different happenings printed as one line
 ##FROM k8s_rook_ceph shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
-[pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:02.735+0000 79e28fb07e6b  1 beast: 0x7caed3fcd4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:02.703 +0000] "POST /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/79453eff-0590-45b8-554d-a6de5a5e7cb4/logical_backups/1787967001.sql.gz?uploads HTTP/1.1" 200 369 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.031999629s
-[pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:22.987+0000 40b058e58f42  1 beast: 0x7caed3fcd4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:22.581 +0000] "PUT /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/79453eff-0590-45b8-554d-a6de5a5e7cb4/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ&partNumber=1 HTTP/1.1" 200 8388608 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.404995263s
-[pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:23.682+0000 5b1dce27b8ce  1 beast: 0x7caed3fcd4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:23.619 +0000] "PUT /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/79453eff-0590-45b8-554d-a6de5a5e7cb4/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ&partNumber=2 HTTP/1.1" 200 750498 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.062999263s
-[pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:23.742+0000 2927ae4ac426  1 beast: 0x7caed3fcd4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:23.694 +0000] "POST /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/79453eff-0590-45b8-554d-a6de5a5e7cb4/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ HTTP/1.1" 200 554 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.047999442s
+[pod/rook-ceph-rgw-s3-a-q89b28z26-jpkhr/rgw] debug 2026-08-29T01:30:02.735+0000 79e28fb07e6b  1 beast: 0x7caed3fcd4a0: 10.0.0.104 - postgres-operator-logical-backup [29/Aug/2026:01:30:02.703 +0000] "POST /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/47174beb-4741-46d7-537b-a9dd8d3b5fb8/logical_backups/1787967001.sql.gz?uploads HTTP/1.1" 200 369 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.031999629s
+[pod/rook-ceph-rgw-s3-a-q89b28z26-jpkhr/rgw] debug 2026-08-29T01:30:22.987+0000 40b058e58f42  1 beast: 0x7caed3fcd4a0: 10.0.0.104 - postgres-operator-logical-backup [29/Aug/2026:01:30:22.581 +0000] "PUT /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/47174beb-4741-46d7-537b-a9dd8d3b5fb8/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ&partNumber=1 HTTP/1.1" 200 8388608 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.404995263s
+[pod/rook-ceph-rgw-s3-a-q89b28z26-jpkhr/rgw] debug 2026-08-29T01:30:23.682+0000 5b1dce27b8ce  1 beast: 0x7caed3fcd4a0: 10.0.0.104 - postgres-operator-logical-backup [29/Aug/2026:01:30:23.619 +0000] "PUT /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/47174beb-4741-46d7-537b-a9dd8d3b5fb8/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ&partNumber=2 HTTP/1.1" 200 750498 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.062999263s
+[pod/rook-ceph-rgw-s3-a-q89b28z26-jpkhr/rgw] debug 2026-08-29T01:30:23.742+0000 2927ae4ac426  1 beast: 0x7caed3fcd4a0: 10.0.0.104 - postgres-operator-logical-backup [29/Aug/2026:01:30:23.694 +0000] "POST /postgres-operator-logical-backup/spilo/dezade-odihu-postgres-cluster/47174beb-4741-46d7-537b-a9dd8d3b5fb8/logical_backups/1787967001.sql.gz?uploadId=2~YkFnq3C96qyzJBvXfxZkzI1MkrdP_GJ HTTP/1.1" 200 554 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.047999442s
 
 ##CASE lessence-c1p4 groups=2
 ##WHY quorum_status / status: 2 different happenings printed as one line
 ##FROM k8s_rook_ceph shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
-[pod/rook-ceph-mon-cc-69db7dc6fc-72pbb/mon] debug 2026-08-29T03:58:50.935+0000 ea879e28fb07  0 mon.cc@1(peon) e152 handle_command mon_command({"prefix": "quorum_status", "format": "json"} v 0)
-[pod/rook-ceph-mon-cc-69db7dc6fc-72pbb/mon] debug 2026-08-29T05:11:54.258+0000 ea879e28fb07  0 mon.cc@1(peon) e152 handle_command mon_command({"prefix": "quorum_status", "format": "json"} v 0)
-[pod/rook-ceph-mon-cc-69db7dc6fc-72pbb/mon] debug 2026-08-29T07:40:46.515+0000 ea879e28fb07  0 mon.cc@1(peon) e152 handle_command mon_command({"prefix": "status", "format": "json"} v 0)
-[pod/rook-ceph-mon-ce-56dd747fbd-hlf2p/mon] debug 2026-08-29T06:25:09.144+0000 e6b40b058e58  0 mon.ce@2(peon) e152 handle_command mon_command({"prefix": "status", "format": "json"} v 0)
+[pod/rook-ceph-mon-cc-76sb5bl5kp-66cnt/mon] debug 2026-08-29T03:58:50.935+0000 ea879e28fb07  0 mon.cc@1(peon) e152 handle_command mon_command({"prefix": "quorum_status", "format": "json"} v 0)
+[pod/rook-ceph-mon-cc-76sb5bl5kp-66cnt/mon] debug 2026-08-29T05:11:54.258+0000 ea879e28fb07  0 mon.cc@1(peon) e152 handle_command mon_command({"prefix": "quorum_status", "format": "json"} v 0)
+[pod/rook-ceph-mon-cc-76sb5bl5kp-66cnt/mon] debug 2026-08-29T07:40:46.515+0000 ea879e28fb07  0 mon.cc@1(peon) e152 handle_command mon_command({"prefix": "status", "format": "json"} v 0)
+[pod/rook-ceph-mon-ce-92kc456lvn-vdl6k/mon] debug 2026-08-29T06:25:09.144+0000 e6b40b058e58  0 mon.ce@2(peon) e152 handle_command mon_command({"prefix": "status", "format": "json"} v 0)
 
 ##CASE lessence-c1p4 groups=3
 ##WHY quorum_status / status / versions: 3 different happenings printed as one line
 ##FROM k8s_rook_ceph shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
-[pod/rook-ceph-mon-cc-69db7dc6fc-72pbb/mon] debug 2026-08-29T03:58:50.935+0000 ea879e28fb07  0 mon.cc@1(peon) e152 handle_command mon_command({"prefix": "quorum_status", "format": "json"} v 0)
-[pod/rook-ceph-mon-cc-69db7dc6fc-72pbb/mon] debug 2026-08-29T05:11:54.258+0000 ea879e28fb07  0 mon.cc@1(peon) e152 handle_command mon_command({"prefix": "quorum_status", "format": "json"} v 0)
-[pod/rook-ceph-mon-cc-69db7dc6fc-72pbb/mon] debug 2026-08-29T07:40:46.515+0000 ea879e28fb07  0 mon.cc@1(peon) e152 handle_command mon_command({"prefix": "status", "format": "json"} v 0)
-[pod/rook-ceph-mon-ce-56dd747fbd-hlf2p/mon] debug 2026-08-29T06:25:09.144+0000 e6b40b058e58  0 mon.ce@2(peon) e152 handle_command mon_command({"prefix": "status", "format": "json"} v 0)
-[pod/rook-ceph-mon-ce-56dd747fbd-hlf2p/mon] debug 2026-08-29T06:25:09.759+0000 e6b40b058e58  0 mon.ce@2(peon) e152 handle_command mon_command({"prefix": "versions", "format": "json"} v 0)
-[pod/rook-ceph-mon-ce-56dd747fbd-hlf2p/mon] debug 2026-08-29T06:26:11.149+0000 e6b40b058e58  0 mon.ce@2(peon) e152 handle_command mon_command({"prefix": "versions", "format": "json"} v 0)
+[pod/rook-ceph-mon-cc-76sb5bl5kp-66cnt/mon] debug 2026-08-29T03:58:50.935+0000 ea879e28fb07  0 mon.cc@1(peon) e152 handle_command mon_command({"prefix": "quorum_status", "format": "json"} v 0)
+[pod/rook-ceph-mon-cc-76sb5bl5kp-66cnt/mon] debug 2026-08-29T05:11:54.258+0000 ea879e28fb07  0 mon.cc@1(peon) e152 handle_command mon_command({"prefix": "quorum_status", "format": "json"} v 0)
+[pod/rook-ceph-mon-cc-76sb5bl5kp-66cnt/mon] debug 2026-08-29T07:40:46.515+0000 ea879e28fb07  0 mon.cc@1(peon) e152 handle_command mon_command({"prefix": "status", "format": "json"} v 0)
+[pod/rook-ceph-mon-ce-92kc456lvn-vdl6k/mon] debug 2026-08-29T06:25:09.144+0000 e6b40b058e58  0 mon.ce@2(peon) e152 handle_command mon_command({"prefix": "status", "format": "json"} v 0)
+[pod/rook-ceph-mon-ce-92kc456lvn-vdl6k/mon] debug 2026-08-29T06:25:09.759+0000 e6b40b058e58  0 mon.ce@2(peon) e152 handle_command mon_command({"prefix": "versions", "format": "json"} v 0)
+[pod/rook-ceph-mon-ce-92kc456lvn-vdl6k/mon] debug 2026-08-29T06:26:11.149+0000 e6b40b058e58  0 mon.ce@2(peon) e152 handle_command mon_command({"prefix": "versions", "format": "json"} v 0)
 
 ##CASE lessence-c1p4 groups=2
 ##WHY startcontainer / stopcontainer: 2 different happenings printed as one line
@@ -5867,7 +5867,7 @@ E0914 09:34:11.942319    7288 log.go:32] "StopContainer from runtime service fai
 ##CASE lessence-c1p4 groups=3
 ##WHY closed / reset: 2 different happenings printed as one line
 ##FROM openssh_brute_force shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
-Jan 26 00:05:20 l6-9-eoy6 sshd[3578103]: Connection closed by invalid user litecoin 10.166.37.135 port 39666 [preauth]
+Jan 26 00:05:20 l6-9-eoy6 sshd[3578103]: Connection closed by invalid user litecoin 10.0.0.104 port 39666 [preauth]
 Jan 26 00:07:00 l6-9-eoy6 sshd[3578116]: Connection closed by 10.100.131.233 port 60850 [preauth]
 Jan 26 05:06:16 l6-9-eoy6 sshd[3581223]: Connection reset by 10.237.156.78 port 64196 [preauth]
 Jan 26 06:22:55 l6-9-eoy6 sshd[3582016]: Connection reset by 10.169.129.15 port 45442 [preauth]
@@ -5883,8 +5883,8 @@ Jan 26 06:22:55 l6-9-eoy6 sshd[3582016]: Connection reset by 10.169.129.15 port 
 ##WHY associated / disassociated / sta_stats: 3 different happenings printed as one line
 ##WHY expectation recounted on 2026-12-02 after the fix landed: each word above is a line of its own
 ##FROM uap_messages shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
-Sat Aug 29 09:23:45 2026 zgejsc.info hostapd[10690]: wifi0ap0: STA a6:25:eb:22:d3:86 IEEE 802.11: disassociated
-Sat Aug 29 09:23:45 2026 zgejsc.info hostapd[10695]: wifi0ap6: STA a6:25:eb:22:d3:86 IEEE 802.11: disassociated
+Sat Aug 29 09:23:45 2026 zgejsc.info hostapd[10690]: wifi0ap0: STA 00:00:5e:00:53:11 IEEE 802.11: disassociated
+Sat Aug 29 09:23:45 2026 zgejsc.info hostapd[10695]: wifi0ap6: STA 00:00:5e:00:53:11 IEEE 802.11: disassociated
 Thu Aug 27 05:04:52 2026 zgejsc.info hostapd[24917]: wifi1ap2: STA 42:15:cb:8e:64:83 IEEE 802.11: sta_stats
 Fri Aug 28 09:39:16 2026 zgejsc.info hostapd[24915]: wifi0ap0: STA 82:ed:9c:e3:a9:81 IEEE 802.11: associated
 Fri Aug 28 11:42:35 2026 zgejsc.info hostapd[24915]: wifi0ap0: STA 82:ed:9c:e3:a9:81 IEEE 802.11: sta_stats
@@ -5894,8 +5894,8 @@ Fri Aug 28 11:46:01 2026 zgejsc.info hostapd[24917]: wifi1ap2: STA 32:5b:21:03:f
 ##WHY disassociated / sta_stats: 2 different happenings printed as one line
 ##WHY expectation recounted on 2026-12-02 after the fix landed: each word above is a line of its own
 ##FROM uap_messages shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
-Sat Aug 29 09:23:45 2026 bioxjo.info hostapd[10690]: wifi0ap0: STA a6:25:eb:22:d3:86 IEEE 802.11: disassociated
-Sat Aug 29 09:23:45 2026 bioxjo.info hostapd[10695]: wifi0ap6: STA a6:25:eb:22:d3:86 IEEE 802.11: disassociated
+Sat Aug 29 09:23:45 2026 bioxjo.info hostapd[10690]: wifi0ap0: STA 00:00:5e:00:53:11 IEEE 802.11: disassociated
+Sat Aug 29 09:23:45 2026 bioxjo.info hostapd[10695]: wifi0ap6: STA 00:00:5e:00:53:11 IEEE 802.11: disassociated
 Thu Aug 27 05:04:52 2026 bioxjo.info hostapd[24917]: wifi1ap2: STA 42:15:cb:8e:64:83 IEEE 802.11: sta_stats
 Fri Aug 28 11:42:35 2026 bioxjo.info hostapd[24915]: wifi0ap0: STA 82:ed:9c:e3:a9:81 IEEE 802.11: sta_stats
 
@@ -5903,7 +5903,7 @@ Fri Aug 28 11:42:35 2026 bioxjo.info hostapd[24915]: wifi0ap0: STA 82:ed:9c:e3:a
 ##WHY event_sta_join / event_sta_leave: 2 different happenings printed as one line
 ##WHY expectation recounted on 2026-12-02 after the fix landed: each word above is a line of its own
 ##FROM uap_messages shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
-Thu Aug 27 05:04:52 2026 biox.info : wevent[24911]: wevent.ubnt_custom_event(): EVENT_STA_LEAVE wifi1ap2: a6:25:eb:22:d3:86 / 1
+Thu Aug 27 05:04:52 2026 biox.info : wevent[24911]: wevent.ubnt_custom_event(): EVENT_STA_LEAVE wifi1ap2: 00:00:5e:00:53:11 / 1
 Fri Aug 28 09:39:16 2026 biox.info : wevent[8703]: wevent.ubnt_custom_event(): EVENT_STA_JOIN wifi0ap0: 42:15:cb:8e:64:83 / 1
 Fri Aug 28 11:42:35 2026 biox.info : wevent[8703]: wevent.ubnt_custom_event(): EVENT_STA_LEAVE wifi0ap0: 42:15:cb:8e:64:83 / 1
 Fri Aug 28 11:46:02 2026 biox.info : wevent[8703]: wevent.ubnt_custom_event(): EVENT_STA_JOIN wifi1ap2: 82:ed:9c:e3:a9:81 / 1
@@ -5949,10 +5949,10 @@ Aug 29 05:24:24 JRH07BiO daemon.err mcad: mcad[459]: ace_reporter.reporter_fail(
 ##CASE lessence-c1p4 groups=2
 ##WHY add / del: 2 different happenings printed as one line
 ##FROM usw_rc shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
-#ubntconf: ERROR: route: add default gw 10.166.37.135 failed
-#ubntconf: ERROR: route: del default gw 10.166.37.135 failed
-#ubntconf: ERROR: route: add default gw 10.166.37.135 failed
-#ubntconf: ERROR: route: del default gw 10.166.37.135 failed
+#ubntconf: ERROR: route: add default gw 10.0.0.104 failed
+#ubntconf: ERROR: route: del default gw 10.0.0.104 failed
+#ubntconf: ERROR: route: add default gw 10.0.0.104 failed
+#ubntconf: ERROR: route: del default gw 10.0.0.104 failed
 
 ##CASE lessence-c1p4 groups=2
 ##WHY anonid / synctime: 2 different happenings printed as one line
@@ -5972,9 +5972,9 @@ Aug 29 05:24:24 JRH07BiO daemon.err mcad: mcad[459]: ace_reporter.reporter_fail(
 ##CASE lessence-c1p4 groups=2
 ##WHY busy / reject: 2 different happenings printed as one line
 ##FROM uxg_error shape, the real lines of the folded group, values invented by lessence --anonymize --seed 20261129
-2025-09-14T15:05:19+00:00 UXG Max mcad[1886]: ace_reporter.reporter_fail(): Server Reject (http://10.166.37.135:8080/inform)
-2025-09-15T03:35:29+00:00 UXG Max mcad[1886]: ace_reporter.reporter_fail(): Server Busy (http://10.166.37.135:8080/inform)
-2025-09-15T03:35:34+00:00 UXG Max mcad[1886]: ace_reporter.reporter_fail(): Server Busy (http://10.166.37.135:8080/inform)
+2025-09-14T15:05:19+00:00 UXG Max mcad[1886]: ace_reporter.reporter_fail(): Server Reject (http://10.0.0.104:8080/inform)
+2025-09-15T03:35:29+00:00 UXG Max mcad[1886]: ace_reporter.reporter_fail(): Server Busy (http://10.0.0.104:8080/inform)
+2025-09-15T03:35:34+00:00 UXG Max mcad[1886]: ace_reporter.reporter_fail(): Server Busy (http://10.0.0.104:8080/inform)
 
 ##CASE lessence-c1p4 groups=2
 ##WHY dump / event: 2 different happenings printed as one line
@@ -6023,7 +6023,7 @@ Sep 14 06:58:42 xqnl kernel: evm: security.xhvcsnx
 ##WHY partial: 2 values of one slot printed as 2 lines; they are one event
 ##FROM host_fedora_journal shape, value-hunt 873340a6fa, real lines, values invented by lessence --anonymize --seed 20261129
 2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:           "resource": "eoys/de",
-2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:           "resource": "pod/goldilocks/goldilocks-controller-b9d7dbf76-r7svq",
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:           "resource": "pod/goldilocks/goldilocks-controller-v6c8fgz55-l5fcp",
 
 ##TODO lessence-99ra groups=1
 ##WHY digits: 2 values of one slot printed as 2 lines; they are one event
@@ -6087,7 +6087,7 @@ Sep 14 06:58:42 xqnl kernel: evm: security.xhvcsnx
 ##WHY partial: 2 values of one slot printed as 2 lines; they are one event
 ##FROM host_fedora_user_journal shape, value-hunt 09b07775c6, real lines, values invented by lessence --anonymize --seed 20261129
 2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:           "resource": "eoys/er",
-2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:           "resource": "pod/goldilocks/goldilocks-controller-b9d7dbf76-r7svq",
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:           "resource": "pod/goldilocks/goldilocks-controller-v6c8fgz55-l5fcp",
 
 ##TODO lessence-99ra groups=1
 ##WHY digits: 2 values of one slot printed as 2 lines; they are one event
@@ -6116,7 +6116,7 @@ Sep 14 06:58:42 xqnl kernel: evm: security.xhvcsnx
 ##FROM host_fedora_user_journal shape, value-hunt df27d3c1d8, real lines, values invented by lessence --anonymize --seed 20261129
 2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:     resource: eoys/er
 2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:           resource: alxjrh,
-2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:     resource: pod/kube-system/cilium-zjqqt
+2026-08-27T19:51:49+02:00 xqnlqx sweep.sh[1289276]:     resource: pod/kube-system/cilium-tldnc
 
 ##CASE lessence-99ra groups=1
 ##WHY many: 8 values of one slot printed as 8 lines; they are one event
@@ -6372,18 +6372,18 @@ Mar  3 04:20:06 gate systemd-networkd[812]: lxc6a3b9e5f1c48: Link UP
 ##CASE lessence-c1p4 groups=2
 ##WHY plant-probe, listed in a slot of 2-7 words (json line): the last line changes 'allocated' to a word found nowhere else; it is another event and gets a line of its own
 ##FROM apiserver_production shape, plant-probe c4be336e26, real lines and one planted copy, values invented by lessence --anonymize --seed 20261129
-I0918 19:47:23.682129       1 alloc.go:330] "allocated clusterIPs" service="vllm/vllm-emeddinggemma-300-service" clusterIPs={"IPv4":"10.166.37.135"}
-I0918 19:47:23.682129       1 alloc.go:330] "kimoropiz clusterIPs" service="vllm/vllm-emeddinggemma-300-service" clusterIPs={"IPv4":"10.166.37.135"}
+I0918 19:47:23.682129       1 alloc.go:330] "allocated clusterIPs" service="vllm/vllm-emeddinggemma-300-service" clusterIPs={"IPv4":"10.0.0.104"}
+I0918 19:47:23.682129       1 alloc.go:330] "kimoropiz clusterIPs" service="vllm/vllm-emeddinggemma-300-service" clusterIPs={"IPv4":"10.0.0.104"}
 
 ##CASE lessence-c1p4 groups=3
 ##WHY plant-probe, listed in a slot of 2-7 words (json line): the last line changes 'info' to a word found nowhere else; it is another event and gets a line of its own
 ##WHY since lessence-c1p4 the first line is apart too: its level word is another word in a slot of few words, so it is its own event
 ##FROM argocd_controller_production shape, plant-probe 1521bd0be1, real lines and one planted copy, values invented by lessence --anonymize --seed 20261129
 {"app-namespace":"argocd","app-qualified-name":"argocd/redis-sentinel-harbor","app_status_update_ms":0,"application":"redis-sentinel-harbor","auto_sync_ms":0,"compare_app_state_ms":123,"comparison-level":2,"comparison_with_nothing_ms":0,"dedup_ms":0,"dest-name":"","dest-namespace":"harbor","dest-server":"https://kubernetes.default.svc","diff_ms":90,"git_ms":25,"health_ms":1,"level":"info","live_ms":3,"msg":"Reconciliation completed","normalize_application_ms":1,"patch_ms":15,"persist_app_status_ms":16,"process_finalizers_ms":0,"project":"default","refresh_app_conditions_ms":0,"set_app_managed_resources_ms":17,"setop_ms":0,"settings_ms":1,"sync_ms":0,"time":"2025-09-20T09:12:50Z","time_ms":159}
-{"app-namespace":"argocd","app-qualified-name":"argocd/gitlab-noffe-nu-postgres","app_status_update_ms":0,"application":"gitlab-noffe-nu-postgres","auto_sync_ms":0,"compare_app_state_ms":29,"comparison-level":2,"comparison_with_nothing_ms":0,"dedup_ms":0,"dest-name":"","dest-namespace":"gitlab-stage","dest-server":"https://kubernetes.default.svc","diff_ms":3,"git_ms":14,"health_ms":0,"level":"info","live_ms":9,"msg":"Reconciliation completed","normalize_application_ms":1,"patch_ms":25,"persist_app_status_ms":25,"process_finalizers_ms":0,"project":"default","refresh_app_conditions_ms":1,"set_app_managed_resources_ms":11,"setop_ms":0,"settings_ms":1,"sync_ms":0,"time":"2025-09-20T09:12:05Z","time_ms":70}
+{"app-namespace":"argocd","app-qualified-name":"argocd/gitlab-lugro-nu-postgres","app_status_update_ms":0,"application":"gitlab-lugro-nu-postgres","auto_sync_ms":0,"compare_app_state_ms":29,"comparison-level":2,"comparison_with_nothing_ms":0,"dedup_ms":0,"dest-name":"","dest-namespace":"kikgad-gkoda","dest-server":"https://kubernetes.default.svc","diff_ms":3,"git_ms":14,"health_ms":0,"level":"info","live_ms":9,"msg":"Reconciliation completed","normalize_application_ms":1,"patch_ms":25,"persist_app_status_ms":25,"process_finalizers_ms":0,"project":"default","refresh_app_conditions_ms":1,"set_app_managed_resources_ms":11,"setop_ms":0,"settings_ms":1,"sync_ms":0,"time":"2025-09-20T09:12:05Z","time_ms":70}
 {"app-namespace":"argocd","app-qualified-name":"argocd/oauth2-proxy-kuard","app_status_update_ms":0,"application":"oauth2-proxy-kuard","auto_sync_ms":0,"compare_app_state_ms":113,"comparison-level":2,"comparison_with_nothing_ms":0,"dedup_ms":0,"dest-name":"","dest-namespace":"oauth2-proxy","dest-server":"https://kubernetes.default.svc","diff_ms":78,"git_ms":29,"health_ms":1,"level":"info","live_ms":2,"msg":"Reconciliation completed","normalize_application_ms":1,"patch_ms":20,"persist_app_status_ms":21,"process_finalizers_ms":0,"project":"default","refresh_app_conditions_ms":0,"set_app_managed_resources_ms":13,"setop_ms":0,"settings_ms":1,"sync_ms":0,"time":"2025-09-20T10:21:50Z","time_ms":150}
-{"app-namespace":"argocd","app-qualified-name":"argocd/redis-sentinel-gitlab","app_status_update_ms":0,"application":"redis-sentinel-gitlab","auto_sync_ms":0,"compare_app_state_ms":520,"comparison-level":2,"comparison_with_nothing_ms":0,"dedup_ms":0,"dest-name":"","dest-namespace":"gitlab-stage","dest-server":"https://kubernetes.default.svc","diff_ms":85,"git_ms":402,"health_ms":1,"level":"info","live_ms":27,"msg":"Reconciliation completed","normalize_application_ms":1,"patch_ms":16,"persist_app_status_ms":16,"process_finalizers_ms":0,"project":"default","refresh_app_conditions_ms":0,"set_app_managed_resources_ms":15,"setop_ms":0,"settings_ms":1,"sync_ms":0,"time":"2025-09-20T11:30:28Z","time_ms":554}
-{"app-namespace":"argocd","app-qualified-name":"argocd/redis-sentinel-gitlab","app_status_update_ms":0,"application":"redis-sentinel-gitlab","auto_sync_ms":0,"compare_app_state_ms":139,"comparison-level":2,"comparison_with_nothing_ms":0,"dedup_ms":0,"dest-name":"","dest-namespace":"gitlab-stage","dest-server":"https://kubernetes.default.svc","diff_ms":86,"git_ms":23,"health_ms":1,"level":"info","live_ms":24,"msg":"Reconciliation completed","normalize_application_ms":1,"patch_ms":37,"persist_app_status_ms":38,"process_finalizers_ms":0,"project":"default","refresh_app_conditions_ms":0,"set_app_managed_resources_ms":13,"setop_ms":0,"settings_ms":1,"sync_ms":0,"time":"2025-09-20T12:42:28Z","time_ms":193}
+{"app-namespace":"argocd","app-qualified-name":"argocd/redis-sentinel-gitlab","app_status_update_ms":0,"application":"redis-sentinel-gitlab","auto_sync_ms":0,"compare_app_state_ms":520,"comparison-level":2,"comparison_with_nothing_ms":0,"dedup_ms":0,"dest-name":"","dest-namespace":"kikgad-gkoda","dest-server":"https://kubernetes.default.svc","diff_ms":85,"git_ms":402,"health_ms":1,"level":"info","live_ms":27,"msg":"Reconciliation completed","normalize_application_ms":1,"patch_ms":16,"persist_app_status_ms":16,"process_finalizers_ms":0,"project":"default","refresh_app_conditions_ms":0,"set_app_managed_resources_ms":15,"setop_ms":0,"settings_ms":1,"sync_ms":0,"time":"2025-09-20T11:30:28Z","time_ms":554}
+{"app-namespace":"argocd","app-qualified-name":"argocd/redis-sentinel-gitlab","app_status_update_ms":0,"application":"redis-sentinel-gitlab","auto_sync_ms":0,"compare_app_state_ms":139,"comparison-level":2,"comparison_with_nothing_ms":0,"dedup_ms":0,"dest-name":"","dest-namespace":"kikgad-gkoda","dest-server":"https://kubernetes.default.svc","diff_ms":86,"git_ms":23,"health_ms":1,"level":"info","live_ms":24,"msg":"Reconciliation completed","normalize_application_ms":1,"patch_ms":37,"persist_app_status_ms":38,"process_finalizers_ms":0,"project":"default","refresh_app_conditions_ms":0,"set_app_managed_resources_ms":13,"setop_ms":0,"settings_ms":1,"sync_ms":0,"time":"2025-09-20T12:42:28Z","time_ms":193}
 {"app-namespace":"argocd","app-qualified-name":"argocd/redis-sentinel-oauth2-proxy","app_status_update_ms":0,"application":"redis-sentinel-oauth2-proxy","auto_sync_ms":0,"compare_app_state_ms":146,"comparison-level":2,"comparison_with_nothing_ms":0,"dedup_ms":1,"dest-name":"","dest-namespace":"oauth2-proxy","dest-server":"https://kubernetes.default.svc","diff_ms":88,"git_ms":27,"health_ms":1,"level":"info","live_ms":25,"msg":"Reconciliation completed","normalize_application_ms":1,"patch_ms":22,"persist_app_status_ms":23,"process_finalizers_ms":0,"project":"default","refresh_app_conditions_ms":0,"set_app_managed_resources_ms":39,"setop_ms":0,"settings_ms":1,"sync_ms":0,"time":"2025-09-20T13:51:23Z","time_ms":211}
 {"app-namespace":"argocd","app-qualified-name":"argocd/redis-sentinel-harbor","app_status_update_ms":0,"application":"redis-sentinel-harbor","auto_sync_ms":0,"compare_app_state_ms":123,"comparison-level":2,"comparison_with_nothing_ms":0,"dedup_ms":0,"dest-name":"","dest-namespace":"harbor","dest-server":"https://kubernetes.default.svc","diff_ms":90,"git_ms":25,"health_ms":1,"level":"baron","live_ms":3,"msg":"Reconciliation completed","normalize_application_ms":1,"patch_ms":15,"persist_app_status_ms":16,"process_finalizers_ms":0,"project":"default","refresh_app_conditions_ms":0,"set_app_managed_resources_ms":17,"setop_ms":0,"settings_ms":1,"sync_ms":0,"time":"2025-09-20T09:12:50Z","time_ms":159}
 
@@ -6408,24 +6408,24 @@ time="2025-09-14T09:08:46Z" level=info msg="maxprocs: Nizimip GOMAXPROCS=64: CPU
 ##CASE lessence-c1p4 groups=2
 ##WHY plant-probe, listed in a slot of 2-7 words (key=value line): the last line changes 'klog' to a word found nowhere else; it is another event and gets a line of its own
 ##FROM cilium_full shape, plant-probe 7000a38e9d, real lines and one planted copy, values invented by lessence --anonymize --seed 20261129
-time="2025-09-06T22:17:25.997072063Z" level=error msg="Failed to release lock: Put \"https://10.166.37.135:6443/apis/lqxeoysalxjr.h0t.io/v1/namespaces/kube-system/leases/cilium-l2announce-rook-ceph-rook-ceph-rgw-s3-loadbalancer-ip\": context deadline exceeded" subsys=klog
-time="2025-09-06T22:17:26.485086748Z" level=error msg="Failed to release lock: Put \"https://10.166.37.135:6443/apis/lqxeoysalxjr.h0t.io/v1/namespaces/kube-system/leases/cilium-l2announce-flight-flight-nginx\": context deadline exceeded" subsys=klog
-time="2025-09-06T22:39:52.52904139Z" level=error msg="Failed to release lock: Put \"https://10.166.37.135:6443/apis/lqxeoysalxjr.h0t.io/v1/namespaces/kube-system/leases/cilium-l2announce-flight-flight-nginx\": context deadline exceeded" subsys=klog
-time="2025-09-06T22:58:11.54575141Z" level=error msg="Failed to release lock: Put \"https://10.166.37.135:6443/apis/lqxeoysalxjr.h0t.io/v1/namespaces/kube-system/leases/cilium-l2announce-traefik-traefik\": context deadline exceeded" subsys=klog
-time="2025-09-07T01:11:09.684786094Z" level=error msg="Failed to release lock: Put \"https://10.166.37.135:6443/apis/lqxeoysalxjr.h0t.io/v1/namespaces/kube-system/leases/cilium-l2announce-flight-flight-nginx\": context deadline exceeded" subsys=klog
-time="2025-09-07T01:19:26.714729045Z" level=error msg="Failed to release lock: Put \"https://10.166.37.135:6443/apis/lqxeoysalxjr.h0t.io/v1/namespaces/kube-system/leases/cilium-l2announce-kube-system-cilium-ingress\": context deadline exceeded" subsys=klog
-time="2025-09-06T22:17:25.997072063Z" level=error msg="Failed to release lock: Put \"https://10.166.37.135:6443/apis/lqxeoysalxjr.h0t.io/v1/namespaces/kube-system/leases/cilium-l2announce-rook-ceph-rook-ceph-rgw-s3-loadbalancer-ip\": context deadline exceeded" subsys=sotuk
+time="2025-09-06T22:17:25.997072063Z" level=error msg="Failed to release lock: Put \"https://10.0.0.104:6443/apis/lqxeoysalxjr.h0t.io/v1/namespaces/kube-system/leases/cilium-l2announce-rook-ceph-rook-ceph-rgw-s3-loadbalancer-ip\": context deadline exceeded" subsys=klog
+time="2025-09-06T22:17:26.485086748Z" level=error msg="Failed to release lock: Put \"https://10.0.0.104:6443/apis/lqxeoysalxjr.h0t.io/v1/namespaces/kube-system/leases/cilium-l2announce-flight-flight-nginx\": context deadline exceeded" subsys=klog
+time="2025-09-06T22:39:52.52904139Z" level=error msg="Failed to release lock: Put \"https://10.0.0.104:6443/apis/lqxeoysalxjr.h0t.io/v1/namespaces/kube-system/leases/cilium-l2announce-flight-flight-nginx\": context deadline exceeded" subsys=klog
+time="2025-09-06T22:58:11.54575141Z" level=error msg="Failed to release lock: Put \"https://10.0.0.104:6443/apis/lqxeoysalxjr.h0t.io/v1/namespaces/kube-system/leases/cilium-l2announce-traefik-traefik\": context deadline exceeded" subsys=klog
+time="2025-09-07T01:11:09.684786094Z" level=error msg="Failed to release lock: Put \"https://10.0.0.104:6443/apis/lqxeoysalxjr.h0t.io/v1/namespaces/kube-system/leases/cilium-l2announce-flight-flight-nginx\": context deadline exceeded" subsys=klog
+time="2025-09-07T01:19:26.714729045Z" level=error msg="Failed to release lock: Put \"https://10.0.0.104:6443/apis/lqxeoysalxjr.h0t.io/v1/namespaces/kube-system/leases/cilium-l2announce-kube-system-cilium-ingress\": context deadline exceeded" subsys=klog
+time="2025-09-06T22:17:25.997072063Z" level=error msg="Failed to release lock: Put \"https://10.0.0.104:6443/apis/lqxeoysalxjr.h0t.io/v1/namespaces/kube-system/leases/cilium-l2announce-rook-ceph-rook-ceph-rgw-s3-loadbalancer-ip\": context deadline exceeded" subsys=sotuk
 
 ##CASE lessence-c1p4 groups=2
 ##WHY plant-probe, listed in a slot of 2-7 words (plain line): the last line changes 'error' to a word found nowhere else; it is another event and gets a line of its own
 ##FROM apache_error_production shape, plant-probe e2c4b8a6b1, real lines and one planted copy, values invented by lessence --anonymize --seed 20261129
-[Wed Jan 29 00:36:30 2024] [authz_core:error] [pid 3631249] [client 10.166.37.135:48804] AH01630: client denied by server configuration: /var/www/bioxjo.com/server-status
-[Wed Jan 29 02:43:10 2024] [authz_core:error] [pid 3632037] [client 10.34.211.235:60720] AH01630: client denied by server configuration: /var/www/bioxjo.com/server-status
-[Fri Jan 17 03:49:44 2024] [authz_core:error] [pid 3449994] [client 10.64.21.241:60330] AH01630: client denied by server configuration: /var/www/bioxjo.com/server-status
+[Wed Jan 29 00:36:30 2024] [authz_core:error] [pid 3631249] [client 10.0.0.104:48804] AH01630: client denied by server configuration: /var/www/bioxjo.com/server-status
+[Wed Jan 29 02:43:10 2024] [authz_core:error] [pid 3632037] [client 10.0.0.105:60720] AH01630: client denied by server configuration: /var/www/bioxjo.com/server-status
+[Fri Jan 17 03:49:44 2024] [authz_core:error] [pid 3449994] [client 10.0.0.107:60330] AH01630: client denied by server configuration: /var/www/bioxjo.com/server-status
 [Mon Jan 27 02:16:09 2024] [authz_core:error] [pid 3596117] [client 10.142.100.115:19806] AH01630: client denied by server configuration: /var/www/bioxjo.com/server-status
 [Mon Jan 27 02:16:12 2024] [authz_core:error] [pid 3596228] [client 10.130.237.175:36474] AH01630: client denied by server configuration: /var/www/bioxjo.com/server-status
 [Sun Jan 26 21:05:17 2024] [authz_core:error] [pid 3591428] [client 10.227.169.190:23524] AH01630: client denied by server configuration: /var/www/bioxjo.com/wp-content/uploads/wpcf7_uploads/
-[Wed Jan 29 00:36:30 2024] [authz_core:musot] [pid 3631249] [client 10.166.37.135:48804] AH01630: client denied by server configuration: /var/www/bioxjo.com/server-status
+[Wed Jan 29 00:36:30 2024] [authz_core:musot] [pid 3631249] [client 10.0.0.104:48804] AH01630: client denied by server configuration: /var/www/bioxjo.com/server-status
 
 ##CASE lessence-c1p4 groups=2
 ##WHY plant-probe, listed in a slot of 2-7 words (plain line): the last line changes 'child' to a word found nowhere else; it is another event and gets a line of its own
@@ -6448,48 +6448,48 @@ time="2025-09-06T22:17:25.997072063Z" level=error msg="Failed to release lock: P
 ##WHY plant-probe, listed in a slot of more than 7 words (plain line): the last line changes 'High' to a word found nowhere else; it is another event and gets a line of its own
 ##WHY since lessence-c1p4 the High row is apart too: High is a word in a slot of few words, while L0 and L1 are values and fold
 ##FROM k8s_rook_ceph shape, plant-probe 965d00d7ce, real lines and one planted copy, values invented by lessence --anonymize --seed 20261129
-[pod/rook-ceph-osd-0-56d5fdf8f8-ltzv5/osd] High      0/0    0.00 KB   0.0      0.0     0.0      0.0       0.0      0.0       0.0   0.0      0.0      0.2      0.05              0.01         7    0.007       0      0       0.0       0.0
-[pod/rook-ceph-osd-0-56d5fdf8f8-ltzv5/osd]   L0      4/0    4.71 KB   0.5      0.0     0.0      0.0       0.0      0.0       0.0   1.0      0.0      0.2      0.05              0.01         8    0.007       0      0       0.0       0.0
-[pod/rook-ceph-osd-1-6bb486f64d-njdks/osd]   L0      1/0    1.18 KB   0.1      0.0     0.0      0.0       0.0      0.0       0.0   1.0      0.0      0.2      0.07              0.01         9    0.007       0      0       0.0       0.0
-[pod/rook-ceph-osd-2-7497d8848d-b8sqf/osd]   L1      1/0    1.63 KB   0.0      0.0     0.0      0.0       0.0      0.0       0.0   0.0      0.0      0.0      0.00              0.00         0    0.000       0      0       0.0       0.0
-[pod/rook-ceph-osd-2-7497d8848d-b8sqf/osd]   L0      4/0    5.12 KB   0.5      0.0     0.0      0.0       0.0      0.0       0.0   1.0      0.0      0.2      0.02              0.00         3    0.006       0      0       0.0       0.0
-[pod/rook-ceph-osd-2-7497d8848d-b8sqf/osd]   L1      1/0    3.08 KB   0.0      0.0     0.0      0.0       0.0      0.0       0.0   0.0      0.0      0.0      0.00              0.00         0    0.000       0      0       0.0       0.0
-[pod/rook-ceph-osd-0-56d5fdf8f8-ltzv5/osd] Sumav      0/0    0.00 KB   0.0      0.0     0.0      0.0       0.0      0.0       0.0   0.0      0.0      0.2      0.05              0.01         7    0.007       0      0       0.0       0.0
+[pod/rook-ceph-osd-0-45t9kzs5r6-fzfl2/osd] High      0/0    0.00 KB   0.0      0.0     0.0      0.0       0.0      0.0       0.0   0.0      0.0      0.2      0.05              0.01         7    0.007       0      0       0.0       0.0
+[pod/rook-ceph-osd-0-45t9kzs5r6-fzfl2/osd]   L0      4/0    4.71 KB   0.5      0.0     0.0      0.0       0.0      0.0       0.0   1.0      0.0      0.2      0.05              0.01         8    0.007       0      0       0.0       0.0
+[pod/rook-ceph-osd-1-5wq695m57t-jwsfc/osd]   L0      1/0    1.18 KB   0.1      0.0     0.0      0.0       0.0      0.0       0.0   1.0      0.0      0.2      0.07              0.01         9    0.007       0      0       0.0       0.0
+[pod/rook-ceph-osd-2-4756h5922r-k8jsl/osd]   L1      1/0    1.63 KB   0.0      0.0     0.0      0.0       0.0      0.0       0.0   0.0      0.0      0.0      0.00              0.00         0    0.000       0      0       0.0       0.0
+[pod/rook-ceph-osd-2-4756h5922r-k8jsl/osd]   L0      4/0    5.12 KB   0.5      0.0     0.0      0.0       0.0      0.0       0.0   1.0      0.0      0.2      0.02              0.00         3    0.006       0      0       0.0       0.0
+[pod/rook-ceph-osd-2-4756h5922r-k8jsl/osd]   L1      1/0    3.08 KB   0.0      0.0     0.0      0.0       0.0      0.0       0.0   0.0      0.0      0.0      0.00              0.00         0    0.000       0      0       0.0       0.0
+[pod/rook-ceph-osd-0-45t9kzs5r6-fzfl2/osd] Sumav      0/0    0.00 KB   0.0      0.0     0.0      0.0       0.0      0.0       0.0   0.0      0.0      0.2      0.05              0.01         7    0.007       0      0       0.0       0.0
 
 ##CASE lessence-c1p4 groups=6
 ##WHY plant-probe, listed in a slot of more than 7 words (plain line): the last line changes 'DHCPDISCOVER' to a word found nowhere else; it is another event and gets a line of its own
 ##WHY since lessence-c1p4 each DHCP verb is its own event, so every verb these lines carry is a line of its own
 ##FROM uxg_daemon shape, plant-probe 319394ce80, real lines and one planted copy, values invented by lessence --anonymize --seed 20261129
-2026-08-28T10:09:53+02:00 UXG Max dnsmasq-dhcp[4893]: DHCPDISCOVER(br0) 10.64.21.241 a6:25:eb:22:d3:86
-2026-08-25T21:27:17+02:00 UXG Max dnsmasq-dhcp[4893]: DHCPREQUEST(br0) 10.64.21.78 8e:64:83:82:ed:9c
+2026-08-28T10:09:53+02:00 UXG Max dnsmasq-dhcp[4893]: DHCPDISCOVER(br0) 10.0.0.107 00:00:5e:00:53:11
+2026-08-25T21:27:17+02:00 UXG Max dnsmasq-dhcp[4893]: DHCPREQUEST(br0) 10.0.0.15 00:00:5e:00:53:18
 2026-08-26T14:03:30+02:00 UXG Max dnsmasq-dhcp[4893]: DHCPACK(br0) 10.64.21.91 aa:81:30:5b:21:03
 2026-08-27T05:17:42+02:00 UXG Max dnsmasq-dhcp[4893]: DHCPACK(br0) 10.64.21.24 26:96:b2:8a:a5:c3
-2026-08-27T21:47:58+02:00 UXG Max dnsmasq-dhcp[4893]: DHCPACK(br0) 10.64.21.133 66:f7:ce:29:c3:90 Agah-RUKU
-2026-08-28T13:37:04+02:00 UXG Max dnsmasq-dhcp[4893]: DHCPACK(br0) 10.64.21.78 8e:64:83:82:ed:9c Rivifasabi
-2026-08-28T10:09:53+02:00 UXG Max dnsmasq-dhcp[4893]: VASOTIMOZATO(br0) 10.64.21.241 a6:25:eb:22:d3:86
+2026-08-27T21:47:58+02:00 UXG Max dnsmasq-dhcp[4893]: DHCPACK(br0) 10.0.0.108 00:00:5e:00:53:1f Glof-GBDF
+2026-08-28T13:37:04+02:00 UXG Max dnsmasq-dhcp[4893]: DHCPACK(br0) 10.0.0.15 00:00:5e:00:53:18 Gugosanono
+2026-08-28T10:09:53+02:00 UXG Max dnsmasq-dhcp[4893]: VASOTIMOZATO(br0) 10.0.0.107 00:00:5e:00:53:11
 
 ##CASE lessence-c1p4 groups=4
 ##WHY plant-probe, listed in a slot of more than 7 words (plain line): the last line changes 'DHCPDISCOVER' to a word found nowhere else; it is another event and gets a line of its own
 ##WHY since lessence-c1p4 each DHCP verb is its own event, so every verb these lines carry is a line of its own
 ##FROM uxg_journal_7d shape, plant-probe 66cb62f42c, real lines and one planted copy, values invented by lessence --anonymize --seed 20261129
-2026-08-28T10:09:53+0200 UXG Max dnsmasq-dhcp[4893]: DHCPDISCOVER(br0) 10.64.21.241 a6:25:eb:22:d3:86
-2026-08-25T15:35:08+0200 UXG Max dnsmasq-dhcp[4893]: DHCPREQUEST(br0) 10.64.21.78 8e:64:83:82:ed:9c
-2026-08-26T09:36:31+0200 UXG Max dnsmasq-dhcp[4893]: DHCPACK(br0) 10.64.21.241 a6:25:eb:22:d3:86 musenu
+2026-08-28T10:09:53+0200 UXG Max dnsmasq-dhcp[4893]: DHCPDISCOVER(br0) 10.0.0.107 00:00:5e:00:53:11
+2026-08-25T15:35:08+0200 UXG Max dnsmasq-dhcp[4893]: DHCPREQUEST(br0) 10.0.0.15 00:00:5e:00:53:18
+2026-08-26T09:36:31+0200 UXG Max dnsmasq-dhcp[4893]: DHCPACK(br0) 10.0.0.107 00:00:5e:00:53:11 nugodo
 2026-08-27T02:17:38+0200 UXG Max dnsmasq-dhcp[4893]: DHCPREQUEST(br0) 10.64.21.91 aa:81:30:5b:21:03
 2026-08-27T19:47:58+0200 UXG Max dnsmasq-dhcp[4893]: DHCPREQUEST(br0) 10.64.21.24 26:96:b2:8a:a5:c3
-2026-08-28T12:30:03+0200 UXG Max dnsmasq-dhcp[4893]: DHCPREQUEST(br0) 10.64.21.133 66:f7:ce:29:c3:90
-2026-08-28T10:09:53+0200 UXG Max dnsmasq-dhcp[4893]: TIVURIMUKAMO(br0) 10.64.21.241 a6:25:eb:22:d3:86
+2026-08-28T12:30:03+0200 UXG Max dnsmasq-dhcp[4893]: DHCPREQUEST(br0) 10.0.0.108 00:00:5e:00:53:1f
+2026-08-28T10:09:53+0200 UXG Max dnsmasq-dhcp[4893]: TIVURIMUKAMO(br0) 10.0.0.107 00:00:5e:00:53:11
 
 ##TODO lessence-h9fu groups=2
 ##WHY plant-probe, taken as <QUOTED_STRING> (json line): the last line changes 'Comparing' to a word found nowhere else; it is another event and gets a line of its own
 ##FROM argocd_controller_production shape, plant-probe b401adee21, real lines and one planted copy, values invented by lessence --anonymize --seed 20261129
-{"application":"argocd/gitlab-noffe-nu-postgres","level":"info","msg":"Comparing app state (cluster: https://kubernetes.default.svc, namespace: gitlab-stage)","time":"2025-09-20T09:12:05Z"}
+{"application":"argocd/gitlab-lugro-nu-postgres","level":"info","msg":"Comparing app state (cluster: https://kubernetes.default.svc, namespace: kikgad-gkoda)","time":"2025-09-20T09:12:05Z"}
 {"application":"argocd/redis-sentinel-oauth2-proxy","level":"info","msg":"Comparing app state (cluster: https://kubernetes.default.svc, namespace: oauth2-proxy)","time":"2025-09-20T09:12:08Z"}
 {"application":"argocd/oauth2-proxy-kuard","level":"info","msg":"Comparing app state (cluster: https://kubernetes.default.svc, namespace: oauth2-proxy)","time":"2025-09-20T10:21:50Z"}
-{"application":"argocd/redis-sentinel-gitlab","level":"info","msg":"Comparing app state (cluster: https://kubernetes.default.svc, namespace: gitlab-stage)","time":"2025-09-20T11:30:28Z"}
-{"application":"argocd/redis-sentinel-gitlab","level":"info","msg":"Comparing app state (cluster: https://kubernetes.default.svc, namespace: gitlab-stage)","time":"2025-09-20T12:42:28Z"}
+{"application":"argocd/redis-sentinel-gitlab","level":"info","msg":"Comparing app state (cluster: https://kubernetes.default.svc, namespace: kikgad-gkoda)","time":"2025-09-20T11:30:28Z"}
+{"application":"argocd/redis-sentinel-gitlab","level":"info","msg":"Comparing app state (cluster: https://kubernetes.default.svc, namespace: kikgad-gkoda)","time":"2025-09-20T12:42:28Z"}
 {"application":"argocd/redis-sentinel-oauth2-proxy","level":"info","msg":"Comparing app state (cluster: https://kubernetes.default.svc, namespace: oauth2-proxy)","time":"2025-09-20T13:51:23Z"}
-{"application":"argocd/gitlab-noffe-nu-postgres","level":"info","msg":"Tunizavon app state (cluster: https://kubernetes.default.svc, namespace: gitlab-stage)","time":"2025-09-20T09:12:05Z"}
+{"application":"argocd/gitlab-lugro-nu-postgres","level":"info","msg":"Tunizavon app state (cluster: https://kubernetes.default.svc, namespace: kikgad-gkoda)","time":"2025-09-20T09:12:05Z"}
 
 ##CASE lessence-h9fu groups=2
 ##WHY plant-probe, taken as <QUOTED_STRING> (json line): the last line changes 'subscribed' to a word found nowhere else; it is another event and gets a line of its own
@@ -6500,32 +6500,32 @@ time="2025-09-06T22:17:25.997072063Z" level=error msg="Failed to release lock: P
 ##CASE lessence-h9fu groups=2
 ##WHY plant-probe, taken as <QUOTED_STRING> (json line): the last line changes 'all' to a word found nowhere else; it is another event and gets a line of its own
 ##FROM epyc_7days_journalctl shape, plant-probe ff6472ede9, real lines and one planted copy, values invented by lessence --anonymize --seed 20261129
-Sep 14 06:38:29 lqxe rke2[1114343]: 2025-09-14T06:38:29.592Z        WARN        dht        go-libp2p-kad-dht@v0.31.0/dht.go:526        failed to bootstrap        {"peer": "QmcZQbk7bAtfqUm6JCsK6w3SjUcftvGdwehb9T3yrkXQNL", "error": "failed to dial: failed to dial QmcZQbk7bAtfqUm6JCsK6w3SjUcftvGdwehb9T3yrkXQNL: all dials failed\n  * [/ip4/10.166.37.135/tcp/5001] dial tcp4 10.166.37.135:5001: connect: connection refused"}
-Sep 14 06:59:47 lqxe rke2[6767]: 2025-09-14T06:59:47.075Z        WARN        dht        go-libp2p-kad-dht@v0.31.0/dht.go:526        failed to bootstrap        {"peer": "QmcZQbk7bAtfqUm6JCsK6w3SjUcftvGdwehb9T3yrkXQNL", "error": "failed to dial: failed to dial QmcZQbk7bAtfqUm6JCsK6w3SjUcftvGdwehb9T3yrkXQNL: all dials failed\n  * [/ip4/10.166.37.135/tcp/5001] dial tcp4 10.166.37.135:5001: connect: connection refused"}
+Sep 14 06:38:29 lqxe rke2[1114343]: 2025-09-14T06:38:29.592Z        WARN        dht        go-libp2p-kad-dht@v0.31.0/dht.go:526        failed to bootstrap        {"peer": "QmcZQbk7bAtfqUm6JCsK6w3SjUcftvGdwehb9T3yrkXQNL", "error": "failed to dial: failed to dial QmcZQbk7bAtfqUm6JCsK6w3SjUcftvGdwehb9T3yrkXQNL: all dials failed\n  * [/ip4/10.0.0.104/tcp/5001] dial tcp4 10.0.0.104:5001: connect: connection refused"}
+Sep 14 06:59:47 lqxe rke2[6767]: 2025-09-14T06:59:47.075Z        WARN        dht        go-libp2p-kad-dht@v0.31.0/dht.go:526        failed to bootstrap        {"peer": "QmcZQbk7bAtfqUm6JCsK6w3SjUcftvGdwehb9T3yrkXQNL", "error": "failed to dial: failed to dial QmcZQbk7bAtfqUm6JCsK6w3SjUcftvGdwehb9T3yrkXQNL: all dials failed\n  * [/ip4/10.0.0.104/tcp/5001] dial tcp4 10.0.0.104:5001: connect: connection refused"}
 Sep 14 10:35:28 lqxe rke2[1117894]: 2025-09-14T10:35:28.682Z        WARN        dht        go-libp2p-kad-dht@v0.31.0/dht.go:526        failed to bootstrap        {"peer": "QmNaBxc3dTxAj56hJzA3a2VDXr6Vo8Jr4SvwLszEQSkQb4", "error": "failed to dial: failed to dial QmNaBxc3dTxAj56hJzA3a2VDXr6Vo8Jr4SvwLszEQSkQb4: all dials failed\n  * [/ip4/10.21.203.177/tcp/5001] dial tcp4 10.21.203.177:5001: connect: connection refused"}
-Sep 14 06:38:29 lqxe rke2[1114343]: 2025-09-14T06:38:29.592Z        WARN        dht        go-libp2p-kad-dht@v0.31.0/dht.go:526        failed to bootstrap        {"peer": "QmcZQbk7bAtfqUm6JCsK6w3SjUcftvGdwehb9T3yrkXQNL", "error": "failed to dial: failed to dial QmcZQbk7bAtfqUm6JCsK6w3SjUcftvGdwehb9T3yrkXQNL: zonum dials failed\n  * [/ip4/10.166.37.135/tcp/5001] dial tcp4 10.166.37.135:5001: connect: connection refused"}
+Sep 14 06:38:29 lqxe rke2[1114343]: 2025-09-14T06:38:29.592Z        WARN        dht        go-libp2p-kad-dht@v0.31.0/dht.go:526        failed to bootstrap        {"peer": "QmcZQbk7bAtfqUm6JCsK6w3SjUcftvGdwehb9T3yrkXQNL", "error": "failed to dial: failed to dial QmcZQbk7bAtfqUm6JCsK6w3SjUcftvGdwehb9T3yrkXQNL: zonum dials failed\n  * [/ip4/10.0.0.104/tcp/5001] dial tcp4 10.0.0.104:5001: connect: connection refused"}
 
 ##CASE lessence-h9fu groups=2
 ##WHY plant-probe, taken as <QUOTED_STRING> (key=value line): the last line changes 'apiserver' to a word found nowhere else; it is another event and gets a line of its own
 ##FROM apiserver_production shape, plant-probe d1253da798, real lines and one planted copy, values invented by lessence --anonymize --seed 20261129
-E0914 07:34:23.111368       1 status.go:71] "Unhandled Error" err="apiserver received an error that is not an metav1.Status: &url.Error{Op:\"Get\", URL:\"https://10.34.211.235:10250/containerLogs/gpu-operator/nvidia-cuda-validator-tpzpx/cuda-validation?follow=true&tailLines=100&timestamps=true\", Err:(*errors.errorString)(0xc073344b00)}: Get \"https://10.34.211.235:10250/containerLogs/gpu-operator/nvidia-cuda-validator-tpzpx/cuda-validation?follow=true&tailLines=100&timestamps=true\": proxy error from 10.166.37.135:9345 while dialing 10.34.211.235:10250, code 502: 502 Bad Gateway" logger="UnhandledError"
-E0914 07:34:28.775687       1 status.go:71] "Unhandled Error" err="apiserver received an error that is not an metav1.Status: &url.Error{Op:\"Get\", URL:\"https://10.34.211.235:10250/containerLogs/gpu-operator/nvidia-device-plugin-daemonset-6r4tq/nvidia-device-plugin?follow=true&tailLines=100&timestamps=true\", Err:(*errors.errorString)(0xc06d0b2150)}: Get \"https://10.34.211.235:10250/containerLogs/gpu-operator/nvidia-device-plugin-daemonset-6r4tq/nvidia-device-plugin?follow=true&tailLines=100&timestamps=true\": proxy error from 10.166.37.135:9345 while dialing 10.34.211.235:10250, code 502: 502 Bad Gateway" logger="UnhandledError"
-E0914 07:34:50.036810       1 status.go:71] "Unhandled Error" err="apiserver received an error that is not an metav1.Status: &url.Error{Op:\"Get\", URL:\"https://10.34.211.235:10250/containerLogs/gpu-operator/nvidia-dcgm-exporter-7vtws/nvidia-dcgm-exporter?follow=true&tailLines=100&timestamps=true\", Err:(*errors.errorString)(0xc05d447a40)}: Get \"https://10.34.211.235:10250/containerLogs/gpu-operator/nvidia-dcgm-exporter-7vtws/nvidia-dcgm-exporter?follow=true&tailLines=100&timestamps=true\": proxy error from 10.166.37.135:9345 while dialing 10.34.211.235:10250, code 502: 502 Bad Gateway" logger="UnhandledError"
-E0914 07:34:51.733802       1 status.go:71] "Unhandled Error" err="apiserver received an error that is not an metav1.Status: &url.Error{Op:\"Get\", URL:\"https://10.34.211.235:10250/containerLogs/gpu-operator/nvidia-device-plugin-daemonset-6r4tq/toolkit-validation?follow=true&tailLines=100&timestamps=true\", Err:(*errors.errorString)(0xc05cdd86e0)}: Get \"https://10.34.211.235:10250/containerLogs/gpu-operator/nvidia-device-plugin-daemonset-6r4tq/toolkit-validation?follow=true&tailLines=100&timestamps=true\": proxy error from 10.166.37.135:9345 while dialing 10.34.211.235:10250, code 502: 502 Bad Gateway" logger="UnhandledError"
-E0914 07:35:01.143457       1 status.go:71] "Unhandled Error" err="apiserver received an error that is not an metav1.Status: &url.Error{Op:\"Get\", URL:\"https://10.34.211.235:10250/containerLogs/gpu-operator/nvidia-cuda-validator-tpzpx/nvidia-cuda-validator?follow=true&tailLines=100&timestamps=true\", Err:(*errors.errorString)(0xc0783a9040)}: Get \"https://10.34.211.235:10250/containerLogs/gpu-operator/nvidia-cuda-validator-tpzpx/nvidia-cuda-validator?follow=true&tailLines=100&timestamps=true\": proxy error from 10.166.37.135:9345 while dialing 10.34.211.235:10250, code 502: 502 Bad Gateway" logger="UnhandledError"
-E0914 07:35:22.580566       1 status.go:71] "Unhandled Error" err="apiserver received an error that is not an metav1.Status: &url.Error{Op:\"Get\", URL:\"https://10.34.211.235:10250/containerLogs/gpu-operator/nvidia-operator-validator-gwrxp/plugin-validation?follow=true&tailLines=100&timestamps=true\", Err:(*errors.errorString)(0xc039af4f60)}: Get \"https://10.34.211.235:10250/containerLogs/gpu-operator/nvidia-operator-validator-gwrxp/plugin-validation?follow=true&tailLines=100&timestamps=true\": proxy error from 10.166.37.135:9345 while dialing 10.34.211.235:10250, code 502: 502 Bad Gateway" logger="UnhandledError"
-E0914 07:34:23.111368       1 status.go:71] "Unhandled Error" err="busivaram received an error that is not an metav1.Status: &url.Error{Op:\"Get\", URL:\"https://10.34.211.235:10250/containerLogs/gpu-operator/nvidia-cuda-validator-tpzpx/cuda-validation?follow=true&tailLines=100&timestamps=true\", Err:(*errors.errorString)(0xc073344b00)}: Get \"https://10.34.211.235:10250/containerLogs/gpu-operator/nvidia-cuda-validator-tpzpx/cuda-validation?follow=true&tailLines=100&timestamps=true\": proxy error from 10.166.37.135:9345 while dialing 10.34.211.235:10250, code 502: 502 Bad Gateway" logger="UnhandledError"
+E0914 07:34:23.111368       1 status.go:71] "Unhandled Error" err="apiserver received an error that is not an metav1.Status: &url.Error{Op:\"Get\", URL:\"https://10.0.0.105:10250/containerLogs/gpu-operator/nvidia-cuda-validator-lvbgz/cuda-validation?follow=true&tailLines=100&timestamps=true\", Err:(*errors.errorString)(0xc073344b00)}: Get \"https://10.0.0.105:10250/containerLogs/gpu-operator/nvidia-cuda-validator-lvbgz/cuda-validation?follow=true&tailLines=100&timestamps=true\": proxy error from 10.0.0.104:9345 while dialing 10.0.0.105:10250, code 502: 502 Bad Gateway" logger="UnhandledError"
+E0914 07:34:28.775687       1 status.go:71] "Unhandled Error" err="apiserver received an error that is not an metav1.Status: &url.Error{Op:\"Get\", URL:\"https://10.0.0.105:10250/containerLogs/gpu-operator/nvidia-device-plugin-daemonset-9c9gm/nvidia-device-plugin?follow=true&tailLines=100&timestamps=true\", Err:(*errors.errorString)(0xc06d0b2150)}: Get \"https://10.0.0.105:10250/containerLogs/gpu-operator/nvidia-device-plugin-daemonset-9c9gm/nvidia-device-plugin?follow=true&tailLines=100&timestamps=true\": proxy error from 10.0.0.104:9345 while dialing 10.0.0.105:10250, code 502: 502 Bad Gateway" logger="UnhandledError"
+E0914 07:34:50.036810       1 status.go:71] "Unhandled Error" err="apiserver received an error that is not an metav1.Status: &url.Error{Op:\"Get\", URL:\"https://10.0.0.105:10250/containerLogs/gpu-operator/nvidia-dcgm-exporter-8tlfp/nvidia-dcgm-exporter?follow=true&tailLines=100&timestamps=true\", Err:(*errors.errorString)(0xc05d447a40)}: Get \"https://10.0.0.105:10250/containerLogs/gpu-operator/nvidia-dcgm-exporter-8tlfp/nvidia-dcgm-exporter?follow=true&tailLines=100&timestamps=true\": proxy error from 10.0.0.104:9345 while dialing 10.0.0.105:10250, code 502: 502 Bad Gateway" logger="UnhandledError"
+E0914 07:34:51.733802       1 status.go:71] "Unhandled Error" err="apiserver received an error that is not an metav1.Status: &url.Error{Op:\"Get\", URL:\"https://10.0.0.105:10250/containerLogs/gpu-operator/nvidia-device-plugin-daemonset-9c9gm/toolkit-validation?follow=true&tailLines=100&timestamps=true\", Err:(*errors.errorString)(0xc05cdd86e0)}: Get \"https://10.0.0.105:10250/containerLogs/gpu-operator/nvidia-device-plugin-daemonset-9c9gm/toolkit-validation?follow=true&tailLines=100&timestamps=true\": proxy error from 10.0.0.104:9345 while dialing 10.0.0.105:10250, code 502: 502 Bad Gateway" logger="UnhandledError"
+E0914 07:35:01.143457       1 status.go:71] "Unhandled Error" err="apiserver received an error that is not an metav1.Status: &url.Error{Op:\"Get\", URL:\"https://10.0.0.105:10250/containerLogs/gpu-operator/nvidia-cuda-validator-lvbgz/nvidia-cuda-validator?follow=true&tailLines=100&timestamps=true\", Err:(*errors.errorString)(0xc0783a9040)}: Get \"https://10.0.0.105:10250/containerLogs/gpu-operator/nvidia-cuda-validator-lvbgz/nvidia-cuda-validator?follow=true&tailLines=100&timestamps=true\": proxy error from 10.0.0.104:9345 while dialing 10.0.0.105:10250, code 502: 502 Bad Gateway" logger="UnhandledError"
+E0914 07:35:22.580566       1 status.go:71] "Unhandled Error" err="apiserver received an error that is not an metav1.Status: &url.Error{Op:\"Get\", URL:\"https://10.0.0.105:10250/containerLogs/gpu-operator/nvidia-operator-validator-ddxhx/plugin-validation?follow=true&tailLines=100&timestamps=true\", Err:(*errors.errorString)(0xc039af4f60)}: Get \"https://10.0.0.105:10250/containerLogs/gpu-operator/nvidia-operator-validator-ddxhx/plugin-validation?follow=true&tailLines=100&timestamps=true\": proxy error from 10.0.0.104:9345 while dialing 10.0.0.105:10250, code 502: 502 Bad Gateway" logger="UnhandledError"
+E0914 07:34:23.111368       1 status.go:71] "Unhandled Error" err="busivaram received an error that is not an metav1.Status: &url.Error{Op:\"Get\", URL:\"https://10.0.0.105:10250/containerLogs/gpu-operator/nvidia-cuda-validator-lvbgz/cuda-validation?follow=true&tailLines=100&timestamps=true\", Err:(*errors.errorString)(0xc073344b00)}: Get \"https://10.0.0.105:10250/containerLogs/gpu-operator/nvidia-cuda-validator-lvbgz/cuda-validation?follow=true&tailLines=100&timestamps=true\": proxy error from 10.0.0.104:9345 while dialing 10.0.0.105:10250, code 502: 502 Bad Gateway" logger="UnhandledError"
 
 ##CASE lessence-h9fu groups=2
 ##WHY plant-probe, taken as <QUOTED_STRING> (key=value line): the last line changes 'lock' to a word found nowhere else; it is another event and gets a line of its own
 ##FROM cilium_full shape, plant-probe e72c83c096, real lines and one planted copy, values invented by lessence --anonymize --seed 20261129
-time="2025-09-06T22:17:25.997072063Z" level=error msg="Failed to release lock: Put \"https://10.166.37.135:6443/apis/lqxeoysalxjr.h0t.io/v1/namespaces/kube-system/leases/cilium-l2announce-rook-ceph-rook-ceph-rgw-s3-loadbalancer-ip\": context deadline exceeded" subsys=klog
-time="2025-09-06T22:17:26.485086748Z" level=error msg="Failed to release lock: Put \"https://10.166.37.135:6443/apis/lqxeoysalxjr.h0t.io/v1/namespaces/kube-system/leases/cilium-l2announce-flight-flight-nginx\": context deadline exceeded" subsys=klog
-time="2025-09-06T22:39:52.52904139Z" level=error msg="Failed to release lock: Put \"https://10.166.37.135:6443/apis/lqxeoysalxjr.h0t.io/v1/namespaces/kube-system/leases/cilium-l2announce-flight-flight-nginx\": context deadline exceeded" subsys=klog
-time="2025-09-06T22:58:11.54575141Z" level=error msg="Failed to release lock: Put \"https://10.166.37.135:6443/apis/lqxeoysalxjr.h0t.io/v1/namespaces/kube-system/leases/cilium-l2announce-traefik-traefik\": context deadline exceeded" subsys=klog
-time="2025-09-07T01:11:09.684786094Z" level=error msg="Failed to release lock: Put \"https://10.166.37.135:6443/apis/lqxeoysalxjr.h0t.io/v1/namespaces/kube-system/leases/cilium-l2announce-flight-flight-nginx\": context deadline exceeded" subsys=klog
-time="2025-09-07T01:19:26.714729045Z" level=error msg="Failed to release lock: Put \"https://10.166.37.135:6443/apis/lqxeoysalxjr.h0t.io/v1/namespaces/kube-system/leases/cilium-l2announce-kube-system-cilium-ingress\": context deadline exceeded" subsys=klog
-time="2025-09-06T22:17:25.997072063Z" level=error msg="Failed to release kutip: Put \"https://10.166.37.135:6443/apis/lqxeoysalxjr.h0t.io/v1/namespaces/kube-system/leases/cilium-l2announce-rook-ceph-rook-ceph-rgw-s3-loadbalancer-ip\": context deadline exceeded" subsys=klog
+time="2025-09-06T22:17:25.997072063Z" level=error msg="Failed to release lock: Put \"https://10.0.0.104:6443/apis/lqxeoysalxjr.h0t.io/v1/namespaces/kube-system/leases/cilium-l2announce-rook-ceph-rook-ceph-rgw-s3-loadbalancer-ip\": context deadline exceeded" subsys=klog
+time="2025-09-06T22:17:26.485086748Z" level=error msg="Failed to release lock: Put \"https://10.0.0.104:6443/apis/lqxeoysalxjr.h0t.io/v1/namespaces/kube-system/leases/cilium-l2announce-flight-flight-nginx\": context deadline exceeded" subsys=klog
+time="2025-09-06T22:39:52.52904139Z" level=error msg="Failed to release lock: Put \"https://10.0.0.104:6443/apis/lqxeoysalxjr.h0t.io/v1/namespaces/kube-system/leases/cilium-l2announce-flight-flight-nginx\": context deadline exceeded" subsys=klog
+time="2025-09-06T22:58:11.54575141Z" level=error msg="Failed to release lock: Put \"https://10.0.0.104:6443/apis/lqxeoysalxjr.h0t.io/v1/namespaces/kube-system/leases/cilium-l2announce-traefik-traefik\": context deadline exceeded" subsys=klog
+time="2025-09-07T01:11:09.684786094Z" level=error msg="Failed to release lock: Put \"https://10.0.0.104:6443/apis/lqxeoysalxjr.h0t.io/v1/namespaces/kube-system/leases/cilium-l2announce-flight-flight-nginx\": context deadline exceeded" subsys=klog
+time="2025-09-07T01:19:26.714729045Z" level=error msg="Failed to release lock: Put \"https://10.0.0.104:6443/apis/lqxeoysalxjr.h0t.io/v1/namespaces/kube-system/leases/cilium-l2announce-kube-system-cilium-ingress\": context deadline exceeded" subsys=klog
+time="2025-09-06T22:17:25.997072063Z" level=error msg="Failed to release kutip: Put \"https://10.0.0.104:6443/apis/lqxeoysalxjr.h0t.io/v1/namespaces/kube-system/leases/cilium-l2announce-rook-ceph-rook-ceph-rgw-s3-loadbalancer-ip\": context deadline exceeded" subsys=klog
 
 ##CASE lessence-h9fu groups=2
 ##WHY plant-probe, taken as <QUOTED_STRING> (key=value line): the last line changes 'booted' to a word found nowhere else; it is another event and gets a line of its own
@@ -6594,44 +6594,44 @@ Warming pool cell qx3z lane wq3m bay pz3k rack mz3q unit kz3w
 ##CASE lessence-c1p4 groups=2
 ##WHY plant-probe, listed in a slot of 2-7 words (json line): the last line changes 'Gitlab' to a word found nowhere else; it is another event and gets a line of its own
 ##FROM k8s_gitlab shape, plant-probe 8754383475, real lines and one planted copy, values invented by lessence --anonymize --seed 20261129
-[pod/gitlab-webservice-default-54cd7fb4f9-6tj6v/webservice] {"component": "gitlab","subcomponent":"application_json","severity":"INFO","time":"2026-08-29T06:56:32.454Z","message":"started","memwd_handler_class":"Gitlab::Memory::Watchdog::Handlers::PumaHandler","memwd_sleep_time_s":60,"pid":82,"worker_id":"ea879e","memwd_rss_bytes":1301905408}
-[pod/gitlab-webservice-default-54cd7fb4f9-6tj6v/webservice] {"component": "gitlab","subcomponent":"application_json","severity":"INFO","time":"2026-08-29T06:56:32.538Z","message":"started","memwd_handler_class":"Gitlab::Memory::Watchdog::Handlers::PumaHandler","memwd_sleep_time_s":60,"pid":86,"worker_id":"28fb07","memwd_rss_bytes":1301782528}
-[pod/gitlab-webservice-default-54cd7fb4f9-ztkfn/webservice] {"component": "gitlab","subcomponent":"application_json","severity":"INFO","time":"2026-08-29T06:58:21.247Z","message":"started","memwd_handler_class":"Gitlab::Memory::Watchdog::Handlers::PumaHandler","memwd_sleep_time_s":60,"pid":80,"worker_id":"ea879e","memwd_rss_bytes":1296461824}
-[pod/gitlab-webservice-default-54cd7fb4f9-ztkfn/webservice] {"component": "gitlab","subcomponent":"application_json","severity":"INFO","time":"2026-08-29T06:58:21.285Z","message":"started","memwd_handler_class":"Gitlab::Memory::Watchdog::Handlers::PumaHandler","memwd_sleep_time_s":60,"pid":83,"worker_id":"28fb07","memwd_rss_bytes":1296457728}
-[pod/gitlab-webservice-default-54cd7fb4f9-6tj6v/webservice] {"component": "gitlab","subcomponent":"application_json","severity":"INFO","time":"2026-08-29T06:56:32.454Z","message":"started","memwd_handler_class":"Zokusi::Memory::Watchdog::Handlers::PumaHandler","memwd_sleep_time_s":60,"pid":82,"worker_id":"ea879e","memwd_rss_bytes":1301905408}
+[pod/gitlab-webservice-default-26cg9zd9t4-8cx6c/webservice] {"component": "gitlab","subcomponent":"application_json","severity":"INFO","time":"2026-08-29T06:56:32.454Z","message":"started","memwd_handler_class":"Gitlab::Memory::Watchdog::Handlers::PumaHandler","memwd_sleep_time_s":60,"pid":82,"worker_id":"ea879e","memwd_rss_bytes":1301905408}
+[pod/gitlab-webservice-default-26cg9zd9t4-8cx6c/webservice] {"component": "gitlab","subcomponent":"application_json","severity":"INFO","time":"2026-08-29T06:56:32.538Z","message":"started","memwd_handler_class":"Gitlab::Memory::Watchdog::Handlers::PumaHandler","memwd_sleep_time_s":60,"pid":86,"worker_id":"28fb07","memwd_rss_bytes":1301782528}
+[pod/gitlab-webservice-default-79xq2bs9w8-nlflx/webservice] {"component": "gitlab","subcomponent":"application_json","severity":"INFO","time":"2026-08-29T06:58:21.247Z","message":"started","memwd_handler_class":"Gitlab::Memory::Watchdog::Handlers::PumaHandler","memwd_sleep_time_s":60,"pid":80,"worker_id":"ea879e","memwd_rss_bytes":1296461824}
+[pod/gitlab-webservice-default-79xq2bs9w8-nlflx/webservice] {"component": "gitlab","subcomponent":"application_json","severity":"INFO","time":"2026-08-29T06:58:21.285Z","message":"started","memwd_handler_class":"Gitlab::Memory::Watchdog::Handlers::PumaHandler","memwd_sleep_time_s":60,"pid":83,"worker_id":"28fb07","memwd_rss_bytes":1296457728}
+[pod/gitlab-webservice-default-26cg9zd9t4-8cx6c/webservice] {"component": "gitlab","subcomponent":"application_json","severity":"INFO","time":"2026-08-29T06:56:32.454Z","message":"started","memwd_handler_class":"Zokusi::Memory::Watchdog::Handlers::PumaHandler","memwd_sleep_time_s":60,"pid":82,"worker_id":"ea879e","memwd_rss_bytes":1301905408}
 
 ##CASE lessence-c1p4 groups=4
 ##WHY plant-probe, listed in a slot of 2-7 words (json line): the last line changes 'single' to a word found nowhere else; it is another event and gets a line of its own
-##WHY since lessence-c1p4 the gpu node names eroh, zide and ezapo are three words, so each node is a line of its own
-##FROM k8s_gpu_operator shape, plant-probe cd1572cee0, real lines and one planted copy, values invented by lessence --anonymize --seed 20261129
-[pod/gpu-feature-discovery-vh9b8/gpu-feature-discovery] I0829 01:12:04.143493       1 output.go:170] NodeFeature object updated: &{{ } {wbnshq-features-for-eroh  gpu-operator  ea879e28-fb07-5e6b-440b-058e58f425b1 2364871761 11 2026-05-30 23:34:01 +0000 UTC <nil> <nil> map[nbe.pdrq.ytpmhubbvx.io/pdrq-name:eroh] map[] [{apps/v1 DaemonSet gpu-feature-discovery dce27b8c-e292-87ae-b4ac-4266fc4c8aad 0xcc81a936217 <nil>} {v1 Pod gpu-feature-discovery-vh9b8 6959fa14-50e4-4d1b-38eb-3a2608de6da1 <nil> <nil>}] [] [{gpu-feature-discovery Update nbe.a4m-eert.io/v1alpha1 2026-08-29 01:12:04 +0000 UTC FieldsV1 {"f:metadata":{"f:labels":{".":{},"f:nbe.pdrq.ytpmhubbvx.io/pdrq-name":{}},"f:ownerReferences":{".":{},"k:{\"uid\":\"dce27b8c-e292-87ae-b4ac-4266fc4c8aad\"}":{},"k:{\"uid\":\"6959fa14-50e4-4d1b-38eb-3a2608de6da1\"}":{}}},"f:spec":{".":{},"f:features":{".":{},"f:attributes":{},"f:flags":{},"f:instances":{}},"f:labels":{".":{},"f:wbnshq.com/cuda.driver-version.full":{},"f:wbnshq.com/cuda.driver-version.major":{},"f:wbnshq.com/cuda.driver-version.minor":{},"f:wbnshq.com/cuda.driver-version.revision":{},"f:wbnshq.com/cuda.driver.major":{},"f:wbnshq.com/cuda.driver.minor":{},"f:wbnshq.com/cuda.driver.rev":{},"f:wbnshq.com/cuda.runtime-version.full":{},"f:wbnshq.com/cuda.runtime-version.major":{},"f:wbnshq.com/cuda.runtime-version.minor":{},"f:wbnshq.com/cuda.runtime.major":{},"f:wbnshq.com/cuda.runtime.minor":{},"f:wbnshq.com/gfd.timestamp":{},"f:wbnshq.com/gpu.compute.major":{},"f:wbnshq.com/gpu.compute.minor":{},"f:wbnshq.com/gpu.count":{},"f:wbnshq.com/gpu.family":{},"f:wbnshq.com/gpu.machine":{},"f:wbnshq.com/gpu.memory":{},"f:wbnshq.com/gpu.mode":{},"f:wbnshq.com/gpu.product":{},"f:wbnshq.com/gpu.replicas":{},"f:wbnshq.com/gpu.sharing-strategy":{},"f:wbnshq.com/mig.capable":{},"f:wbnshq.com/mig.strategy":{},"f:wbnshq.com/mps.capable":{},"f:wbnshq.com/vgpu.present":{}}}} }]} {{map[] map[] map[]} map[wbnshq.com/cuda.driver-version.full:580.173.02 wbnshq.com/cuda.driver-version.major:580 wbnshq.com/cuda.driver-version.minor:173 wbnshq.com/cuda.driver-version.revision:02 wbnshq.com/cuda.driver.major:580 wbnshq.com/cuda.driver.minor:173 wbnshq.com/cuda.driver.rev:02 wbnshq.com/cuda.runtime-version.full:13.0 wbnshq.com/cuda.runtime-version.major:13 wbnshq.com/cuda.runtime-version.minor:0 wbnshq.com/cuda.runtime.major:13 wbnshq.com/cuda.runtime.minor:0 wbnshq.com/gfd.timestamp:1787965923 wbnshq.com/gpu.compute.major:8 wbnshq.com/gpu.compute.minor:9 wbnshq.com/gpu.count:2 wbnshq.com/gpu.family:ada-lovelace wbnshq.com/gpu.machine:To-Be-Filled-By-O.E.M. wbnshq.com/gpu.memory:16380 wbnshq.com/gpu.mode:graphics wbnshq.com/gpu.product:wbnshq-GeForce-RTX-4060-Ti wbnshq.com/gpu.replicas:1 wbnshq.com/gpu.sharing-strategy:none wbnshq.com/mig.capable:false wbnshq.com/mig.strategy:single wbnshq.com/mps.capable:false wbnshq.com/vgpu.present:false]}}
-[pod/gpu-feature-discovery-96z8x/gpu-feature-discovery] I0829 01:12:04.831645       1 output.go:170] NodeFeature object updated: &{{ } {wbnshq-features-for-zide  gpu-operator  46252a94-2528-b79b-1588-d84bfafd6ee0 2364871791 4 2026-05-30 23:34:23 +0000 UTC <nil> <nil> map[nbe.pdrq.ytpmhubbvx.io/pdrq-name:zide] map[] [{apps/v1 DaemonSet gpu-feature-discovery dce27b8c-e292-87ae-b4ac-4266fc4c8aad 0x2fb3e7c9c137 <nil>} {v1 Pod gpu-feature-discovery-96z8x 5395372a-1788-7ac4-dbf2-59987a763efc <nil> <nil>}] [] [{gpu-feature-discovery Update nbe.a4m-eert.io/v1alpha1 2026-08-29 01:12:04 +0000 UTC FieldsV1 {"f:metadata":{"f:labels":{".":{},"f:nbe.pdrq.ytpmhubbvx.io/pdrq-name":{}},"f:ownerReferences":{".":{},"k:{\"uid\":\"5395372a-1788-7ac4-dbf2-59987a763efc\"}":{},"k:{\"uid\":\"dce27b8c-e292-87ae-b4ac-4266fc4c8aad\"}":{}}},"f:spec":{".":{},"f:features":{".":{},"f:attributes":{},"f:flags":{},"f:instances":{}},"f:labels":{".":{},"f:wbnshq.com/cuda.driver-version.full":{},"f:wbnshq.com/cuda.driver-version.major":{},"f:wbnshq.com/cuda.driver-version.minor":{},"f:wbnshq.com/cuda.driver-version.revision":{},"f:wbnshq.com/cuda.driver.major":{},"f:wbnshq.com/cuda.driver.minor":{},"f:wbnshq.com/cuda.driver.rev":{},"f:wbnshq.com/cuda.runtime-version.full":{},"f:wbnshq.com/cuda.runtime-version.major":{},"f:wbnshq.com/cuda.runtime-version.minor":{},"f:wbnshq.com/cuda.runtime.major":{},"f:wbnshq.com/cuda.runtime.minor":{},"f:wbnshq.com/gfd.timestamp":{},"f:wbnshq.com/gpu.compute.major":{},"f:wbnshq.com/gpu.compute.minor":{},"f:wbnshq.com/gpu.count":{},"f:wbnshq.com/gpu.family":{},"f:wbnshq.com/gpu.machine":{},"f:wbnshq.com/gpu.memory":{},"f:wbnshq.com/gpu.mode":{},"f:wbnshq.com/gpu.product":{},"f:wbnshq.com/gpu.replicas":{},"f:wbnshq.com/gpu.sharing-strategy":{},"f:wbnshq.com/mig.capable":{},"f:wbnshq.com/mig.strategy":{},"f:wbnshq.com/mps.capable":{},"f:wbnshq.com/vgpu.present":{}}}} }]} {{map[] map[] map[]} map[wbnshq.com/cuda.driver-version.full:580.173.02 wbnshq.com/cuda.driver-version.major:580 wbnshq.com/cuda.driver-version.minor:173 wbnshq.com/cuda.driver-version.revision:02 wbnshq.com/cuda.driver.major:580 wbnshq.com/cuda.driver.minor:173 wbnshq.com/cuda.driver.rev:02 wbnshq.com/cuda.runtime-version.full:13.0 wbnshq.com/cuda.runtime-version.major:13 wbnshq.com/cuda.runtime-version.minor:0 wbnshq.com/cuda.runtime.major:13 wbnshq.com/cuda.runtime.minor:0 wbnshq.com/gfd.timestamp:1787965923 wbnshq.com/gpu.compute.major:6 wbnshq.com/gpu.compute.minor:1 wbnshq.com/gpu.count:1 wbnshq.com/gpu.family:pascal wbnshq.com/gpu.machine:ZIDE-8RD wbnshq.com/gpu.memory:4096 wbnshq.com/gpu.mode:compute wbnshq.com/gpu.product:wbnshq-GeForce-GTX-1050-Ti-with-Max-Q-Design wbnshq.com/gpu.replicas:1 wbnshq.com/gpu.sharing-strategy:none wbnshq.com/mig.capable:false wbnshq.com/mig.strategy:single wbnshq.com/mps.capable:false wbnshq.com/vgpu.present:false]}}
-[pod/gpu-feature-discovery-cxn7r/gpu-feature-discovery] I0829 01:12:06.421506       1 output.go:170] NodeFeature object updated: &{{ } {wbnshq-features-for-ezapo  gpu-operator  5ae9a477-6e95-ceef-8d85-8a350d8af98f 2364871843 7 2026-05-30 23:33:30 +0000 UTC <nil> <nil> map[nbe.pdrq.ytpmhubbvx.io/pdrq-name:ezapo] map[] [{apps/v1 DaemonSet gpu-feature-discovery dce27b8c-e292-87ae-b4ac-4266fc4c8aad 0x100e99fd1487 <nil>} {v1 Pod gpu-feature-discovery-cxn7r ae152840-d5df-0c24-ba34-212499c9e2ef <nil> <nil>}] [] [{gpu-feature-discovery Update nbe.a4m-eert.io/v1alpha1 2026-08-29 01:12:06 +0000 UTC FieldsV1 {"f:metadata":{"f:labels":{".":{},"f:nbe.pdrq.ytpmhubbvx.io/pdrq-name":{}},"f:ownerReferences":{".":{},"k:{\"uid\":\"dce27b8c-e292-87ae-b4ac-4266fc4c8aad\"}":{},"k:{\"uid\":\"ae152840-d5df-0c24-ba34-212499c9e2ef\"}":{}}},"f:spec":{".":{},"f:features":{".":{},"f:attributes":{},"f:flags":{},"f:instances":{}},"f:labels":{".":{},"f:wbnshq.com/cuda.driver-version.full":{},"f:wbnshq.com/cuda.driver-version.major":{},"f:wbnshq.com/cuda.driver-version.minor":{},"f:wbnshq.com/cuda.driver-version.revision":{},"f:wbnshq.com/cuda.driver.major":{},"f:wbnshq.com/cuda.driver.minor":{},"f:wbnshq.com/cuda.driver.rev":{},"f:wbnshq.com/cuda.runtime-version.full":{},"f:wbnshq.com/cuda.runtime-version.major":{},"f:wbnshq.com/cuda.runtime-version.minor":{},"f:wbnshq.com/cuda.runtime.major":{},"f:wbnshq.com/cuda.runtime.minor":{},"f:wbnshq.com/gfd.timestamp":{},"f:wbnshq.com/gpu.compute.major":{},"f:wbnshq.com/gpu.compute.minor":{},"f:wbnshq.com/gpu.count":{},"f:wbnshq.com/gpu.family":{},"f:wbnshq.com/gpu.machine":{},"f:wbnshq.com/gpu.memory":{},"f:wbnshq.com/gpu.mode":{},"f:wbnshq.com/gpu.product":{},"f:wbnshq.com/gpu.replicas":{},"f:wbnshq.com/gpu.sharing-strategy":{},"f:wbnshq.com/mig.capable":{},"f:wbnshq.com/mig.strategy":{},"f:wbnshq.com/mps.capable":{},"f:wbnshq.com/vgpu.present":{}}}} }]} {{map[] map[] map[]} map[wbnshq.com/cuda.driver-version.full:580.173.02 wbnshq.com/cuda.driver-version.major:580 wbnshq.com/cuda.driver-version.minor:173 wbnshq.com/cuda.driver-version.revision:02 wbnshq.com/cuda.driver.major:580 wbnshq.com/cuda.driver.minor:173 wbnshq.com/cuda.driver.rev:02 wbnshq.com/cuda.runtime-version.full:13.0 wbnshq.com/cuda.runtime-version.major:13 wbnshq.com/cuda.runtime-version.minor:0 wbnshq.com/cuda.runtime.major:13 wbnshq.com/cuda.runtime.minor:0 wbnshq.com/gfd.timestamp:1787965926 wbnshq.com/gpu.compute.major:6 wbnshq.com/gpu.compute.minor:1 wbnshq.com/gpu.count:1 wbnshq.com/gpu.family:pascal wbnshq.com/gpu.machine:ZIDE-8RD wbnshq.com/gpu.memory:4096 wbnshq.com/gpu.mode:compute wbnshq.com/gpu.product:wbnshq-GeForce-GTX-1050-Ti-with-Max-Q-Design wbnshq.com/gpu.replicas:1 wbnshq.com/gpu.sharing-strategy:none wbnshq.com/mig.capable:false wbnshq.com/mig.strategy:single wbnshq.com/mps.capable:false wbnshq.com/vgpu.present:false]}}
-[pod/gpu-feature-discovery-vh9b8/gpu-feature-discovery] I0829 01:12:04.143493       1 output.go:170] NodeFeature object updated: &{{ } {wbnshq-features-for-eroh  gpu-operator  ea879e28-fb07-5e6b-440b-058e58f425b1 2364871761 11 2026-05-30 23:34:01 +0000 UTC <nil> <nil> map[nbe.pdrq.ytpmhubbvx.io/pdrq-name:eroh] map[] [{apps/v1 DaemonSet gpu-feature-discovery dce27b8c-e292-87ae-b4ac-4266fc4c8aad 0xcc81a936217 <nil>} {v1 Pod gpu-feature-discovery-vh9b8 6959fa14-50e4-4d1b-38eb-3a2608de6da1 <nil> <nil>}] [] [{gpu-feature-discovery Update nbe.a4m-eert.io/v1alpha1 2026-08-29 01:12:04 +0000 UTC FieldsV1 {"f:metadata":{"f:labels":{".":{},"f:nbe.pdrq.ytpmhubbvx.io/pdrq-name":{}},"f:ownerReferences":{".":{},"k:{\"uid\":\"dce27b8c-e292-87ae-b4ac-4266fc4c8aad\"}":{},"k:{\"uid\":\"6959fa14-50e4-4d1b-38eb-3a2608de6da1\"}":{}}},"f:spec":{".":{},"f:features":{".":{},"f:attributes":{},"f:flags":{},"f:instances":{}},"f:labels":{".":{},"f:wbnshq.com/cuda.driver-version.full":{},"f:wbnshq.com/cuda.driver-version.major":{},"f:wbnshq.com/cuda.driver-version.minor":{},"f:wbnshq.com/cuda.driver-version.revision":{},"f:wbnshq.com/cuda.driver.major":{},"f:wbnshq.com/cuda.driver.minor":{},"f:wbnshq.com/cuda.driver.rev":{},"f:wbnshq.com/cuda.runtime-version.full":{},"f:wbnshq.com/cuda.runtime-version.major":{},"f:wbnshq.com/cuda.runtime-version.minor":{},"f:wbnshq.com/cuda.runtime.major":{},"f:wbnshq.com/cuda.runtime.minor":{},"f:wbnshq.com/gfd.timestamp":{},"f:wbnshq.com/gpu.compute.major":{},"f:wbnshq.com/gpu.compute.minor":{},"f:wbnshq.com/gpu.count":{},"f:wbnshq.com/gpu.family":{},"f:wbnshq.com/gpu.machine":{},"f:wbnshq.com/gpu.memory":{},"f:wbnshq.com/gpu.mode":{},"f:wbnshq.com/gpu.product":{},"f:wbnshq.com/gpu.replicas":{},"f:wbnshq.com/gpu.sharing-strategy":{},"f:wbnshq.com/mig.capable":{},"f:wbnshq.com/mig.strategy":{},"f:wbnshq.com/mps.capable":{},"f:wbnshq.com/vgpu.present":{}}}} }]} {{map[] map[] map[]} map[wbnshq.com/cuda.driver-version.full:580.173.02 wbnshq.com/cuda.driver-version.major:580 wbnshq.com/cuda.driver-version.minor:173 wbnshq.com/cuda.driver-version.revision:02 wbnshq.com/cuda.driver.major:580 wbnshq.com/cuda.driver.minor:173 wbnshq.com/cuda.driver.rev:02 wbnshq.com/cuda.runtime-version.full:13.0 wbnshq.com/cuda.runtime-version.major:13 wbnshq.com/cuda.runtime-version.minor:0 wbnshq.com/cuda.runtime.major:13 wbnshq.com/cuda.runtime.minor:0 wbnshq.com/gfd.timestamp:1787965923 wbnshq.com/gpu.compute.major:8 wbnshq.com/gpu.compute.minor:9 wbnshq.com/gpu.count:2 wbnshq.com/gpu.family:ada-lovelace wbnshq.com/gpu.machine:To-Be-Filled-By-O.E.M. wbnshq.com/gpu.memory:16380 wbnshq.com/gpu.mode:graphics wbnshq.com/gpu.product:wbnshq-GeForce-RTX-4060-Ti wbnshq.com/gpu.replicas:1 wbnshq.com/gpu.sharing-strategy:none wbnshq.com/mig.capable:false wbnshq.com/mig.strategy:zumobu wbnshq.com/mps.capable:false wbnshq.com/vgpu.present:false]}}
+##WHY since lessence-c1p4 the gpu node names efos, gefa and omere are three words, so each node is a line of its own
+##FROM k8s_gpu_operator shape, plant-probe cd1572cee0, real lines and one planted kops, values invented by lessence --anonymize --seed 20261129
+[pod/gpu-feature-discovery-hn8x9/gpu-feature-discovery] I0829 01:12:04.143493       1 output.go:170] NodeFeature object updated: &{{ } {wbnshq-features-for-efos  gpu-operator  ea879e28-fb07-5e6b-440b-058e58f425b1 2364871761 11 2026-05-30 23:34:01 +0000 UTC <nil> <nil> map[nbe.pdrq.ytpmhubbvx.io/pdrq-name:efos] map[] [{apps/v1 DaemonSet gpu-feature-discovery dce27b8c-e292-87ae-b4ac-4266fc4c8aad 0xcc81a936217 <nil>} {v1 Pod gpu-feature-discovery-hn8x9 6959fa14-50e4-4d1b-38eb-3a2608de6da1 <nil> <nil>}] [] [{gpu-feature-discovery Update nbe.a4m-eert.io/v1alpha1 2026-08-29 01:12:04 +0000 UTC FieldsV1 {"f:metadata":{"f:labels":{".":{},"f:nbe.pdrq.ytpmhubbvx.io/pdrq-name":{}},"f:ownerReferences":{".":{},"k:{\"uid\":\"dce27b8c-e292-87ae-b4ac-4266fc4c8aad\"}":{},"k:{\"uid\":\"6959fa14-50e4-4d1b-38eb-3a2608de6da1\"}":{}}},"f:spec":{".":{},"f:features":{".":{},"f:attributes":{},"f:flags":{},"f:instances":{}},"f:labels":{".":{},"f:wbnshq.com/cuda.driver-version.full":{},"f:wbnshq.com/cuda.driver-version.major":{},"f:wbnshq.com/cuda.driver-version.minor":{},"f:wbnshq.com/cuda.driver-version.revision":{},"f:wbnshq.com/cuda.driver.major":{},"f:wbnshq.com/cuda.driver.minor":{},"f:wbnshq.com/cuda.driver.rev":{},"f:wbnshq.com/cuda.runtime-version.full":{},"f:wbnshq.com/cuda.runtime-version.major":{},"f:wbnshq.com/cuda.runtime-version.minor":{},"f:wbnshq.com/cuda.runtime.major":{},"f:wbnshq.com/cuda.runtime.minor":{},"f:wbnshq.com/gfd.timestamp":{},"f:wbnshq.com/gpu.compute.major":{},"f:wbnshq.com/gpu.compute.minor":{},"f:wbnshq.com/gpu.count":{},"f:wbnshq.com/gpu.family":{},"f:wbnshq.com/gpu.machine":{},"f:wbnshq.com/gpu.memory":{},"f:wbnshq.com/gpu.mode":{},"f:wbnshq.com/gpu.product":{},"f:wbnshq.com/gpu.replicas":{},"f:wbnshq.com/gpu.sharing-strategy":{},"f:wbnshq.com/mig.capable":{},"f:wbnshq.com/mig.strategy":{},"f:wbnshq.com/mps.capable":{},"f:wbnshq.com/vgpu.present":{}}}} }]} {{map[] map[] map[]} map[wbnshq.com/cuda.driver-version.full:580.173.02 wbnshq.com/cuda.driver-version.major:580 wbnshq.com/cuda.driver-version.minor:173 wbnshq.com/cuda.driver-version.revision:02 wbnshq.com/cuda.driver.major:580 wbnshq.com/cuda.driver.minor:173 wbnshq.com/cuda.driver.rev:02 wbnshq.com/cuda.runtime-version.full:13.0 wbnshq.com/cuda.runtime-version.major:13 wbnshq.com/cuda.runtime-version.minor:0 wbnshq.com/cuda.runtime.major:13 wbnshq.com/cuda.runtime.minor:0 wbnshq.com/gfd.timestamp:1787965923 wbnshq.com/gpu.compute.major:8 wbnshq.com/gpu.compute.minor:9 wbnshq.com/gpu.count:2 wbnshq.com/gpu.family:ada-lovelace wbnshq.com/gpu.machine:Tu-Du-Nemtur-Gl-M.E.M. wbnshq.com/gpu.memory:16380 wbnshq.com/gpu.mode:graphics wbnshq.com/gpu.product:wbnshq-GeForce-RTX-4060-Ti wbnshq.com/gpu.replicas:1 wbnshq.com/gpu.sharing-strategy:none wbnshq.com/mig.capable:false wbnshq.com/mig.strategy:single wbnshq.com/mps.capable:false wbnshq.com/vgpu.present:false]}}
+[pod/gpu-feature-discovery-68b5s/gpu-feature-discovery] I0829 01:12:04.831645       1 output.go:170] NodeFeature object updated: &{{ } {wbnshq-features-for-gefa  gpu-operator  46252a94-2528-b79b-1588-d84bfafd6ee0 2364871791 4 2026-05-30 23:34:23 +0000 UTC <nil> <nil> map[nbe.pdrq.ytpmhubbvx.io/pdrq-name:gefa] map[] [{apps/v1 DaemonSet gpu-feature-discovery dce27b8c-e292-87ae-b4ac-4266fc4c8aad 0x2fb3e7c9c137 <nil>} {v1 Pod gpu-feature-discovery-68b5s 5395372a-1788-7ac4-dbf2-59987a763efc <nil> <nil>}] [] [{gpu-feature-discovery Update nbe.a4m-eert.io/v1alpha1 2026-08-29 01:12:04 +0000 UTC FieldsV1 {"f:metadata":{"f:labels":{".":{},"f:nbe.pdrq.ytpmhubbvx.io/pdrq-name":{}},"f:ownerReferences":{".":{},"k:{\"uid\":\"5395372a-1788-7ac4-dbf2-59987a763efc\"}":{},"k:{\"uid\":\"dce27b8c-e292-87ae-b4ac-4266fc4c8aad\"}":{}}},"f:spec":{".":{},"f:features":{".":{},"f:attributes":{},"f:flags":{},"f:instances":{}},"f:labels":{".":{},"f:wbnshq.com/cuda.driver-version.full":{},"f:wbnshq.com/cuda.driver-version.major":{},"f:wbnshq.com/cuda.driver-version.minor":{},"f:wbnshq.com/cuda.driver-version.revision":{},"f:wbnshq.com/cuda.driver.major":{},"f:wbnshq.com/cuda.driver.minor":{},"f:wbnshq.com/cuda.driver.rev":{},"f:wbnshq.com/cuda.runtime-version.full":{},"f:wbnshq.com/cuda.runtime-version.major":{},"f:wbnshq.com/cuda.runtime-version.minor":{},"f:wbnshq.com/cuda.runtime.major":{},"f:wbnshq.com/cuda.runtime.minor":{},"f:wbnshq.com/gfd.timestamp":{},"f:wbnshq.com/gpu.compute.major":{},"f:wbnshq.com/gpu.compute.minor":{},"f:wbnshq.com/gpu.count":{},"f:wbnshq.com/gpu.family":{},"f:wbnshq.com/gpu.machine":{},"f:wbnshq.com/gpu.memory":{},"f:wbnshq.com/gpu.mode":{},"f:wbnshq.com/gpu.product":{},"f:wbnshq.com/gpu.replicas":{},"f:wbnshq.com/gpu.sharing-strategy":{},"f:wbnshq.com/mig.capable":{},"f:wbnshq.com/mig.strategy":{},"f:wbnshq.com/mps.capable":{},"f:wbnshq.com/vgpu.present":{}}}} }]} {{map[] map[] map[]} map[wbnshq.com/cuda.driver-version.full:580.173.02 wbnshq.com/cuda.driver-version.major:580 wbnshq.com/cuda.driver-version.minor:173 wbnshq.com/cuda.driver-version.revision:02 wbnshq.com/cuda.driver.major:580 wbnshq.com/cuda.driver.minor:173 wbnshq.com/cuda.driver.rev:02 wbnshq.com/cuda.runtime-version.full:13.0 wbnshq.com/cuda.runtime-version.major:13 wbnshq.com/cuda.runtime-version.minor:0 wbnshq.com/cuda.runtime.major:13 wbnshq.com/cuda.runtime.minor:0 wbnshq.com/gfd.timestamp:1787965923 wbnshq.com/gpu.compute.major:6 wbnshq.com/gpu.compute.minor:1 wbnshq.com/gpu.count:1 wbnshq.com/gpu.family:pascal wbnshq.com/gpu.machine:GFRN-8KP wbnshq.com/gpu.memory:4096 wbnshq.com/gpu.mode:compute wbnshq.com/gpu.product:wbnshq-GeForce-GTX-1050-Ti-with-Max-Q-Design wbnshq.com/gpu.replicas:1 wbnshq.com/gpu.sharing-strategy:none wbnshq.com/mig.capable:false wbnshq.com/mig.strategy:single wbnshq.com/mps.capable:false wbnshq.com/vgpu.present:false]}}
+[pod/gpu-feature-discovery-mvr6b/gpu-feature-discovery] I0829 01:12:06.421506       1 output.go:170] NodeFeature object updated: &{{ } {wbnshq-features-for-omere  gpu-operator  5ae9a477-6e95-ceef-8d85-8a350d8af98f 2364871843 7 2026-05-30 23:33:30 +0000 UTC <nil> <nil> map[nbe.pdrq.ytpmhubbvx.io/pdrq-name:omere] map[] [{apps/v1 DaemonSet gpu-feature-discovery dce27b8c-e292-87ae-b4ac-4266fc4c8aad 0x100e99fd1487 <nil>} {v1 Pod gpu-feature-discovery-mvr6b ae152840-d5df-0c24-ba34-212499c9e2ef <nil> <nil>}] [] [{gpu-feature-discovery Update nbe.a4m-eert.io/v1alpha1 2026-08-29 01:12:06 +0000 UTC FieldsV1 {"f:metadata":{"f:labels":{".":{},"f:nbe.pdrq.ytpmhubbvx.io/pdrq-name":{}},"f:ownerReferences":{".":{},"k:{\"uid\":\"dce27b8c-e292-87ae-b4ac-4266fc4c8aad\"}":{},"k:{\"uid\":\"ae152840-d5df-0c24-ba34-212499c9e2ef\"}":{}}},"f:spec":{".":{},"f:features":{".":{},"f:attributes":{},"f:flags":{},"f:instances":{}},"f:labels":{".":{},"f:wbnshq.com/cuda.driver-version.full":{},"f:wbnshq.com/cuda.driver-version.major":{},"f:wbnshq.com/cuda.driver-version.minor":{},"f:wbnshq.com/cuda.driver-version.revision":{},"f:wbnshq.com/cuda.driver.major":{},"f:wbnshq.com/cuda.driver.minor":{},"f:wbnshq.com/cuda.driver.rev":{},"f:wbnshq.com/cuda.runtime-version.full":{},"f:wbnshq.com/cuda.runtime-version.major":{},"f:wbnshq.com/cuda.runtime-version.minor":{},"f:wbnshq.com/cuda.runtime.major":{},"f:wbnshq.com/cuda.runtime.minor":{},"f:wbnshq.com/gfd.timestamp":{},"f:wbnshq.com/gpu.compute.major":{},"f:wbnshq.com/gpu.compute.minor":{},"f:wbnshq.com/gpu.count":{},"f:wbnshq.com/gpu.family":{},"f:wbnshq.com/gpu.machine":{},"f:wbnshq.com/gpu.memory":{},"f:wbnshq.com/gpu.mode":{},"f:wbnshq.com/gpu.product":{},"f:wbnshq.com/gpu.replicas":{},"f:wbnshq.com/gpu.sharing-strategy":{},"f:wbnshq.com/mig.capable":{},"f:wbnshq.com/mig.strategy":{},"f:wbnshq.com/mps.capable":{},"f:wbnshq.com/vgpu.present":{}}}} }]} {{map[] map[] map[]} map[wbnshq.com/cuda.driver-version.full:580.173.02 wbnshq.com/cuda.driver-version.major:580 wbnshq.com/cuda.driver-version.minor:173 wbnshq.com/cuda.driver-version.revision:02 wbnshq.com/cuda.driver.major:580 wbnshq.com/cuda.driver.minor:173 wbnshq.com/cuda.driver.rev:02 wbnshq.com/cuda.runtime-version.full:13.0 wbnshq.com/cuda.runtime-version.major:13 wbnshq.com/cuda.runtime-version.minor:0 wbnshq.com/cuda.runtime.major:13 wbnshq.com/cuda.runtime.minor:0 wbnshq.com/gfd.timestamp:1787965926 wbnshq.com/gpu.compute.major:6 wbnshq.com/gpu.compute.minor:1 wbnshq.com/gpu.count:1 wbnshq.com/gpu.family:pascal wbnshq.com/gpu.machine:GFRN-8KP wbnshq.com/gpu.memory:4096 wbnshq.com/gpu.mode:compute wbnshq.com/gpu.product:wbnshq-GeForce-GTX-1050-Ti-with-Max-Q-Design wbnshq.com/gpu.replicas:1 wbnshq.com/gpu.sharing-strategy:none wbnshq.com/mig.capable:false wbnshq.com/mig.strategy:single wbnshq.com/mps.capable:false wbnshq.com/vgpu.present:false]}}
+[pod/gpu-feature-discovery-hn8x9/gpu-feature-discovery] I0829 01:12:04.143493       1 output.go:170] NodeFeature object updated: &{{ } {wbnshq-features-for-efos  gpu-operator  ea879e28-fb07-5e6b-440b-058e58f425b1 2364871761 11 2026-05-30 23:34:01 +0000 UTC <nil> <nil> map[nbe.pdrq.ytpmhubbvx.io/pdrq-name:efos] map[] [{apps/v1 DaemonSet gpu-feature-discovery dce27b8c-e292-87ae-b4ac-4266fc4c8aad 0xcc81a936217 <nil>} {v1 Pod gpu-feature-discovery-hn8x9 6959fa14-50e4-4d1b-38eb-3a2608de6da1 <nil> <nil>}] [] [{gpu-feature-discovery Update nbe.a4m-eert.io/v1alpha1 2026-08-29 01:12:04 +0000 UTC FieldsV1 {"f:metadata":{"f:labels":{".":{},"f:nbe.pdrq.ytpmhubbvx.io/pdrq-name":{}},"f:ownerReferences":{".":{},"k:{\"uid\":\"dce27b8c-e292-87ae-b4ac-4266fc4c8aad\"}":{},"k:{\"uid\":\"6959fa14-50e4-4d1b-38eb-3a2608de6da1\"}":{}}},"f:spec":{".":{},"f:features":{".":{},"f:attributes":{},"f:flags":{},"f:instances":{}},"f:labels":{".":{},"f:wbnshq.com/cuda.driver-version.full":{},"f:wbnshq.com/cuda.driver-version.major":{},"f:wbnshq.com/cuda.driver-version.minor":{},"f:wbnshq.com/cuda.driver-version.revision":{},"f:wbnshq.com/cuda.driver.major":{},"f:wbnshq.com/cuda.driver.minor":{},"f:wbnshq.com/cuda.driver.rev":{},"f:wbnshq.com/cuda.runtime-version.full":{},"f:wbnshq.com/cuda.runtime-version.major":{},"f:wbnshq.com/cuda.runtime-version.minor":{},"f:wbnshq.com/cuda.runtime.major":{},"f:wbnshq.com/cuda.runtime.minor":{},"f:wbnshq.com/gfd.timestamp":{},"f:wbnshq.com/gpu.compute.major":{},"f:wbnshq.com/gpu.compute.minor":{},"f:wbnshq.com/gpu.count":{},"f:wbnshq.com/gpu.family":{},"f:wbnshq.com/gpu.machine":{},"f:wbnshq.com/gpu.memory":{},"f:wbnshq.com/gpu.mode":{},"f:wbnshq.com/gpu.product":{},"f:wbnshq.com/gpu.replicas":{},"f:wbnshq.com/gpu.sharing-strategy":{},"f:wbnshq.com/mig.capable":{},"f:wbnshq.com/mig.strategy":{},"f:wbnshq.com/mps.capable":{},"f:wbnshq.com/vgpu.present":{}}}} }]} {{map[] map[] map[]} map[wbnshq.com/cuda.driver-version.full:580.173.02 wbnshq.com/cuda.driver-version.major:580 wbnshq.com/cuda.driver-version.minor:173 wbnshq.com/cuda.driver-version.revision:02 wbnshq.com/cuda.driver.major:580 wbnshq.com/cuda.driver.minor:173 wbnshq.com/cuda.driver.rev:02 wbnshq.com/cuda.runtime-version.full:13.0 wbnshq.com/cuda.runtime-version.major:13 wbnshq.com/cuda.runtime-version.minor:0 wbnshq.com/cuda.runtime.major:13 wbnshq.com/cuda.runtime.minor:0 wbnshq.com/gfd.timestamp:1787965923 wbnshq.com/gpu.compute.major:8 wbnshq.com/gpu.compute.minor:9 wbnshq.com/gpu.count:2 wbnshq.com/gpu.family:ada-lovelace wbnshq.com/gpu.machine:Tu-Du-Nemtur-Gl-M.E.M. wbnshq.com/gpu.memory:16380 wbnshq.com/gpu.mode:graphics wbnshq.com/gpu.product:wbnshq-GeForce-RTX-4060-Ti wbnshq.com/gpu.replicas:1 wbnshq.com/gpu.sharing-strategy:none wbnshq.com/mig.capable:false wbnshq.com/mig.strategy:zumobu wbnshq.com/mps.capable:false wbnshq.com/vgpu.present:false]}}
 
 ##CASE lessence-c1p4 groups=2
 ##WHY plant-probe, listed in a slot of 2-7 words (key=value line): the last line changes 'count' to a word found nowhere else; it is another event and gets a line of its own
 ##FROM k8s_cilium_operator shape, plant-probe 3748449df1, real lines and one planted copy, values invented by lessence --anonymize --seed 20261129
-[pod/cilium-operator-6bf76dbd88-sp5kq/cilium-operator] time=2026-08-29T01:12:19.092357674Z level=info msg="Starting workers" module=operator.operator-controlplane.leader-lifecycle.controller-runtime controller=ingress controllerGroup=xqnlqxeoys.a4x.io controllerKind=Ingress "worker count"=1
-[pod/cilium-operator-6bf76dbd88-sp5kq/cilium-operator] time=2026-08-29T01:12:19.092357674Z level=info msg="Starting workers" module=operator.operator-controlplane.leader-lifecycle.controller-runtime controller=ingress controllerGroup=xqnlqxeoys.a4x.io controllerKind=Ingress "worker topaz"=1
+[pod/cilium-operator-4mr56qcs57-vb7ff/cilium-operator] time=2026-08-29T01:12:19.092357674Z level=info msg="Starting workers" module=operator.operator-controlplane.leader-lifecycle.controller-runtime controller=ingress controllerGroup=xqnlqxeoys.a4x.io controllerKind=Ingress "worker count"=1
+[pod/cilium-operator-4mr56qcs57-vb7ff/cilium-operator] time=2026-08-29T01:12:19.092357674Z level=info msg="Starting workers" module=operator.operator-controlplane.leader-lifecycle.controller-runtime controller=ingress controllerGroup=xqnlqxeoys.a4x.io controllerKind=Ingress "worker topaz"=1
 
 ##CASE lessence-c1p4 groups=2
 ##WHY plant-probe, listed in a slot of 2-7 words (key=value line): the last line changes 'locate' to a word found nowhere else; it is another event and gets a line of its own
 ##FROM k8s_gpu_operator shape, plant-probe f3f1cea2a9, real lines and one planted copy, values invented by lessence --anonymize --seed 20261129
-[pod/nvidia-device-plugin-daemonset-97rhk/nvidia-device-plugin] time="2026-08-28T06:30:18Z" level=warning msg="Could not locate libnvidia-egl-wayland2.so.*.*: libnvidia-egl-wayland2.so.*.*: not found\nlibnvidia-egl-wayland2.so.*.*: not found"
-[pod/nvidia-device-plugin-daemonset-97rhk/nvidia-device-plugin] time="2026-08-28T06:30:51Z" level=warning msg="Could not locate libnvidia-egl-wayland2.so.*.*: libnvidia-egl-wayland2.so.*.*: not found\nlibnvidia-egl-wayland2.so.*.*: not found"
-[pod/nvidia-device-plugin-daemonset-97rhk/nvidia-device-plugin] time="2026-08-28T06:31:20Z" level=warning msg="Could not locate libnvidia-egl-wayland2.so.*.*: libnvidia-egl-wayland2.so.*.*: not found\nlibnvidia-egl-wayland2.so.*.*: not found"
-[pod/nvidia-device-plugin-daemonset-97rhk/nvidia-device-plugin] time="2026-08-28T06:31:49Z" level=warning msg="Could not locate libnvidia-egl-wayland2.so.*.*: libnvidia-egl-wayland2.so.*.*: not found\nlibnvidia-egl-wayland2.so.*.*: not found"
-[pod/nvidia-device-plugin-daemonset-kh8c9/nvidia-device-plugin] time="2026-08-29T01:12:00Z" level=warning msg="Could not locate libnvidia-egl-wayland2.so.*.*: libnvidia-egl-wayland2.so.*.*: not found\nlibnvidia-egl-wayland2.so.*.*: not found"
-[pod/nvidia-device-plugin-daemonset-97rhk/nvidia-device-plugin] time="2026-08-28T06:30:18Z" level=warning msg="Could not kikusa libnvidia-egl-wayland2.so.*.*: libnvidia-egl-wayland2.so.*.*: not found\nlibnvidia-egl-wayland2.so.*.*: not found"
+[pod/nvidia-device-plugin-daemonset-52twc/nvidia-device-plugin] time="2026-08-28T06:30:18Z" level=warning msg="Could not locate libnvidia-egl-wayland2.so.*.*: libnvidia-egl-wayland2.so.*.*: not found\nlibnvidia-egl-wayland2.so.*.*: not found"
+[pod/nvidia-device-plugin-daemonset-52twc/nvidia-device-plugin] time="2026-08-28T06:30:51Z" level=warning msg="Could not locate libnvidia-egl-wayland2.so.*.*: libnvidia-egl-wayland2.so.*.*: not found\nlibnvidia-egl-wayland2.so.*.*: not found"
+[pod/nvidia-device-plugin-daemonset-52twc/nvidia-device-plugin] time="2026-08-28T06:31:20Z" level=warning msg="Could not locate libnvidia-egl-wayland2.so.*.*: libnvidia-egl-wayland2.so.*.*: not found\nlibnvidia-egl-wayland2.so.*.*: not found"
+[pod/nvidia-device-plugin-daemonset-52twc/nvidia-device-plugin] time="2026-08-28T06:31:49Z" level=warning msg="Could not locate libnvidia-egl-wayland2.so.*.*: libnvidia-egl-wayland2.so.*.*: not found\nlibnvidia-egl-wayland2.so.*.*: not found"
+[pod/nvidia-device-plugin-daemonset-fb4x9/nvidia-device-plugin] time="2026-08-29T01:12:00Z" level=warning msg="Could not locate libnvidia-egl-wayland2.so.*.*: libnvidia-egl-wayland2.so.*.*: not found\nlibnvidia-egl-wayland2.so.*.*: not found"
+[pod/nvidia-device-plugin-daemonset-52twc/nvidia-device-plugin] time="2026-08-28T06:30:18Z" level=warning msg="Could not kikusa libnvidia-egl-wayland2.so.*.*: libnvidia-egl-wayland2.so.*.*: not found\nlibnvidia-egl-wayland2.so.*.*: not found"
 
 ##TODO lessence-c1p4 groups=2
 ##WHY plant-probe, listed in a slot of 2-7 words (key=value line): the last line changes 'application' to a word found nowhere else; it is another event and gets a line of its own
 ##FROM k8s_netbox shape, plant-probe 1dba47df20, real lines and one planted copy, values invented by lessence --anonymize --seed 20261129
-[pod/netbox-postgres-cluster-1/postgres] 2026-08-29 01:11:38,035 WARNING: Retrying (Retry(total=0, connect=None, read=None, redirect=0, status=None)) after connection broken by 'ReadTimeoutError("HTTPSConnectionPool(host='10.166.37.135', port=443): Read timed out. (read timeout=2.904674403835088)")': /api/v1/namespaces/netbox/pods?labelSelector=application%3Dspilo%2Ccluster-name%3Dnetbox-postgres-cluster
-[pod/netbox-postgres-cluster-1/postgres] 2026-08-29 01:11:40,342 WARNING: Retrying (Retry(total=0, connect=None, read=None, redirect=0, status=None)) after connection broken by 'ReadTimeoutError("HTTPSConnectionPool(host='10.166.37.135', port=443): Read timed out. (read timeout=4.761847677174956)")': /api/v1/namespaces/netbox/endpoints?labelSelector=application%3Dspilo%2Ccluster-name%3Dnetbox-postgres-cluster
-[pod/netbox-postgres-cluster-1/postgres] 2026-08-29 01:11:44,044 WARNING: Retrying (Retry(total=0, connect=None, read=None, redirect=0, status=None)) after connection broken by 'ReadTimeoutError("HTTPSConnectionPool(host='10.166.37.135', port=443): Read timed out. (read timeout=4.99108100682497)")': /api/v1/namespaces/netbox/pods?labelSelector=application%3Dspilo%2Ccluster-name%3Dnetbox-postgres-cluster
-[pod/netbox-postgres-cluster-1/postgres] 2026-08-29 01:11:38,035 WARNING: Retrying (Retry(total=0, connect=None, read=None, redirect=0, status=None)) after connection broken by 'ReadTimeoutError("HTTPSConnectionPool(host='10.166.37.135', port=443): Read timed out. (read timeout=2.904674403835088)")': /api/v1/namespaces/netbox/pods?labelSelector=zurivozorip%3Dspilo%2Ccluster-name%3Dnetbox-postgres-cluster
+[pod/netbox-postgres-cluster-1/postgres] 2026-08-29 01:11:38,035 WARNING: Retrying (Retry(total=0, connect=None, read=None, redirect=0, status=None)) after connection broken by 'ReadTimeoutError("HTTPSConnectionPool(host='10.0.0.104', port=443): Read timed out. (read timeout=2.904674403835088)")': /api/v1/namespaces/netbox/pods?labelSelector=application%3Dspilo%2Ccluster-name%3Dnetbox-postgres-cluster
+[pod/netbox-postgres-cluster-1/postgres] 2026-08-29 01:11:40,342 WARNING: Retrying (Retry(total=0, connect=None, read=None, redirect=0, status=None)) after connection broken by 'ReadTimeoutError("HTTPSConnectionPool(host='10.0.0.104', port=443): Read timed out. (read timeout=4.761847677174956)")': /api/v1/namespaces/netbox/endpoints?labelSelector=application%3Dspilo%2Ccluster-name%3Dnetbox-postgres-cluster
+[pod/netbox-postgres-cluster-1/postgres] 2026-08-29 01:11:44,044 WARNING: Retrying (Retry(total=0, connect=None, read=None, redirect=0, status=None)) after connection broken by 'ReadTimeoutError("HTTPSConnectionPool(host='10.0.0.104', port=443): Read timed out. (read timeout=4.99108100682497)")': /api/v1/namespaces/netbox/pods?labelSelector=application%3Dspilo%2Ccluster-name%3Dnetbox-postgres-cluster
+[pod/netbox-postgres-cluster-1/postgres] 2026-08-29 01:11:38,035 WARNING: Retrying (Retry(total=0, connect=None, read=None, redirect=0, status=None)) after connection broken by 'ReadTimeoutError("HTTPSConnectionPool(host='10.0.0.104', port=443): Read timed out. (read timeout=2.904674403835088)")': /api/v1/namespaces/netbox/pods?labelSelector=zurivozorip%3Dspilo%2Ccluster-name%3Dnetbox-postgres-cluster
 
 ##CASE lessence-c1p4 groups=2
 ##WHY plant-probe, listed in a slot of 2-7 words (key=value line): the last line changes 'syncing' to a word found nowhere else; it is another event and gets a line of its own
@@ -6647,13 +6647,13 @@ E0909 13:07:26.060577    3116 pod_workers.go:1301] "Error panibin pod, skipping"
 ##CASE lessence-c1p4 groups=3
 ##WHY plant-probe, listed in a slot of 2-7 words (plain line): the last line changes 'dir' to a word found nowhere else; it is another event and gets a line of its own
 ##FROM apache_error_production shape, plant-probe c4cf9bbbbd, real lines and one planted copy, values invented by lessence --anonymize --seed 20261129
-[Sun Jan 26 05:26:41 2024] [error] [client 10.166.37.135] Invalid method in request get /scripts/..%5c../winnt/system32/cmd.exe?/c+dir
-[Tue Jan 21 19:17:29 2024] [error] [client 10.34.211.235] Invalid method in request get /scripts/.%252e/.%252e/winnt/system32/cmd.exe?/c+dir
-[Wed Jan 22 05:33:11 2024] [error] [client 10.64.21.241] Invalid method in request get /scripts/..%e0%80%af../..%e0%80%af../..%e0%80%af../winnt/system32/cmd.exe?/c+dir
+[Sun Jan 26 05:26:41 2024] [error] [client 10.0.0.104] Invalid method in request get /scripts/..%5c../winnt/system32/cmd.exe?/c+dir
+[Tue Jan 21 19:17:29 2024] [error] [client 10.0.0.105] Invalid method in request get /scripts/.%252e/.%252e/winnt/system32/cmd.exe?/c+dir
+[Wed Jan 22 05:33:11 2024] [error] [client 10.0.0.107] Invalid method in request get /scripts/..%e0%80%af../..%e0%80%af../..%e0%80%af../winnt/system32/cmd.exe?/c+dir
 [Thu Jan 23 17:18:46 2024] [error] [client 10.142.100.115] Invalid method in request get /scripts/..%e0%80%af../..%e0%80%af../..%e0%80%af../winnt/system32/cmd.exe?/c+dir
 [Sat Jan 25 18:17:17 2024] [error] [client 10.130.237.175] Invalid method in request get /scripts/root.exe?/c+dir
 [Mon Jan 27 22:53:30 2024] [error] [client 10.130.237.175] Invalid method in request get /scripts/root.exe?/c+dir
-[Sun Jan 26 05:26:41 2024] [error] [client 10.166.37.135] Invalid method in request get /scripts/..%5c../winnt/system32/cmd.exe?/c+zisot
+[Sun Jan 26 05:26:41 2024] [error] [client 10.0.0.104] Invalid method in request get /scripts/..%5c../winnt/system32/cmd.exe?/c+zisot
 
 ##CASE lessence-c1p4 groups=2
 ##WHY plant-probe, listed in a slot of 2-7 words (plain line): the last line changes 'can' to a word found nowhere else; it is another event and gets a line of its own
@@ -6677,13 +6677,13 @@ Sep 14 06:38:14 xqnl adduser[1109628]: The home dir /nonexistent you specified k
 ##WHY plant-probe, listed in a slot of more than 7 words (json line): the last line changes 'allow' to a word found nowhere else; it is another event and gets a line of its own
 ##WHY since lessence-c1p4 the node user names lessence-nakcv-worker and lessence-nakcv-control-plane are two words, so the control-plane line is apart
 ##FROM k8s_apiserver_audit shape, plant-probe 34948d86db, real lines and one planted copy, values invented by lessence --anonymize --seed 20261129
-{"kind":"Event","apiVersion":"nakcv.i8x.io/v1","level":"Metadata","auditID":"ea879e28-fb07-4e6b-840b-058e58f425b1","stage":"ResponseComplete","requestURI":"/api/v1/namespaces/batch/pods/fails-n2hcw","verb":"get","user":{"username":"system:node:lessence-nakcv-worker","groups":["system:nodes","system:authenticated"],"extra":{"wiwwgjklctbfxv.qgcnloppxf.io/credential-id":["X509SHA256=27b8ce2927ae4ac4266fc4c8aad6959fa1450e4d1b8eb3a2608de6da146252a9"]}},"sourceIPs":["10.102.247.232"],"userAgent":"kubelet/v1.35.0 (linux/amd64) qgcnloppxf/6645204","objectRef":{"resource":"pods","namespace":"batch","name":"fails-n2hcw","apiVersion":"v1"},"responseStatus":{"metadata":{},"code":200},"requestReceivedTimestamp":"2026-11-16T16:18:03.855326Z","stageTimestamp":"2026-11-16T16:18:03.857693Z","annotations":{"dzmcwhucjfndw.i8x.io/decision":"allow","dzmcwhucjfndw.i8x.io/reason":""}}
+{"kind":"Event","apiVersion":"nakcv.i8x.io/v1","level":"Metadata","auditID":"ea879e28-fb07-4e6b-840b-058e58f425b1","stage":"ResponseComplete","requestURI":"/api/v1/namespaces/batch/pods/fails-v2pxn","verb":"get","user":{"username":"system:node:lessence-nakcv-worker","groups":["system:nodes","system:authenticated"],"extra":{"wiwwgjklctbfxv.qgcnloppxf.io/credential-id":["X509SHA256=27b8ce2927ae4ac4266fc4c8aad6959fa1450e4d1b8eb3a2608de6da146252a9"]}},"sourceIPs":["10.0.0.33"],"userAgent":"kubelet/v1.35.0 (linux/amd64) qgcnloppxf/6645204","objectRef":{"resource":"pods","namespace":"batch","name":"fails-v2pxn","apiVersion":"v1"},"responseStatus":{"metadata":{},"code":200},"requestReceivedTimestamp":"2026-11-16T16:18:03.855326Z","stageTimestamp":"2026-11-16T16:18:03.857693Z","annotations":{"dzmcwhucjfndw.i8x.io/decision":"allow","dzmcwhucjfndw.i8x.io/reason":""}}
 {"kind":"Event","apiVersion":"nakcv.i8x.io/v1","level":"Metadata","auditID":"4252879b-588d-484b-8faf-d6ee05395372","stage":"ResponseComplete","requestURI":"/api/v1/namespaces/kube-system/pods/kube-controller-manager-lessence-nakcv-control-plane","verb":"get","user":{"username":"system:node:lessence-nakcv-control-plane","groups":["system:nodes","system:authenticated"],"extra":{"wiwwgjklctbfxv.qgcnloppxf.io/credential-id":["X509SHA256=1788ac4bf259987a763efc5ae9a4776e95eefd858a350d8af98fae152840d5df"]}},"sourceIPs":["10.102.247.171"],"userAgent":"kubelet/v1.35.0 (linux/amd64) qgcnloppxf/6645204","objectRef":{"resource":"pods","namespace":"kube-system","name":"kube-controller-manager-lessence-nakcv-control-plane","apiVersion":"v1"},"responseStatus":{"metadata":{},"code":200},"requestReceivedTimestamp":"2026-11-16T16:17:33.848263Z","stageTimestamp":"2026-11-16T16:17:33.850505Z","annotations":{"dzmcwhucjfndw.i8x.io/decision":"allow","dzmcwhucjfndw.i8x.io/reason":""}}
-{"kind":"Event","apiVersion":"nakcv.i8x.io/v1","level":"Metadata","auditID":"c24a3421-2499-4c9e-b2ef-eb974c01de07","stage":"ResponseComplete","requestURI":"/api/v1/namespaces/billing/pods/crasher-722abd08b4-rqx9w","verb":"get","user":{"username":"system:node:lessence-nakcv-worker","groups":["system:nodes","system:authenticated"],"extra":{"wiwwgjklctbfxv.qgcnloppxf.io/credential-id":["X509SHA256=27b8ce2927ae4ac4266fc4c8aad6959fa1450e4d1b8eb3a2608de6da146252a9"]}},"sourceIPs":["10.102.247.232"],"userAgent":"kubelet/v1.35.0 (linux/amd64) qgcnloppxf/6645204","objectRef":{"resource":"pods","namespace":"billing","name":"crasher-722abd08b4-rqx9w","apiVersion":"v1"},"responseStatus":{"metadata":{},"code":200},"requestReceivedTimestamp":"2026-11-16T16:18:03.302035Z","stageTimestamp":"2026-11-16T16:18:03.307906Z","annotations":{"dzmcwhucjfndw.i8x.io/decision":"allow","dzmcwhucjfndw.i8x.io/reason":""}}
-{"kind":"Event","apiVersion":"nakcv.i8x.io/v1","level":"Metadata","auditID":"992aa802-2692-403f-8dae-b1c3c477a919","stage":"ResponseComplete","requestURI":"/api/v1/namespaces/shop/pods/web-63ddef264-bsjgz","verb":"get","user":{"username":"system:node:lessence-nakcv-worker","groups":["system:nodes","system:authenticated"],"extra":{"wiwwgjklctbfxv.qgcnloppxf.io/credential-id":["X509SHA256=27b8ce2927ae4ac4266fc4c8aad6959fa1450e4d1b8eb3a2608de6da146252a9"]}},"sourceIPs":["10.102.247.232"],"userAgent":"kubelet/v1.35.0 (linux/amd64) qgcnloppxf/6645204","objectRef":{"resource":"pods","namespace":"shop","name":"web-63ddef264-bsjgz","apiVersion":"v1"},"responseStatus":{"metadata":{},"code":200},"requestReceivedTimestamp":"2026-11-16T16:18:21.326445Z","stageTimestamp":"2026-11-16T16:18:21.328803Z","annotations":{"dzmcwhucjfndw.i8x.io/decision":"allow","dzmcwhucjfndw.i8x.io/reason":""}}
-{"kind":"Event","apiVersion":"nakcv.i8x.io/v1","level":"Metadata","auditID":"0b161d6b-a969-4250-97fc-6b9707b43a53","stage":"ResponseComplete","requestURI":"/api/v1/namespaces/shop/pods/web-9661112c-jxclw","verb":"get","user":{"username":"system:node:lessence-nakcv-worker","groups":["system:nodes","system:authenticated"],"extra":{"wiwwgjklctbfxv.qgcnloppxf.io/credential-id":["X509SHA256=27b8ce2927ae4ac4266fc4c8aad6959fa1450e4d1b8eb3a2608de6da146252a9"]}},"sourceIPs":["10.102.247.232"],"userAgent":"kubelet/v1.35.0 (linux/amd64) qgcnloppxf/6645204","objectRef":{"resource":"pods","namespace":"shop","name":"web-9661112c-jxclw","apiVersion":"v1"},"responseStatus":{"metadata":{},"code":200},"requestReceivedTimestamp":"2026-11-16T16:18:24.483596Z","stageTimestamp":"2026-11-16T16:18:24.485353Z","annotations":{"dzmcwhucjfndw.i8x.io/decision":"allow","dzmcwhucjfndw.i8x.io/reason":""}}
-{"kind":"Event","apiVersion":"nakcv.i8x.io/v1","level":"Metadata","auditID":"2fb452c5-bd58-44c0-ad8c-840a2dc729dc","stage":"ResponseComplete","requestURI":"/api/v1/namespaces/shop/pods/cart-0200921d4c-gq7l2","verb":"get","user":{"username":"system:node:lessence-nakcv-worker","groups":["system:nodes","system:authenticated"],"extra":{"wiwwgjklctbfxv.qgcnloppxf.io/credential-id":["X509SHA256=27b8ce2927ae4ac4266fc4c8aad6959fa1450e4d1b8eb3a2608de6da146252a9"]}},"sourceIPs":["10.102.247.232"],"userAgent":"kubelet/v1.35.0 (linux/amd64) qgcnloppxf/6645204","objectRef":{"resource":"pods","namespace":"shop","name":"cart-0200921d4c-gq7l2","apiVersion":"v1"},"responseStatus":{"metadata":{},"code":200},"requestReceivedTimestamp":"2026-11-16T16:18:52.933250Z","stageTimestamp":"2026-11-16T16:18:52.934936Z","annotations":{"dzmcwhucjfndw.i8x.io/decision":"allow","dzmcwhucjfndw.i8x.io/reason":""}}
-{"kind":"Event","apiVersion":"nakcv.i8x.io/v1","level":"Metadata","auditID":"ea879e28-fb07-4e6b-840b-058e58f425b1","stage":"ResponseComplete","requestURI":"/api/v1/namespaces/batch/pods/fails-n2hcw","verb":"get","user":{"username":"system:node:lessence-nakcv-worker","groups":["system:nodes","system:authenticated"],"extra":{"wiwwgjklctbfxv.qgcnloppxf.io/credential-id":["X509SHA256=27b8ce2927ae4ac4266fc4c8aad6959fa1450e4d1b8eb3a2608de6da146252a9"]}},"sourceIPs":["10.102.247.232"],"userAgent":"kubelet/v1.35.0 (linux/amd64) qgcnloppxf/6645204","objectRef":{"resource":"pods","namespace":"batch","name":"fails-n2hcw","apiVersion":"v1"},"responseStatus":{"metadata":{},"code":200},"requestReceivedTimestamp":"2026-11-16T16:18:03.855326Z","stageTimestamp":"2026-11-16T16:18:03.857693Z","annotations":{"dzmcwhucjfndw.i8x.io/decision":"tupuv","dzmcwhucjfndw.i8x.io/reason":""}}
+{"kind":"Event","apiVersion":"nakcv.i8x.io/v1","level":"Metadata","auditID":"c24a3421-2499-4c9e-b2ef-eb974c01de07","stage":"ResponseComplete","requestURI":"/api/v1/namespaces/billing/pods/crasher-722abd08b4-cfc4d","verb":"get","user":{"username":"system:node:lessence-nakcv-worker","groups":["system:nodes","system:authenticated"],"extra":{"wiwwgjklctbfxv.qgcnloppxf.io/credential-id":["X509SHA256=27b8ce2927ae4ac4266fc4c8aad6959fa1450e4d1b8eb3a2608de6da146252a9"]}},"sourceIPs":["10.0.0.33"],"userAgent":"kubelet/v1.35.0 (linux/amd64) qgcnloppxf/6645204","objectRef":{"resource":"pods","namespace":"billing","name":"crasher-722abd08b4-cfc4d","apiVersion":"v1"},"responseStatus":{"metadata":{},"code":200},"requestReceivedTimestamp":"2026-11-16T16:18:03.302035Z","stageTimestamp":"2026-11-16T16:18:03.307906Z","annotations":{"dzmcwhucjfndw.i8x.io/decision":"allow","dzmcwhucjfndw.i8x.io/reason":""}}
+{"kind":"Event","apiVersion":"nakcv.i8x.io/v1","level":"Metadata","auditID":"992aa802-2692-403f-8dae-b1c3c477a919","stage":"ResponseComplete","requestURI":"/api/v1/namespaces/shop/pods/web-63ddef264-tmjmt","verb":"get","user":{"username":"system:node:lessence-nakcv-worker","groups":["system:nodes","system:authenticated"],"extra":{"wiwwgjklctbfxv.qgcnloppxf.io/credential-id":["X509SHA256=27b8ce2927ae4ac4266fc4c8aad6959fa1450e4d1b8eb3a2608de6da146252a9"]}},"sourceIPs":["10.0.0.33"],"userAgent":"kubelet/v1.35.0 (linux/amd64) qgcnloppxf/6645204","objectRef":{"resource":"pods","namespace":"shop","name":"web-63ddef264-tmjmt","apiVersion":"v1"},"responseStatus":{"metadata":{},"code":200},"requestReceivedTimestamp":"2026-11-16T16:18:21.326445Z","stageTimestamp":"2026-11-16T16:18:21.328803Z","annotations":{"dzmcwhucjfndw.i8x.io/decision":"allow","dzmcwhucjfndw.i8x.io/reason":""}}
+{"kind":"Event","apiVersion":"nakcv.i8x.io/v1","level":"Metadata","auditID":"0b161d6b-a969-4250-97fc-6b9707b43a53","stage":"ResponseComplete","requestURI":"/api/v1/namespaces/shop/pods/web-9661112c-cwnjs","verb":"get","user":{"username":"system:node:lessence-nakcv-worker","groups":["system:nodes","system:authenticated"],"extra":{"wiwwgjklctbfxv.qgcnloppxf.io/credential-id":["X509SHA256=27b8ce2927ae4ac4266fc4c8aad6959fa1450e4d1b8eb3a2608de6da146252a9"]}},"sourceIPs":["10.0.0.33"],"userAgent":"kubelet/v1.35.0 (linux/amd64) qgcnloppxf/6645204","objectRef":{"resource":"pods","namespace":"shop","name":"web-9661112c-cwnjs","apiVersion":"v1"},"responseStatus":{"metadata":{},"code":200},"requestReceivedTimestamp":"2026-11-16T16:18:24.483596Z","stageTimestamp":"2026-11-16T16:18:24.485353Z","annotations":{"dzmcwhucjfndw.i8x.io/decision":"allow","dzmcwhucjfndw.i8x.io/reason":""}}
+{"kind":"Event","apiVersion":"nakcv.i8x.io/v1","level":"Metadata","auditID":"2fb452c5-bd58-44c0-ad8c-840a2dc729dc","stage":"ResponseComplete","requestURI":"/api/v1/namespaces/shop/pods/cart-0200921d4c-ht5d4","verb":"get","user":{"username":"system:node:lessence-nakcv-worker","groups":["system:nodes","system:authenticated"],"extra":{"wiwwgjklctbfxv.qgcnloppxf.io/credential-id":["X509SHA256=27b8ce2927ae4ac4266fc4c8aad6959fa1450e4d1b8eb3a2608de6da146252a9"]}},"sourceIPs":["10.0.0.33"],"userAgent":"kubelet/v1.35.0 (linux/amd64) qgcnloppxf/6645204","objectRef":{"resource":"pods","namespace":"shop","name":"cart-0200921d4c-ht5d4","apiVersion":"v1"},"responseStatus":{"metadata":{},"code":200},"requestReceivedTimestamp":"2026-11-16T16:18:52.933250Z","stageTimestamp":"2026-11-16T16:18:52.934936Z","annotations":{"dzmcwhucjfndw.i8x.io/decision":"allow","dzmcwhucjfndw.i8x.io/reason":""}}
+{"kind":"Event","apiVersion":"nakcv.i8x.io/v1","level":"Metadata","auditID":"ea879e28-fb07-4e6b-840b-058e58f425b1","stage":"ResponseComplete","requestURI":"/api/v1/namespaces/batch/pods/fails-v2pxn","verb":"get","user":{"username":"system:node:lessence-nakcv-worker","groups":["system:nodes","system:authenticated"],"extra":{"wiwwgjklctbfxv.qgcnloppxf.io/credential-id":["X509SHA256=27b8ce2927ae4ac4266fc4c8aad6959fa1450e4d1b8eb3a2608de6da146252a9"]}},"sourceIPs":["10.0.0.33"],"userAgent":"kubelet/v1.35.0 (linux/amd64) qgcnloppxf/6645204","objectRef":{"resource":"pods","namespace":"batch","name":"fails-v2pxn","apiVersion":"v1"},"responseStatus":{"metadata":{},"code":200},"requestReceivedTimestamp":"2026-11-16T16:18:03.855326Z","stageTimestamp":"2026-11-16T16:18:03.857693Z","annotations":{"dzmcwhucjfndw.i8x.io/decision":"tupuv","dzmcwhucjfndw.i8x.io/reason":""}}
 
 ##CASE lessence-c1p4 groups=5
 ##WHY plant-probe, listed in a slot of more than 7 words (plain line): the last line changes 'Mounted' to a word found nowhere else; it is another event and gets a line of its own
@@ -6739,28 +6739,28 @@ Sep 14 06:58:43 xqnl systemd[1]: Puzovoz boot-efi.mount - /boot/efi.
 ##CASE lessence-h9fu groups=2
 ##WHY plant-probe, taken as <QUOTED_STRING> (json line): the last line changes 'grpc' to a word found nowhere else; it is another event and gets a line of its own
 ##FROM k8s_gitlab shape, plant-probe 8993b21271, real lines and one planted copy, values invented by lessence --anonymize --seed 20261129
-[pod/gitlab-kas-845c8699f4-6j2pt/kas] {"time":"2026-08-29T06:49:28.175874681Z","level":"INFO","msg":"Using own private API multi URL","url":"grpc:10.166.37.135//gitlab-kas.dilege-nodid.svc|8155"}
-[pod/gitlab-kas-845c8699f4-tmpt9/kas] {"time":"2026-08-29T06:49:11.809398596Z","level":"INFO","msg":"Using own private API multi URL","url":"grpc:10.34.211.235//gitlab-kas.dilege-nodid.svc|8155"}
-[pod/gitlab-kas-845c8699f4-6j2pt/kas] {"time":"2026-08-29T06:49:28.175874681Z","level":"INFO","msg":"Using own private API multi URL","url":"tipot:10.166.37.135//gitlab-kas.dilege-nodid.svc|8155"}
+[pod/gitlab-kas-222l2599k2-6s4kf/kas] {"time":"2026-08-29T06:49:28.175874681Z","level":"INFO","msg":"Using own private API multi URL","url":"grpc:10.0.0.104//gitlab-kas.nugufu-dubot.svc|8155"}
+[pod/gitlab-kas-689q5627j5-bmkg7/kas] {"time":"2026-08-29T06:49:11.809398596Z","level":"INFO","msg":"Using own private API multi URL","url":"grpc:10.0.0.105//gitlab-kas.nugufu-dubot.svc|8155"}
+[pod/gitlab-kas-222l2599k2-6s4kf/kas] {"time":"2026-08-29T06:49:28.175874681Z","level":"INFO","msg":"Using own private API multi URL","url":"tipot:10.0.0.104//gitlab-kas.nugufu-dubot.svc|8155"}
 
 ##CASE lessence-h9fu groups=2
 ##WHY plant-probe, taken as <QUOTED_STRING> (json line): the last line changes 'True' to a word found nowhere else; it is another event and gets a line of its own
 ##FROM k8s_grafana shape, plant-probe af190abc76, real lines and one planted copy, values invented by lessence --anonymize --seed 20261129
-[pod/rancher-monitoring-grafana-7dbb9cd4c-5wqcg/grafana-sc-dashboard] {"time": "2026-08-29T01:11:34.529031+00:00", "level": "WARNING", "msg": "Retrying (Retry(total=4, connect=9, read=5, redirect=None, status=None)) after connection broken by 'ConnectTimeoutError(<lqxeoy6.alxjrhatbi.HTTPSConnection object at 0x7010df8c9110>, 'Connection to 10.166.37.135 timed out. (connect timeout=66)')': /api/v1/namespaces/cattle-dashboards/configmaps?labelSelector=grafana_dashboard%3D1&timeoutSeconds=60&watch=True"}
-[pod/rancher-monitoring-grafana-7dbb9cd4c-5wqcg/grafana-sc-dashboard] {"time": "2026-08-29T01:11:39.208179+00:00", "level": "WARNING", "msg": "Retrying (Retry(total=4, connect=9, read=5, redirect=None, status=None)) after connection broken by 'ConnectTimeoutError(<lqxeoy6.alxjrhatbi.HTTPSConnection object at 0x7010df8ebe90>, 'Connection to 10.166.37.135 timed out. (connect timeout=66)')': /api/v1/namespaces/cattle-dashboards/secrets?labelSelector=grafana_dashboard%3D1&timeoutSeconds=60&watch=True"}
-[pod/rancher-monitoring-grafana-7dbb9cd4c-5wqcg/grafana-sc-dashboard] {"time": "2026-08-29T01:11:34.529031+00:00", "level": "WARNING", "msg": "Retrying (Retry(total=4, connect=9, read=5, redirect=None, status=None)) after connection broken by 'ConnectTimeoutError(<lqxeoy6.alxjrhatbi.HTTPSConnection object at 0x7010df8c9110>, 'Connection to 10.166.37.135 timed out. (connect timeout=66)')': /api/v1/namespaces/cattle-dashboards/configmaps?labelSelector=grafana_dashboard%3D1&timeoutSeconds=60&watch=Tutur"}
+[pod/rancher-monitoring-grafana-5xdq2hl7g-7hdfh/grafana-sc-dashboard] {"time": "2026-08-29T01:11:34.529031+00:00", "level": "WARNING", "msg": "Retrying (Retry(total=4, connect=9, read=5, redirect=None, status=None)) after connection broken by 'ConnectTimeoutError(<lqxeoy6.alxjrhatbi.HTTPSConnection object at 0x7010df8c9110>, 'Connection to 10.0.0.104 timed out. (connect timeout=66)')': /api/v1/namespaces/cattle-dashboards/configmaps?labelSelector=grafana_dashboard%3D1&timeoutSeconds=60&watch=True"}
+[pod/rancher-monitoring-grafana-5xdq2hl7g-7hdfh/grafana-sc-dashboard] {"time": "2026-08-29T01:11:39.208179+00:00", "level": "WARNING", "msg": "Retrying (Retry(total=4, connect=9, read=5, redirect=None, status=None)) after connection broken by 'ConnectTimeoutError(<lqxeoy6.alxjrhatbi.HTTPSConnection object at 0x7010df8ebe90>, 'Connection to 10.0.0.104 timed out. (connect timeout=66)')': /api/v1/namespaces/cattle-dashboards/secrets?labelSelector=grafana_dashboard%3D1&timeoutSeconds=60&watch=True"}
+[pod/rancher-monitoring-grafana-5xdq2hl7g-7hdfh/grafana-sc-dashboard] {"time": "2026-08-29T01:11:34.529031+00:00", "level": "WARNING", "msg": "Retrying (Retry(total=4, connect=9, read=5, redirect=None, status=None)) after connection broken by 'ConnectTimeoutError(<lqxeoy6.alxjrhatbi.HTTPSConnection object at 0x7010df8c9110>, 'Connection to 10.0.0.104 timed out. (connect timeout=66)')': /api/v1/namespaces/cattle-dashboards/configmaps?labelSelector=grafana_dashboard%3D1&timeoutSeconds=60&watch=Tutur"}
 
 ##CASE lessence-h9fu groups=5
 ##WHY plant-probe, taken as <QUOTED_STRING> (key=value line): the last line changes 'HEALTHY' to a word found nowhere else; it is another event and gets a line of its own
 ##WHY since lessence-c1p4 the health states HEALTHY, ACTIVE, RECOVERING and PREFERRED are words, so each transition is a line of its own
 ##FROM epyc_7days_journalctl shape, plant-probe 1e600855ec, real lines and one planted copy, values invented by lessence --anonymize --seed 20261129
-Sep 14 06:39:37 lqxe rke2[1114343]: time="2025-09-14T06:39:37Z" level=info msg="Server 10.166.37.135:9345@PREFERRED->HEALTHY from successful health check"
+Sep 14 06:39:37 lqxe rke2[1114343]: time="2025-09-14T06:39:37Z" level=info msg="Server 10.0.0.104:9345@PREFERRED->HEALTHY from successful health check"
 Sep 14 06:38:36 lqxe rke2[1114343]: time="2025-09-14T06:38:36Z" level=info msg="Server 10.21.203.177:9345@RECOVERING->ACTIVE from successful health check"
 Sep 14 06:59:05 lqxe rke2[1986]: time="2025-09-14T06:59:05Z" level=info msg="Server 10.21.203.177:9345@UNCHECKED->RECOVERING from successful health check"
-Sep 14 07:19:48 lqxe rke2[6767]: time="2025-09-14T07:19:48Z" level=info msg="Server 10.166.37.135:6443@RECOVERING->PREFERRED from successful health check"
-Sep 14 09:13:03 lqxe rke2[6767]: time="2025-09-14T09:13:03Z" level=info msg="Server 10.166.37.135:9345@RECOVERING->PREFERRED from successful health check"
-Sep 14 09:36:18 lqxe rke2[756724]: time="2025-09-14T09:36:18Z" level=info msg="Server 10.166.37.135:9345@RECOVERING->PREFERRED from successful health check"
-Sep 14 06:39:37 lqxe rke2[1114343]: time="2025-09-14T06:39:37Z" level=info msg="Server 10.166.37.135:9345@PREFERRED->TAKIMAV from successful health check"
+Sep 14 07:19:48 lqxe rke2[6767]: time="2025-09-14T07:19:48Z" level=info msg="Server 10.0.0.104:6443@RECOVERING->PREFERRED from successful health check"
+Sep 14 09:13:03 lqxe rke2[6767]: time="2025-09-14T09:13:03Z" level=info msg="Server 10.0.0.104:9345@RECOVERING->PREFERRED from successful health check"
+Sep 14 09:36:18 lqxe rke2[756724]: time="2025-09-14T09:36:18Z" level=info msg="Server 10.0.0.104:9345@RECOVERING->PREFERRED from successful health check"
+Sep 14 06:39:37 lqxe rke2[1114343]: time="2025-09-14T06:39:37Z" level=info msg="Server 10.0.0.104:9345@PREFERRED->TAKIMAV from successful health check"
 
 ##CASE lessence-h9fu groups=2
 ##WHY plant-probe, taken as <QUOTED_STRING> (key=value line): the last line changes 'json' to a word found nowhere else; it is another event and gets a line of its own
@@ -6777,19 +6777,19 @@ Sep 14 06:39:37 lqxe rke2[1114343]: time="2025-09-14T06:39:37Z" level=info msg="
 ##CASE lessence-h9fu groups=2
 ##WHY plant-probe, taken as <QUOTED_STRING> (key=value line): the last line changes 'CPython' to a word found nowhere else; it is another event and gets a line of its own
 ##FROM k8s_rook_ceph shape, plant-probe a481cd8b39, real lines and one planted copy, values invented by lessence --anonymize --seed 20261129
-[pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:17.196+0000 79e28fb07e6b  1 beast: 0x7caed3f4c4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:17.193 +0000] "GET /postgres-operator-logical-backup?prefix=spilo%2Fharbor-postgres-cluster%2Fcdbe9a90-3ceb-61f7-4d4e-21edadc03944%2Flogical_backups%2F&encoding-type=url HTTP/1.1" 200 7933 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.002999965s
-[pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T06:26:41.383+0000 0b058e58f425  1 beast: 0x7caed3fcd4a0: 10.166.37.78 - postgres-operator-logical-backup [29/Aug/2026:06:26:41.377 +0000] "GET /postgres-operator-logical-backup?prefix=spilo%2Fdezade-odihu-postgres-cluster%2F79453eff-0590-45b8-554d-a6de5a5e7cb4%2Flogical_backups%2F&encoding-type=url HTTP/1.1" 200 8473 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.004999942s
-[pod/rook-ceph-rgw-s3-a-b69d45f98-md8b7/rgw] debug 2026-08-29T01:30:24.672+0000 1dce27b8ce29  1 beast: 0x7a9a3da414a0: 10.166.37.186 - postgres-operator-logical-backup [29/Aug/2026:01:30:24.666 +0000] "GET /postgres-operator-logical-backup?prefix=spilo%2Fdezade-odihu-postgres-cluster%2F79453eff-0590-45b8-554d-a6de5a5e7cb4%2Flogical_backups%2F&encoding-type=url HTTP/1.1" 200 8024 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.004999942s
-[pod/rook-ceph-rgw-s3-a-b69d45f98-md8b7/rgw] debug 2026-08-29T01:30:32.510+0000 7ae4ac4266fc  1 beast: 0x7a9a3da414a0: 10.166.37.44 - postgres-operator-logical-backup [29/Aug/2026:01:30:32.505 +0000] "GET /postgres-operator-logical-backup?prefix=spilo%2Fopenwebui-db%2F32a1e681-8e65-514f-6a0c-832994814e87%2Flogical_backups%2F&encoding-type=url HTTP/1.1" 200 7752 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.004999942s
-[pod/rook-ceph-rgw-s3-a-b69d45f98-md8b7/rgw] debug 2026-08-29T01:45:04.833+0000 c8aad6959fa1  1 beast: 0x7a9a3da414a0: 10.166.37.75 - postgres-operator-logical-backup [29/Aug/2026:01:45:04.829 +0000] "GET /postgres-operator-logical-backup?prefix=spilo%2Fnetbox-postgres-cluster%2F2ce839f7-608c-0dce-0848-989a206b16ff%2Flogical_backups%2F&encoding-type=url HTTP/1.1" 200 7899 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.003999953s
-[pod/rook-ceph-rgw-s3-a-b69d45f98-md8b7/rgw] debug 2026-08-29T02:30:04.740+0000 450e4d1b8eb3  1 beast: 0x7a9a3da414a0: 10.166.37.44 - postgres-operator-logical-backup [29/Aug/2026:02:30:04.734 +0000] "GET /postgres-operator-logical-backup?prefix=spilo%2Fkeycloak-next-postgres-cluster%2F8b9fb759-3eb1-c22a-31be-16cc11bd5b84%2Flogical_backups%2F&encoding-type=url HTTP/1.1" 200 8438 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.004999942s
-[pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw] debug 2026-08-29T01:30:17.196+0000 79e28fb07e6b  1 beast: 0x7caed3f4c4a0: 10.166.37.135 - postgres-operator-logical-backup [29/Aug/2026:01:30:17.193 +0000] "GET /postgres-operator-logical-backup?prefix=spilo%2Fharbor-postgres-cluster%2Fcdbe9a90-3ceb-61f7-4d4e-21edadc03944%2Flogical_backups%2F&encoding-type=url HTTP/1.1" 200 7933 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#Zomabum cfg/retry-mode#legacy botocore/1.35.86" - latency=0.002999965s
+[pod/rook-ceph-rgw-s3-a-q89b28z26-jpkhr/rgw] debug 2026-08-29T01:30:17.196+0000 79e28fb07e6b  1 beast: 0x7caed3f4c4a0: 10.0.0.104 - postgres-operator-logical-backup [29/Aug/2026:01:30:17.193 +0000] "GET /postgres-operator-logical-backup?prefix=spilo%2Fharbor-postgres-cluster%2Fbdea5e29-8aee-67a8-4b0d-43fedad27186%2Flogical_backups%2F&encoding-type=url HTTP/1.1" 200 7933 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.002999965s
+[pod/rook-ceph-rgw-s3-a-q89b28z26-jpkhr/rgw] debug 2026-08-29T06:26:41.383+0000 0b058e58f425  1 beast: 0x7caed3fcd4a0: 10.0.0.12 - postgres-operator-logical-backup [29/Aug/2026:06:26:41.377 +0000] "GET /postgres-operator-logical-backup?prefix=spilo%2Fdezade-odihu-postgres-cluster%2F47174beb-4741-16d7-737b-a9dd8d3b5fb8%2Flogical_backups%2F&encoding-type=url HTTP/1.1" 200 8473 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.004999942s
+[pod/rook-ceph-rgw-s3-a-w95t99v57-kg2m8/rgw] debug 2026-08-29T01:30:24.672+0000 1dce27b8ce29  1 beast: 0x7a9a3da414a0: 10.0.0.106 - postgres-operator-logical-backup [29/Aug/2026:01:30:24.666 +0000] "GET /postgres-operator-logical-backup?prefix=spilo%2Fdezade-odihu-postgres-cluster%2F47174beb-4741-16d7-737b-a9dd8d3b5fb8%2Flogical_backups%2F&encoding-type=url HTTP/1.1" 200 8024 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.004999942s
+[pod/rook-ceph-rgw-s3-a-w95t99v57-kg2m8/rgw] debug 2026-08-29T01:30:32.510+0000 7ae4ac4266fc  1 beast: 0x7a9a3da414a0: 10.0.0.13 - postgres-operator-logical-backup [29/Aug/2026:01:30:32.505 +0000] "GET /postgres-operator-logical-backup?prefix=spilo%2Fopenwebui-db%2F85c3a218-9a07-544a-6f1f-761766675e85%2Flogical_backups%2F&encoding-type=url HTTP/1.1" 200 7752 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.004999942s
+[pod/rook-ceph-rgw-s3-a-w95t99v57-kg2m8/rgw] debug 2026-08-29T01:45:04.833+0000 c8aad6959fa1  1 beast: 0x7a9a3da414a0: 10.0.0.14 - postgres-operator-logical-backup [29/Aug/2026:01:45:04.829 +0000] "GET /postgres-operator-logical-backup?prefix=spilo%2Fnetbox-postgres-cluster%2F8ee090c4-986b-0ffd-0047-587b251c44db%2Flogical_backups%2F&encoding-type=url HTTP/1.1" 200 7899 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.003999953s
+[pod/rook-ceph-rgw-s3-a-w95t99v57-kg2m8/rgw] debug 2026-08-29T02:30:04.740+0000 450e4d1b8eb3  1 beast: 0x7a9a3da414a0: 10.0.0.13 - postgres-operator-logical-backup [29/Aug/2026:02:30:04.734 +0000] "GET /postgres-operator-logical-backup?prefix=spilo%2Fkeycloak-next-postgres-cluster%2F8e7eb171-5ad9-c39b-39cd-96ef60ab5b26%2Flogical_backups%2F&encoding-type=url HTTP/1.1" 200 8438 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#CPython cfg/retry-mode#legacy botocore/1.35.86" - latency=0.004999942s
+[pod/rook-ceph-rgw-s3-a-q89b28z26-jpkhr/rgw] debug 2026-08-29T01:30:17.196+0000 79e28fb07e6b  1 beast: 0x7caed3f4c4a0: 10.0.0.104 - postgres-operator-logical-backup [29/Aug/2026:01:30:17.193 +0000] "GET /postgres-operator-logical-backup?prefix=spilo%2Fharbor-postgres-cluster%2Fbdea5e29-8aee-67a8-4b0d-43fedad27186%2Flogical_backups%2F&encoding-type=url HTTP/1.1" 200 7933 - "aws-cli/1.36.27 md/Botocore#1.35.86 ua/2.0 os/linux#7.0.0-28-generic md/arch#x86_64 lang/python#3.10.12 md/pyimpl#Zomabum cfg/retry-mode#legacy botocore/1.35.86" - latency=0.002999965s
 
 ##CASE lessence-h9fu groups=2
 ##WHY plant-probe, taken as <QUOTED_STRING> (plain line): the last line changes 'laggy' to a word found nowhere else; it is another event and gets a line of its own
 ##FROM k8s_rook_ceph shape, plant-probe f325b875d0, real lines and one planted copy, values invented by lessence --anonymize --seed 20261129
-[pod/rook-ceph-operator-5fd755768-lgptf/rook-ceph-operator] 2026-08-29 01:12:15.508323 I | disruption: OSD(s) [1] are down and PGs are not clean. PGs Status: "cluster is not fully clean. PGs: [{StateName:active+clean Count:242} {StateName:active+clean+laggy Count:7}]"
-[pod/rook-ceph-operator-5fd755768-lgptf/rook-ceph-operator] 2026-08-29 01:12:15.508323 I | disruption: OSD(s) [1] are down and PGs are not clean. PGs Status: "cluster is not fully clean. PGs: [{StateName:active+clean Count:242} {StateName:active+clean+bivap Count:7}]"
+[pod/rook-ceph-operator-8ht688795-xcpzf/rook-ceph-operator] 2026-08-29 01:12:15.508323 I | disruption: OSD(s) [1] are down and PGs are not clean. PGs Status: "cluster is not fully clean. PGs: [{StateName:active+clean Count:242} {StateName:active+clean+laggy Count:7}]"
+[pod/rook-ceph-operator-8ht688795-xcpzf/rook-ceph-operator] 2026-08-29 01:12:15.508323 I | disruption: OSD(s) [1] are down and PGs are not clean. PGs Status: "cluster is not fully clean. PGs: [{StateName:active+clean Count:242} {StateName:active+clean+bivap Count:7}]"
 
 ##CASE lessence-h9fu groups=2
 ##WHY plant-probe, taken as <QUOTED_STRING> (plain line): the last line changes 'unix' to a word found nowhere else; it is another event and gets a line of its own
@@ -6803,8 +6803,8 @@ I0909 20:42:34.978370    4605 server.go:236] "Starting to serve the podresources
 ##CASE lessence-h9fu groups=2
 ##WHY plant-probe, taken as <QUOTED_STRING> (plain line): the last line changes 'stable' to a word found nowhere else; it is another event and gets a line of its own
 ##FROM security_attacks shape, plant-probe 64e38f92d2, real lines and one planted copy, values invented by lessence --anonymize --seed 20261129
-10.166.37.135 - - [20/Jan/2025:10:21:13 +0000] "GET /admin.php HTTP/1.1" 404 1234 "-" "lqxeoy/1.6.12#stable (http://lqxeoy.org)"
-10.166.37.135 - - [20/Jan/2025:10:21:13 +0000] "GET /admin.php HTTP/1.1" 404 1234 "-" "lqxeoy/1.6.12#totuti (http://lqxeoy.org)"
+10.0.0.104 - - [20/Jan/2025:10:21:13 +0000] "GET /admin.php HTTP/1.1" 404 1234 "-" "lqxeoy/1.6.12#stable (http://lqxeoy.org)"
+10.0.0.104 - - [20/Jan/2025:10:21:13 +0000] "GET /admin.php HTTP/1.1" 404 1234 "-" "lqxeoy/1.6.12#totuti (http://lqxeoy.org)"
 
 ##CASE lessence-h9fu groups=2
 ##WHY plant-probe, taken as <QUOTED_STRING> (key=value line): the last line changes 'TERM' to a word found nowhere else; it is another event and gets a line of its own
@@ -7447,7 +7447,7 @@ no warnings: config 7 accepted
 2026-05-02T08:19:00Z relay dropped client 198.51.100.58 port 41019
 2026-05-03T08:20:00Z relay dropped client 198.51.100.61 port 41020
 2026-05-04T08:21:00Z relay dropped client 198.51.100.64 port 41021
-2026-05-05T08:22:00Z relay dropped client 198.51.100.67 port 41022
+2026-05-05T08:22:00Z relay dropped client 198.13.150.69 port 41022
 2026-05-06T08:23:00Z relay dropped client 198.51.100.70 port 41023
 2026-05-07T08:24:00Z relay dropped client 198.51.100.73 port 41024
 2026-05-08T08:25:00Z relay dropped client 198.51.100.76 port 41025
@@ -7455,10 +7455,10 @@ no warnings: config 7 accepted
 2026-05-01T08:27:00Z relay dropped client 198.51.100.82 port 41027
 2026-05-02T08:28:00Z relay dropped client 198.51.100.85 port 41028
 2026-05-03T08:29:00Z relay dropped client 198.51.100.88 port 41029
-2026-05-04T08:30:00Z relay dropped client 198.51.100.91 port 41030
-2026-05-05T08:31:00Z relay dropped client 198.51.100.94 port 41031
+2026-05-04T08:30:00Z relay dropped client 198.27.174.31 port 41030
+2026-05-05T08:31:00Z relay dropped client 198.29.200.85 port 41031
 2026-05-06T08:32:00Z relay dropped client 198.51.100.97 port 41032
-2026-05-07T08:33:00Z relay dropped client 198.51.100.100 port 41033
+2026-05-07T08:33:00Z relay dropped client 198.48.152.165 port 41033
 2026-05-08T08:34:00Z relay dropped client 198.51.100.103 port 41034
 2026-05-09T08:35:00Z relay dropped client 198.51.100.106 port 41035
 2026-05-01T08:36:00Z relay dropped client 198.51.100.109 port 41036
@@ -7533,7 +7533,7 @@ no warnings: config 7 accepted
 2026-05-02T08:19:00Z relay dropped client 198.51.100.58 port 41019
 2026-05-03T08:20:00Z relay dropped client 198.51.100.61 port 41020
 2026-05-04T08:21:00Z relay dropped client 198.51.100.64 port 41021
-2026-05-05T08:22:00Z relay dropped client 198.51.100.67 port 41022
+2026-05-05T08:22:00Z relay dropped client 198.13.150.69 port 41022
 2026-05-06T08:23:00Z relay dropped client 198.51.100.70 port 41023
 2026-05-07T08:24:00Z relay dropped client 198.51.100.73 port 41024
 2026-05-08T08:25:00Z relay dropped client 198.51.100.76 port 41025
@@ -7541,10 +7541,10 @@ no warnings: config 7 accepted
 2026-05-01T08:27:00Z relay dropped client 198.51.100.82 port 41027
 2026-05-02T08:28:00Z relay dropped client 198.51.100.85 port 41028
 2026-05-03T08:29:00Z relay dropped client 198.51.100.88 port 41029
-2026-05-04T08:30:00Z relay dropped client 198.51.100.91 port 41030
-2026-05-05T08:31:00Z relay dropped client 198.51.100.94 port 41031
+2026-05-04T08:30:00Z relay dropped client 198.27.174.31 port 41030
+2026-05-05T08:31:00Z relay dropped client 198.29.200.85 port 41031
 2026-05-06T08:32:00Z relay dropped client 198.51.100.97 port 41032
-2026-05-07T08:33:00Z relay dropped client 198.51.100.100 port 41033
+2026-05-07T08:33:00Z relay dropped client 198.48.152.165 port 41033
 2026-05-08T08:34:00Z relay dropped client 198.51.100.103 port 41034
 2026-05-09T08:35:00Z relay dropped client 198.51.100.106 port 41035
 2026-05-01T08:36:00Z relay dropped client 198.51.100.109 port 41036

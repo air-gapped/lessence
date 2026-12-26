@@ -10,6 +10,24 @@ permissions:
   contents: read
 
 jobs:
+  # A commit made without the hooks is read here for MAC and private IP
+  # addresses. Private words need a list that is not in the repo.
+  addresses:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: No private address in the new commits
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          git cat-file -e "$BASE" 2>/dev/null || BASE="$HEAD^"
+          scripts/check-public-text.sh --addresses "$BASE" "$HEAD"
+
   test:
     strategy:
       matrix:

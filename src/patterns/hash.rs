@@ -167,7 +167,7 @@ mod tests {
         );
         assert!(HashDetector::looks_like_hash("3d7d8da"));
         assert!(HashDetector::looks_like_hash(
-            "CE6BAEEF29234910A836A8567DB18141"
+            "EF1DCDAC80635817E397A5232FD92820"
         ));
         let (r, _) = HashDetector::detect_and_replace(
             "ssh2: ED25519 SHA256:Zm9vYmFyYmF6cXV4Zm9vYmFyYmF6cXV4Zm9vYmFyYmE",

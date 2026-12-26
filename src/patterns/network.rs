@@ -1457,14 +1457,14 @@ mod tests {
     fn a_mac_is_one_atom() {
         for (input, expected) in [
             (
-                "DHCPREQUEST(br0) 10.63.37.193 f2:ff:9b:f1:5f:29",
+                "DHCPREQUEST(br0) 10.0.0.101 00:00:5e:00:53:a1",
                 "DHCPREQUEST(br0) <IP> <MAC>",
             ),
             (
-                "[IGMP] Failed to find 6A:D1:EA:BB:8B:14 vid:1",
+                "[IGMP] Failed to find 00:00:5E:00:53:B6 vid:1",
                 "[IGMP] Failed to find <MAC> vid:1",
             ),
-            ("using 86:5a:a5:af:c8:7e now", "using <MAC> now"),
+            ("using 00:00:5e:00:53:bd now", "using <MAC> now"),
             (
                 "RSA 01:67:32:d9:b3:20:5d:2d:5f:b4:35:c5:a5:8b:0a:5e",
                 "RSA 01:67:32:d9:b3:20:5d:2d:5f:b4:35:c5:a5:8b:0a:5e",
@@ -1476,10 +1476,10 @@ mod tests {
             assert_eq!(r, expected, "input: {input}");
         }
         let (_, t) =
-            NetworkDetector::detect_and_replace("mac 6A:D1:EA:BB:8B:14", true, true, false);
+            NetworkDetector::detect_and_replace("mac 00:00:5E:00:53:B6", true, true, false);
         assert!(
             t.iter()
-                .any(|t| matches!(t, Token::Mac(s) if s == "6A:D1:EA:BB:8B:14"))
+                .any(|t| matches!(t, Token::Mac(s) if s == "00:00:5E:00:53:B6"))
         );
         assert!(NetworkDetector::has_mac_shape("x aa:bb:cc:dd:ee:ff"));
         assert!(!NetworkDetector::has_mac_shape(
@@ -1568,7 +1568,7 @@ mod tests {
                 "RSA 01:67:32:d9:b3:20:5d:2d:5f:b4:35:c5:a5:8b:0a:5e",
                 "RSA 01:67:32:d9:b3:20:5d:2d:5f:b4:35:c5:a5:8b:0a:5e",
             ),
-            ("to [::ffff:172.26.1.74]:60835 x", "to [<IP>]:<PORT> x"),
+            ("to [::ffff:172.17.0.11]:60835 x", "to [<IP>]:<PORT> x"),
             ("to ::ffff:10.0.0.1 x", "to <IP> x"),
         ] {
             let (r, _) = NetworkDetector::detect_and_replace(input, true, true, false);

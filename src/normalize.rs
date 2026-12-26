@@ -319,7 +319,7 @@ static DETECTOR_ORDER: &[DetectorEntry] = &[
             ),
             (
                 "kubernetes",
-                r"&Event{ObjectMeta:{virt-handler-vhjp6.1862d2cbe90da39f  kubevirt    0 0001-01-01 00:00:00 +0000 UTC <nil> <nil> map[] map[] [] [] []},InvolvedObject:ObjectReference{Kind:Pod,Namespace:kubevirt,Name:virt-handler-vhjp6,UID:11111111-2222-4333-8444-555555555555,APIVersion:v1,ResourceVersion:4242,FieldPath:,},Reason:Started,}",
+                r"&Event{ObjectMeta:{virt-handler-vhjp6.0793e0bbc31eb81c  kubevirt    0 0001-01-01 00:00:00 +0000 UTC <nil> <nil> map[] map[] [] [] []},InvolvedObject:ObjectReference{Kind:Pod,Namespace:kubevirt,Name:virt-handler-vhjp6,UID:11111111-2222-4333-8444-555555555555,APIVersion:v1,ResourceVersion:4242,FieldPath:,},Reason:Started,}",
             ),
             ("duration", r"Stopped user-runtime-dir@1000.service - done"),
         ],
@@ -2958,7 +2958,7 @@ mod tests {
     #[test]
     fn a_pod_prefix_renders_its_workload() {
         assert_eq!(
-            rendered_prefix("[pod/rook-ceph-rgw-s3-a-b69d45f98-dwxsc/rgw]"),
+            rendered_prefix("[pod/rook-ceph-rgw-s3-a-q89b28z26-jpkhr/rgw]"),
             "[pod/rook-ceph-rgw-s3-<SUFFIX>/rgw]"
         );
         assert_eq!(rendered_prefix("[pod/etcd/etcd]"), "[pod/etcd/etcd]");
@@ -2967,9 +2967,9 @@ mod tests {
     #[test]
     fn the_pod_prefix_hash_and_render_agree() {
         let cases = [
-            "[pod/llm-d-sim-67cb674c47-d6ms5/vllm-render]",
-            "[pod/llm-d-sim-67cb674c47-f86lm/vllm-render]",
-            "[pod/render-twin-5c9c5df548-dxqmk/vllm-render]",
+            "[pod/llm-d-sim-49lg298t25-s7qh9/vllm-render]",
+            "[pod/llm-d-sim-44nr848k56-f57kj/vllm-render]",
+            "[pod/render-twin-8l8m2hs926-rgndd/vllm-render]",
             "[pod/gitaly-0/gitaly]",
             "[pod/gitaly-1/gitaly]",
         ];
@@ -2985,16 +2985,16 @@ mod tests {
         }
 
         assert_eq!(
-            rendered_prefix("[pod/llm-d-sim-67cb674c47-d6ms5/vllm-render]"),
-            rendered_prefix("[pod/llm-d-sim-67cb674c47-f86lm/vllm-render]")
+            rendered_prefix("[pod/llm-d-sim-49lg298t25-s7qh9/vllm-render]"),
+            rendered_prefix("[pod/llm-d-sim-44nr848k56-f57kj/vllm-render]")
         );
         assert_ne!(
-            rendered_prefix("[pod/llm-d-sim-67cb674c47-d6ms5/vllm-render]"),
-            rendered_prefix("[pod/render-twin-5c9c5df548-dxqmk/vllm-render]")
+            rendered_prefix("[pod/llm-d-sim-49lg298t25-s7qh9/vllm-render]"),
+            rendered_prefix("[pod/render-twin-8l8m2hs926-rgndd/vllm-render]")
         );
         assert_ne!(
-            rendered_prefix("[pod/llm-d-sim-67cb674c47-d6ms5/vllm-render]"),
-            rendered_prefix("[pod/llm-d-sim-67cb674c47-d6ms5/other]")
+            rendered_prefix("[pod/llm-d-sim-49lg298t25-s7qh9/vllm-render]"),
+            rendered_prefix("[pod/llm-d-sim-49lg298t25-s7qh9/other]")
         );
     }
 
@@ -3009,8 +3009,8 @@ mod tests {
                 .to_string()
         };
 
-        let first = normalize("[pod/llm-d-sim-67cb674c47-d6ms5/vllm-render] GET /health");
-        let second = normalize("[pod/llm-d-sim-67cb674c47-f86lm/vllm-render] GET /health");
+        let first = normalize("[pod/llm-d-sim-49lg298t25-s7qh9/vllm-render] GET /health");
+        let second = normalize("[pod/llm-d-sim-44nr848k56-f57kj/vllm-render] GET /health");
         assert_eq!(first, second, "two replicas of one workload");
         assert!(first.contains("[pod/llm-d-sim-<SUFFIX>/vllm-render]"));
         assert!(
@@ -3018,10 +3018,10 @@ mod tests {
             "no <PATH> in the prefix: {first}"
         );
 
-        let third = normalize("[pod/render-twin-5c9c5df548-dxqmk/vllm-render] GET /health");
+        let third = normalize("[pod/render-twin-8l8m2hs926-rgndd/vllm-render] GET /health");
         assert_ne!(first, third, "another workload");
 
-        let fourth = normalize("[pod/llm-d-sim-67cb674c47-d6ms5/other] GET /health");
+        let fourth = normalize("[pod/llm-d-sim-49lg298t25-s7qh9/other] GET /health");
         assert_ne!(first, fourth, "same pod, different container");
     }
 
@@ -4399,17 +4399,17 @@ mod tests {
         assert_ne!(a.anchor, 0);
 
         let mount = normalize(
-            "Sep 14 06:58:42 oryx systemd[1]: var-lib-kubelet-pods-f27aee6d\\x2d4bc2\\x2d43f0\\x2d9be3\\x2d7a1b2c3d4e5f-volumes-kubernetes.io\\x7eprojected-kube\\x2dapi\\x2daccess\\x2dvmch5.mount: Deactivated successfully.",
+            "Sep 14 06:58:42 oryx systemd[1]: var-lib-kubelet-pods-a02dfd1d\\x2d4bc2\\x2d43f0\\x2d9be3\\x2d7a1b2c3d4e5f-volumes-kubernetes.io\\x7eprojected-kube\\x2dapi\\x2daccess\\x2dvmch5.mount: Deactivated successfully.",
         );
         assert_eq!(mount.anchor, 0, "mount units are not anchored");
 
         // `\x2d` is systemd's escaped hyphen: a uuid written that way is
         // still one id.
         let esc_a = normalize(
-            "Sep 14 06:58:42 oryx systemd[1]: run-rke2-f27aee6d\\x2d4bc2\\x2d43f0\\x2d9be3\\x2d7a1b2c3d4e5f.scope: Deactivated successfully.",
+            "Sep 14 06:58:42 oryx systemd[1]: run-rke2-a02dfd1d\\x2d4bc2\\x2d43f0\\x2d9be3\\x2d7a1b2c3d4e5f.scope: Deactivated successfully.",
         );
         let esc_b = normalize(
-            "Sep 14 06:58:43 oryx systemd[1]: run-rke2-01af48d9\\x2d3471\\x2d4acf\\x2d93aa\\x2d689c01b31dff.scope: Deactivated successfully.",
+            "Sep 14 06:58:43 oryx systemd[1]: run-rke2-92af71c1\\x2d1500\\x2d2dca\\x2d10ee\\x2d490a36e19eae.scope: Deactivated successfully.",
         );
         assert_eq!(esc_a.anchor, esc_b.anchor, "escaped uuid is one id run");
 
@@ -4572,10 +4572,10 @@ mod anchor_tests_2026_08_29 {
 
     #[test]
     fn the_kubectl_prefix_is_container_and_workload() {
-        let first = normalize("[pod/llm-d-sim-67cb674c47-d6ms5/vllm-render] GET /health");
-        let second = normalize("[pod/llm-d-sim-67cb674c47-f86lm/vllm-render] GET /health");
-        let third = normalize("[pod/render-twin-5c9c5df548-dxqmk/vllm-render] GET /health");
-        let fourth = normalize("[pod/llm-d-sim-67cb674c47-d6ms5/other] GET /health");
+        let first = normalize("[pod/llm-d-sim-49lg298t25-s7qh9/vllm-render] GET /health");
+        let second = normalize("[pod/llm-d-sim-44nr848k56-f57kj/vllm-render] GET /health");
+        let third = normalize("[pod/render-twin-8l8m2hs926-rgndd/vllm-render] GET /health");
+        let fourth = normalize("[pod/llm-d-sim-49lg298t25-s7qh9/other] GET /health");
         assert_eq!(first.anchor, second.anchor, "replicas of one workload");
         assert_ne!(
             first.anchor, third.anchor,
@@ -4604,10 +4604,10 @@ mod anchor_tests_2026_08_29 {
             "[pod/gitaly-<SUFFIX>/gitaly] x",
             "the ordinal strips"
         );
-        let osd0 = normalize("[pod/rook-ceph-osd-0-56d5fdf8f8-ltzv5/osd] x");
-        let osd1 = normalize("[pod/rook-ceph-osd-1-6bb486f64d-njdks/osd] x");
-        let mon_bp = normalize("[pod/rook-ceph-mon-bp-74f99bc8b4-v8d9g/mon] x");
-        let mon_cc = normalize("[pod/rook-ceph-mon-cc-69db7dc6fc-72pbb/mon] x");
+        let osd0 = normalize("[pod/rook-ceph-osd-0-45t9kzs5r6-fzfl2/osd] x");
+        let osd1 = normalize("[pod/rook-ceph-osd-1-5wq695m57t-jwsfc/osd] x");
+        let mon_bp = normalize("[pod/rook-ceph-mon-bp-64m55jr6m7-b4l6f/mon] x");
+        let mon_cc = normalize("[pod/rook-ceph-mon-cc-76sb5bl5kp-66cnt/mon] x");
         assert_eq!(
             osd0.anchor, osd1.anchor,
             "the same daemon on another instance"
@@ -4757,10 +4757,10 @@ mod program_anchor_2026_08_29 {
         assert_ne!(sudo.anchor, sshd.anchor);
         assert_eq!(sudo.anchor, sudo2.anchor);
         let runc = normalize(
-            r#"[pod/tetragon-fbkw6/export-stdout] {"process_exec":{"process":{"exec_id":"Z2Y2M2I6MjI3MDk3MjQ5MzY5NDM3ODoyMTYwMDUz", "pid":2160053, "binary":"/var/lib/rancher/rke2/bin/runc", "arguments":"exec"}}}"#,
+            r#"[pod/tetragon-xmmx7/export-stdout] {"process_exec":{"process":{"exec_id":"Z2Y2M2I6MjI3MDk3MjQ5MzY5NDM3ODoyMTYwMDUz", "pid":2160053, "binary":"/var/lib/rancher/rke2/bin/runc", "arguments":"exec"}}}"#,
         );
         let redis = normalize(
-            r#"[pod/tetragon-fbkw6/export-stdout] {"process_exec":{"process":{"exec_id":"Z2Y2M2I6MjI3MDk3MjcwNTgxMDUzNzoyMTYwMDkx", "pid":2160091, "binary":"/usr/bin/redis-cli", "arguments":"ping"}}}"#,
+            r#"[pod/tetragon-xmmx7/export-stdout] {"process_exec":{"process":{"exec_id":"Z2Y2M2I6MjI3MDk3MjcwNTgxMDUzNzoyMTYwMDkx", "pid":2160091, "binary":"/usr/bin/redis-cli", "arguments":"ping"}}}"#,
         );
         assert_ne!(runc.anchor, redis.anchor);
         assert!(

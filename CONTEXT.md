@@ -120,7 +120,7 @@ every mode and every thread count holds every group to the end of the run.
 
 That was not a theoretical gap. `lessence-940` emitted a recurring event as
 several records with its count split across them — 210 duplicated templates in
-2,214 on the distilled epyc journal — and the gate said `golden: 80 corpora, 0
+2,214 on the distilled 7-day journal — and the gate said `golden: 80 corpora, 0
 changed` both while the defect was live and after it was fixed. It could
 neither catch it nor confirm the repair; a hand-written reproduction had to do
 both.
@@ -134,7 +134,7 @@ exactly** and a new disagreement there is a FAIL: that is the shape of
 `lessence-940`. A corpus that already disagrees on the baseline has its count
 printed for reading, not judged, because any normalization change moves it by
 a few rows either way. The history of that count is the history of the
-streaming path: the `lessence-682` merge took the epyc journal from 516 to
+streaming path: the `lessence-682` merge took the 7-day journal from 516 to
 481, and `lessence-3ck` — indexed similarity matching against retained
 founders in their original order — took the three journal corpora (481, 142,
 43) to zero. The retained-founder machinery was removed with eviction on

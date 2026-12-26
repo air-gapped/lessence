@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Everything committed here is published. This refuses the three things
+# Everything committed here is published. This refuses the four things
 # that must stay private, before they are committed:
 #
 #   1. a security working document, by file name;
@@ -9,11 +9,16 @@
 #      in a commit message; the pre-commit hook already reads staged files
 #      against that list. And a string from the local, untracked
 #      `.private-names` (where private notes live) on any added line or in
-#      a commit message.
+#      a commit message;
+#   4. a word of the local word list, a MAC address or a private IPv4 address
+#      that is not a textbook one, on an added line or in a commit message
+#      (scripts/private-strings.py says which made-up addresses pass).
 #
 #   scripts/check-public-text.sh --staged          what `git commit` would publish
 #   scripts/check-public-text.sh --message FILE    a commit message
 #   scripts/check-public-text.sh --commit REV      one existing commit
+#   scripts/check-public-text.sh --addresses BASE HEAD  the addresses alone, in
+#                                                  each commit between the two; needs no local list (CI)
 #   scripts/check-public-text.sh --outgoing [REMOTE]  every commit a push
 #                                                  would send (pre-push hook stdin)
 #
@@ -25,6 +30,9 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
+
+# A user's colour settings would put escape codes into the diffs read here.
+git() { command git -c color.ui=false -c color.diff=false "$@"; }
 
 # The two lists are untracked, so a linked worktree does not have them: they
 # are read from the main checkout, wherever this runs.
@@ -112,6 +120,16 @@ check_added_private_names() {
     added_lines | cut -f2- | grep -cFf <(printf '%s\n' "$patterns") || true
 }
 
+# stdin: text. $1 says where it stands, $2 is the mode of
+# scripts/private-strings.py. A list that is missing ends the script there.
+check_own_strings() {
+    local found
+    found=$(python3 "$ROOT/scripts/private-strings.py" "$2")
+    if [ "$found" -gt 0 ]; then
+        complain "$1: $found line(s) hold a private word, a MAC address or a private IP address; put a made-up one there (scripts/private-strings.py lists which pass)"
+    fi
+}
+
 # $1: the message; $2: "scissors" drops what follows git's scissors line,
 # which git never commits. Every other line, "#" lines included, is read:
 # whether git drops them depends on how the commit was made.
@@ -125,6 +143,7 @@ check_message() {
     if [ -n "$word" ]; then
         complain "the commit message contains \"$word\"; describe the fix, not the hole"
     fi
+    check_own_strings "the commit message" --added <<< "$text"
     local list
     for list in "${LISTS[@]}"; do
         [ -f "$list" ] || continue
@@ -168,10 +187,16 @@ case "${1:-}" in
             BEADS_OLD="HEAD:.beads/issues.jsonl" BEADS_NEW=":.beads/issues.jsonl"
         fi
         check_names < <(git diff --cached --name-only --diff-filter=ACMRT)
-        added=$(git diff --cached -U0 --diff-filter=ACMRT | check_added_prose)
+        check_own_strings "a file name" --added < <(git diff --cached --name-only --diff-filter=ACMRT)
+        added=$(git diff --cached -U0 --text --no-ext-diff --no-textconv --diff-filter=ACMRT | check_added_prose)
         complaints=$((complaints + added))
-        report_private_names "$(git diff --cached -U0 --diff-filter=ACMRT | check_added_private_names)"
+        report_private_names "$(git diff --cached -U0 --text --no-ext-diff --no-textconv --diff-filter=ACMRT | check_added_private_names)"
+        check_own_strings "added" --added < <(git diff --cached -U0 --text --no-ext-diff --no-textconv --diff-filter=ACMRT | added_lines | cut -f2-)
         check_staged_blobs
+        while IFS= read -r -d '' path; do
+            [ "$path" = .beads/issues.jsonl ] && continue
+            check_own_strings "staged $path" --count < <(git cat-file blob ":$path")
+        done < <(git diff --cached --name-only -z --diff-filter=ACMRT)
         ;;
     --message)
         check_message "$(cat "$2")" scissors
@@ -179,25 +204,47 @@ case "${1:-}" in
     --outgoing)
         # stdin: the lines git gives a pre-push hook; $2: the destination
         # remote's name.
-        for rev in $("$ROOT/scripts/outgoing-commits.sh" "${2:-}"); do
+        refs=$(cat)
+        if ! outgoing=$(printf '%s\n' "$refs" | "$ROOT/scripts/outgoing-commits.sh" "${2:-}"); then
+            echo "check-public-text: STOPPED. The outgoing commits cannot be listed; fetch from the remote first" >&2
+            exit 2
+        fi
+        check_own_strings "a branch or tag name" --added <<< "$refs"
+        while read -r _ sha _ _; do
+            if [ "$(git cat-file -t "$sha" 2>/dev/null || true)" = tag ]; then
+                check_own_strings "a tag message" --added < <(git cat-file tag "$sha" | sed '1,/^$/d')
+            fi
+        done <<< "$refs"
+        for rev in $outgoing; do
             if ! "$0" --commit "$rev"; then
                 complain "commit $(git log -1 --format='%h %s' "$rev" | cut -c1-70) must not be pushed"
             fi
         done
         ;;
     --commit)
+        git rev-parse --verify --quiet "$2^{commit}" > /dev/null || { echo "check-public-text: no commit $2" >&2; exit 2; }
         # A merge is read against each parent; its issue export against the first.
         if git show --format= --name-only "$2" -- .beads/issues.jsonl | grep -q .; then
             BEADS_OLD="$2^:.beads/issues.jsonl" BEADS_NEW="$2:.beads/issues.jsonl"
         fi
         check_names < <(git show --format= --diff-merges=separate --name-only --diff-filter=ACMRT "$2")
-        added=$(git show --format= --diff-merges=separate -U0 --diff-filter=ACMRT "$2" | check_added_prose)
+        check_own_strings "a file name" --added < <(git show --format= --diff-merges=separate --name-only --diff-filter=ACMRT "$2")
+        added=$(git show --format= --diff-merges=separate -U0 --text --no-ext-diff --no-textconv --diff-filter=ACMRT "$2" | check_added_prose)
         complaints=$((complaints + added))
-        report_private_names "$(git show --format= --diff-merges=separate -U0 --diff-filter=ACMRT "$2" | check_added_private_names)"
+        report_private_names "$(git show --format= --diff-merges=separate -U0 --text --no-ext-diff --no-textconv --diff-filter=ACMRT "$2" | check_added_private_names)"
+        check_own_strings "added" --added < <(git show --format= --diff-merges=separate -U0 --text --no-ext-diff --no-textconv --diff-filter=ACMRT "$2" | added_lines | cut -f2-)
         check_message "$(git show -s --format=%B "$2")"
         ;;
+    --addresses)
+        between=$(git rev-list "$2..$3")
+        for rev in $between; do
+            short=$(git log -1 --format=%h "$rev")
+            check_own_strings "commit $short adds" --kinds < <(git show --format= --diff-merges=separate -U0 --text --no-ext-diff --no-textconv --diff-filter=ACMRT "$rev" | awk '/^diff /{h=0} /^@@/{h=1;next} h&&/^\+/{print substr($0,2)}')
+            check_own_strings "the message of commit $short" --kinds < <(git show -s --format=%B "$rev")
+        done
+        ;;
     *)
-        echo "usage: $0 --staged | --message FILE | --commit REV | --outgoing [REMOTE]" >&2
+        echo "usage: $0 --addresses BASE HEAD | --staged | --message FILE | --commit REV | --outgoing [REMOTE]" >&2
         exit 2
         ;;
 esac

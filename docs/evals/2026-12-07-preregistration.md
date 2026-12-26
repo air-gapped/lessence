@@ -32,7 +32,7 @@ Primary comparison: **L vs R**. Secondary: L0 vs R, L vs L0 (did this branch's c
 ## 3. Logs
 
 - **Dev set** (iteration allowed, results reported only as dev): the four logs of the 2026-12-06 test
-  (epyc journal, rook-ceph, harbor, vllm; their 4-question banks) and three failed public CI jobs
+  (7-day journal, rook-ceph, harbor, vllm; their 4-question banks) and three failed public CI jobs
   (rust-lang/rust, nodejs/node, pytorch/pytorch) with 8-question banks.
 - **Held-out test set**: 10 logs (at least 8 must be usable), fetched by a separate agent: 3 failed GitHub
   Actions jobs from public projects not in the dev set, 3 Loghub-2.0 full logs (systems not used in

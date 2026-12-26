@@ -239,9 +239,12 @@ pt_git init -q -b main
 mkdir -p "$pt_dir/scripts"
 cp "$public_text_script" "$pt_dir/scripts/check-public-text.sh"
 cp "$ROOT/scripts/outgoing-commits.sh" "$pt_dir/scripts/outgoing-commits.sh"
+cp "$ROOT/scripts/private-strings.py" "$ROOT/scripts/script_limits.py" "$ROOT/scripts/beads-added-text.py" "$pt_dir/scripts/"
+export SCRUB_FORBID="$pt_dir/.words"
+printf 'oakhost' > "$pt_dir/.words"
 printf 'placeholder-name-q7\n' > "$pt_dir/.private-names"
 printf 'listed-host-q7\n' > "$pt_dir/.blocklist"
-printf '/.private-names\n/.blocklist\n/scripts/\n' > "$pt_dir/.git/info/exclude"
+printf '/.private-names\n/.blocklist\n/.private-values\n/.words*\n/scripts/\n' > "$pt_dir/.git/info/exclude"
 echo base > "$pt_dir/base.txt"; pt_git add base.txt; pt_git commit -qm base
 public_text_case() { # name expect(pass|fail) args...
     local name="$1" expect="$2" got; shift 2
@@ -286,6 +289,85 @@ public_text_case "what follows the scissors line is not read" pass --message "$p
 pt_git commit -q --allow-empty --cleanup=verbatim -F "$pt_dir/msg"
 public_text_case "a # line of a committed message is read" fail --commit HEAD
 pt_git reset -q --hard HEAD~1
+
+echo plain > "$pt_dir/own.txt"; pt_git add own.txt
+mv "$pt_dir/.words" "$pt_dir/.words-away"
+public_text_case "without the word list nothing is committed" fail --staged
+cases=$((cases + 1))
+said=$(cd "$pt_dir" && scripts/check-public-text.sh --staged 2>&1) || true
+case "$said" in
+    *"STOPPED. The word list is missing"*) ;;
+    *) echo "hooks selftest: FAIL check-public-text should say that the word list is missing" >&2; exit 1 ;;
+esac
+pt_git config lessence.noWordList true
+public_text_case "a machine that declared it has no private words can commit" pass --staged
+pt_git config --unset lessence.noWordList
+mv "$pt_dir/.words-away" "$pt_dir/.words"
+printf '192.168.1.77\n' > "$pt_dir/.private-values"
+own_case() { # line expect
+    printf '%s\n' "$1" > "$pt_dir/own.txt"; pt_git add own.txt
+    public_text_case "own strings: $1" "$2" --staged
+}
+own_case "peer oakhost up" fail
+own_case "peer oakhosts up" fail
+own_case "peer ash up" pass
+own_case "dial 10.""9.8.7:443" fail
+own_case "dial 172.""20.3.4" fail
+own_case "dial 192.168.1.77" fail
+own_case "dial 192.168.1.78 or 10.0.0.12" pass
+own_case "dial 192.0.2.17, 198.51.100.4, 203.0.113.9 or 2001:db8::7" pass
+own_case "version 10.""9.8.7.6 and 8.8.8.8" pass
+own_case "mac 3c:7c:3f"":1e:0a:42 seen" fail
+own_case "mac 3C-7C-3F""-1E-0A-42 seen" fail
+own_case "mac 3c7c.3f1e"".0a42 seen" fail
+own_case "mac 00:00:5e:00:53:1f seen" pass
+own_case "span 12:34:56 to 12:35:01" pass
+printf 'ash\n' > "$pt_dir/own.txt"; pt_git add own.txt
+for private in "dial 10.""9.8.7" "mac 3c:7c:3f"":1e:0a:42" "peer oakhost"; do
+    printf '%s\n' "$private" > "$pt_dir/msg3"
+    public_text_case "in a message: $private" fail --message "$pt_dir/msg3"
+    printf '%s\n' "$private" > "$pt_dir/own.txt"; pt_git add own.txt; pt_git commit -qm own
+    public_text_case "at the push: $private" fail --commit HEAD
+    printf 'peer ash\n' > "$pt_dir/own.txt"; pt_git add own.txt
+    public_text_case "a commit that takes it out: $private" pass --staged
+    if [ "$private" != "peer oakhost" ]; then
+        public_text_case "in CI, without a list: $private" fail --addresses HEAD~1 HEAD
+    fi
+    pt_git reset -q --hard HEAD~1
+done
+rm "$pt_dir/.private-values"
+own_case "peer OAKHOST up" fail
+own_case "at fd12"":3456:789a::1" fail
+own_case "at fe80::3e7c:3f""ff:fe1e:a42" fail
+own_case "at fe80::1 or 2001:db8:0:1::5" pass
+own_case $'peer oak\e[31mhost up' fail
+printf 'peer oakhost up\n' | iconv -t UTF-16 > "$pt_dir/own.txt"; pt_git add own.txt
+public_text_case "a word in UTF-16 text" fail --staged
+printf 'peer oakhost\0up\n' > "$pt_dir/own.txt"; pt_git add own.txt; pt_git commit -qm binary
+public_text_case "a word in a binary file at the push" fail --commit HEAD
+pt_git reset -q --hard HEAD~1
+echo x > "$pt_dir/oakhost.txt"; pt_git add oakhost.txt
+public_text_case "a word in a file name" fail --staged
+pt_git rm -q --cached oakhost.txt; rm "$pt_dir/oakhost.txt"
+printf 'peer oakhost\n' > "$pt_dir/own.txt"; pt_git add own.txt
+pt_git config color.ui always
+public_text_case "with colours always on, at the commit" fail --staged
+pt_git commit -qm own
+public_text_case "with colours always on, at the push" fail --commit HEAD
+pt_git config --unset color.ui
+pt_git reset -q --hard HEAD~1
+push_case() { # name expect ref sha remote-sha
+    printf '%s %s refs/heads/x %s\n' "$3" "$4" "$5" > "$pt_dir/push2"
+    pt_stdin="$pt_dir/push2" public_text_case "$1" "$2" --outgoing public
+}
+pt_head=$(pt_git rev-parse HEAD)
+push_case "nothing new" pass refs/heads/x "$pt_head" "$pt_head"
+push_case "a remote tip this clone does not have" fail refs/heads/x "$pt_head" 1234567812345678123456781234567812345678
+push_case "a word in a branch name" fail refs/heads/oakhost "$pt_head" "$pt_head"
+pt_git tag -a t1 -m "seen on oakhost"
+push_case "a word in a tag message" fail refs/tags/t1 "$(pt_git rev-parse t1)" "$pt_head"
+pt_git tag -d t1 > /dev/null
+public_text_case "a commit that does not exist" fail --commit 1234567812345678123456781234567812345678
 
 pt_git checkout -qb side
 printf 'placeholder-name-q7\n' > "$pt_dir/side.txt"; pt_git add side.txt; pt_git commit -qm side

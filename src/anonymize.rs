@@ -1434,7 +1434,7 @@ mod tests {
     #[test]
     fn uuid_stays_a_uuid_and_ulid_stays_a_ulid() {
         let mut a = anon();
-        let uuid = a.draw_uuid("9c0e2dfe-6623-4cad-bc68-c9bc9bf2f9cc");
+        let uuid = a.draw_uuid("9d8a4ecd-6966-4fec-ba09-a9bf8ad1a8ff");
         assert_eq!(uuid.len(), 36);
         assert_eq!(
             uuid.split('-').map(str::len).collect::<Vec<_>>(),
@@ -1443,7 +1443,7 @@ mod tests {
         assert!(uuid.chars().all(|c| c == '-' || c.is_ascii_hexdigit()));
         assert!(uuid.starts_with(|c: char| c.is_ascii_hexdigit()));
         assert_eq!(&uuid[14..15], "4", "the version nibble is the kind");
-        assert_ne!(uuid, "9c0e2dfe-6623-4cad-bc68-c9bc9bf2f9cc");
+        assert_ne!(uuid, "9d8a4ecd-6966-4fec-ba09-a9bf8ad1a8ff");
 
         let ulid = a.draw_ulid("01K5H2M4N6P8Q0R2S4T6V8W0X2");
         assert_eq!(ulid.len(), 26);
@@ -1493,7 +1493,7 @@ mod tests {
     #[test]
     fn k8s_suffix_keeps_alphabet_length_and_digit_positions_and_leaves_the_words() {
         let mut a = anon();
-        let out = a.draw_k8s("pushprox-kube-proxy-client-9djm4");
+        let out = a.draw_k8s("pushprox-kube-proxy-client-9btb9");
         assert!(
             out.starts_with("pushprox-kube-proxy-client-"),
             "component words stay: {out}"
@@ -1513,7 +1513,7 @@ mod tests {
                 "position {i}: a digit of {orig} stays a digit and a letter a letter -> {suffix}"
             );
         }
-        assert_ne!(out, "pushprox-kube-proxy-client-9djm4");
+        assert_ne!(out, "pushprox-kube-proxy-client-9btb9");
     }
 
     #[test]

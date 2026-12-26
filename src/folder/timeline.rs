@@ -1392,8 +1392,8 @@ mod tests {
     #[test]
     fn a_source_prefix_is_the_kubectl_pod_and_container_bracket() {
         assert_eq!(
-            source_prefix("[pod/rook-ceph-osd-1-6bb486f64d-njdks/osd] debug x"),
-            Some("[pod/rook-ceph-osd-1-6bb486f64d-njdks/osd]")
+            source_prefix("[pod/rook-ceph-osd-1-5wq695m57t-jwsfc/osd] debug x"),
+            Some("[pod/rook-ceph-osd-1-5wq695m57t-jwsfc/osd]")
         );
         assert_eq!(source_prefix("[pod/etcd/etcd] up"), Some("[pod/etcd/etcd]"));
         assert_eq!(source_prefix("[pod/only-a-name] up"), None);

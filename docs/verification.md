@@ -247,7 +247,17 @@ test by accident and `make release-check` always runs all of them.
   added line of Markdown or of the issue export that describes a weakness,
   on a commit message that does, and on an added line or message holding a
   string from the local, untracked `.private-names` or `.blocklist`, both
-  read from the main checkout so a linked worktree uses them too.
+  read from the main checkout so a linked worktree uses them too. It also
+  refuses a word of the local word list `scripts/distill.sh` uses, a MAC
+  address and a private IPv4 address; `scripts/private-strings.py` lists the
+  made-up addresses that pass. Without the word list it stops and says so.
+  `.private-values` holds the addresses of our own logs
+  (`scripts/private-strings.py --make` after a log is added); they are
+  refused also in a textbook range and in any staged file.
+- GitHub's `addresses` job runs `scripts/check-public-text.sh --addresses`
+  on the commits of each push and pull request: it finds an address from a
+  commit made without the hooks, after it is public. Private words are
+  checked only on a machine that has the list.
 - `pre-push`: `scripts/check-public-text.sh --outgoing` runs the same
   checks on every commit the push would send, then `make ci`.
 
