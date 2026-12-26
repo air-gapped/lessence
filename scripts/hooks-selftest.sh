@@ -321,6 +321,11 @@ own_case "mac 3c:7c:3f"":1e:0a:42 seen" fail
 own_case "mac 3C-7C-3F""-1E-0A-42 seen" fail
 own_case "mac 3c7c.3f1e"".0a42 seen" fail
 own_case "mac 00:00:5e:00:53:1f seen" pass
+own_case "3c:7c:3f"":1e:0a:42: Host unreachable" fail
+own_case "from mac:3c:7c:3f"":1e:0a:42" fail
+own_case "MAC=00:00:5e:00:53:01:3c:7c:3f"":1e:0a:43:08:00" fail
+own_case "MAC=00:00:5e:00:53:01:00:00:5e:00:53:02:08:00" pass
+own_case "key 3c:7c:3f"":1e:0a:42:9d:11:5b:c0" pass
 own_case "span 12:34:56 to 12:35:01" pass
 printf 'ash\n' > "$pt_dir/own.txt"; pt_git add own.txt
 for private in "dial 10.""9.8.7" "mac 3c:7c:3f"":1e:0a:42" "peer oakhost"; do
@@ -338,6 +343,7 @@ done
 rm "$pt_dir/.private-values"
 own_case "peer OAKHOST up" fail
 own_case "at fd12"":3456:789a::1" fail
+own_case "listen fd12""::1" fail
 own_case "at fe80::3e7c:3f""ff:fe1e:a42" fail
 own_case "at fe80::1 or 2001:db8:0:1::5" pass
 own_case $'peer oak\e[31mhost up' fail
@@ -348,7 +354,17 @@ public_text_case "a word in a binary file at the push" fail --commit HEAD
 pt_git reset -q --hard HEAD~1
 echo x > "$pt_dir/oakhost.txt"; pt_git add oakhost.txt
 public_text_case "a word in a file name" fail --staged
+pt_git commit -qm name
+public_text_case "a word in a file name at the push" fail --commit HEAD
+pt_git reset -q --hard HEAD~1; echo x > "$pt_dir/oakhost.txt"; pt_git add oakhost.txt
 pt_git rm -q --cached oakhost.txt; rm "$pt_dir/oakhost.txt"
+printf 'oakhöst' > "$pt_dir/.words"; echo x > "$pt_dir/oakhöst.txt"; pt_git add "oakhöst.txt"
+public_text_case "a word with other letters in a file name" fail --staged
+pt_git rm -q --cached "oakhöst.txt"; rm "$pt_dir/oakhöst.txt"
+printf 'peer ash\n' > "$pt_dir/own.txt"; pt_git add own.txt
+printf 'oakhost\nelmhost\n' > "$pt_dir/.words"
+public_text_case "a word list that would match nothing" fail --staged
+printf 'oakhost' > "$pt_dir/.words"
 printf 'peer oakhost\n' > "$pt_dir/own.txt"; pt_git add own.txt
 pt_git config color.ui always
 public_text_case "with colours always on, at the commit" fail --staged
@@ -366,7 +382,11 @@ push_case "a remote tip this clone does not have" fail refs/heads/x "$pt_head" 1
 push_case "a word in a branch name" fail refs/heads/oakhost "$pt_head" "$pt_head"
 pt_git tag -a t1 -m "seen on oakhost"
 push_case "a word in a tag message" fail refs/tags/t1 "$(pt_git rev-parse t1)" "$pt_head"
-pt_git tag -d t1 > /dev/null
+pt_git -c advice.nestedTag=false tag -a t2 -m elm t1
+push_case "a word in a tag of a tag" fail refs/tags/t2 "$(pt_git rev-parse t2)" "$pt_head"
+pt_git tag -d t1 t2 > /dev/null
+printf '(delete) %040d refs/heads/oakhost %s\n' 0 "$pt_head" > "$pt_dir/push2"
+pt_stdin="$pt_dir/push2" public_text_case "taking away a branch with a word in its name" pass --outgoing public
 public_text_case "a commit that does not exist" fail --commit 1234567812345678123456781234567812345678
 
 pt_git checkout -qb side
@@ -375,6 +395,11 @@ pt_git checkout -q main
 echo other > "$pt_dir/main.txt"; pt_git add main.txt; pt_git commit -qm main
 pt_git merge -q --no-ff -m merge side
 public_text_case "a merge is read against each parent" fail --commit HEAD
+pt_git reset -q --hard HEAD~1; pt_git branch -qD side
+pt_git checkout -qb side; echo y > "$pt_dir/side.txt"; pt_git add side.txt; pt_git commit -qm side
+pt_git checkout -q main; pt_git merge -q --no-ff --no-commit side > /dev/null
+printf 'peer oakhost\n' >> "$pt_dir/base.txt"; pt_git add base.txt; pt_git commit -qm merge
+public_text_case "a word written in the merge itself" fail --commit HEAD
 pt_git reset -q --hard HEAD~1; pt_git branch -qD side
 
 printf 'placeholder-name-q7\n' > "$pt_dir/far.txt"; pt_git add far.txt; pt_git commit -qm far

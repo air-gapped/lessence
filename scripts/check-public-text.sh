@@ -33,7 +33,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 [ "${PUBLIC_TEXT_HERE:-}" = 1 ] || cd "$ROOT"
 
 # A user's colour settings would put escape codes into the diffs read here.
-git() { command git -c color.ui=false -c color.diff=false "$@"; }
+git() { command git -c color.ui=false -c color.diff=false -c core.quotePath=false -c diff.mnemonicPrefix=false -c diff.noprefix=false "$@"; }
 
 # The two lists are untracked, so a linked worktree does not have them: they
 # are read from the main checkout, wherever this runs.
@@ -210,11 +210,14 @@ case "${1:-}" in
             echo "check-public-text: STOPPED. The outgoing commits cannot be listed; fetch from the remote first" >&2
             exit 2
         fi
+        # Taking a branch or tag away publishes nothing.
+        refs=$(grep -v '^(delete) ' <<< "$refs" || true)
         check_own_strings "a branch or tag name" --added <<< "$refs"
         while read -r _ sha _ _; do
-            if [ "$(git cat-file -t "$sha" 2>/dev/null || true)" = tag ]; then
+            while [ "$(git cat-file -t "$sha" 2>/dev/null || true)" = tag ]; do
                 check_own_strings "a tag message" --added < <(git cat-file tag "$sha" | sed '1,/^$/d')
-            fi
+                sha=$(git cat-file tag "$sha" | sed -n '1s/^object //p')
+            done
         done <<< "$refs"
         for rev in $outgoing; do
             if ! "$0" --commit "$rev"; then

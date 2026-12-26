@@ -32,8 +32,11 @@ from pathlib import Path
 
 import script_limits  # noqa: F401  memory ceiling for scripts that start commands
 
-MAC = re.compile(r'(?i)(?<![0-9a-z:-])(?:[0-9a-f]{2}(?::[0-9a-f]{2}){5}|[0-9a-f]{2}(?:-[0-9a-f]{2}){5}'
+MAC = re.compile(r'(?i)(?<![0-9a-z:-])(?:[0-9a-f]{2}(?:-[0-9a-f]{2}){5}'
                  r'|[0-9a-f]{4}(?:\.[0-9a-f]{4}){2})(?![0-9a-z:-])')
+# Pairs joined by colons: six are an address, fourteen a firewall's MAC= field
+# (two addresses and a type), other lengths a fingerprint or a clock.
+COLON_PAIRS = re.compile(r'(?i)(?<![0-9a-z])[0-9a-f]{2}(?::[0-9a-f]{2})+(?![0-9a-z])')
 IPV4 = re.compile(r'(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)')
 PUBLIC_LOGS = {
     'openssh_brute_force', 'apache_error_production', 'linux_auth_secure',
@@ -48,7 +51,7 @@ TEXTBOOK_NETS = ('10.0.0.', '192.168.0.', '192.168.1.', '172.17.0.', '255.')
 TEXTBOOK_MACS = re.compile(r'00005e0053..|aabbccddeeff|001122334455|0123456789ab|deadbeef....|(.)\1{11}')
 SGR = re.compile(r'\x1b\[[0-9;:]*[A-Za-z]')
 # IPv6: a unique local prefix, or an interface id made from a MAC.
-UNIQUE_LOCAL = re.compile(r'(?i)(?<![0-9a-z:.])(?:f[cd][0-9a-f]{2}:[0-9a-f]{1,4}:'
+UNIQUE_LOCAL = re.compile(r'(?i)(?<![0-9a-z:.])(?:f[cd][0-9a-f]{2}:(?:[0-9a-f]{1,4}:|:(?=[0-9a-f]))'
                           r'|[0-9a-f:]+:[0-9a-f]{0,2}ff:fe)[0-9a-f:]+')
 PRIVATE_NETS = [ipaddress.ip_network(n) for n in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')]
 
@@ -59,8 +62,15 @@ def main_checkout():
     return Path(git).parent
 
 
+def macs(text):
+    yield from MAC.findall(text)
+    for run in COLON_PAIRS.findall(text):
+        if len(run) in (17, 41):
+            yield from (run[i:i + 17] for i in range(0, len(run) - 5, 18))
+
+
 def addresses(text):
-    for value in set(MAC.findall(text)):
+    for value in set(macs(text)):
         yield value.lower()
     for value in set(IPV4.findall(text)):
         try:
@@ -80,7 +90,7 @@ def plain(data):
 def private_kind(text):
     if UNIQUE_LOCAL.search(text):
         return True
-    for value in MAC.findall(text):
+    for value in macs(text):
         if not TEXTBOOK_MACS.fullmatch(re.sub('[^0-9a-f]', '', value.lower())):
             return True
     for value in IPV4.findall(text):
@@ -112,8 +122,13 @@ def word_list():
     path = Path(os.environ.get('SCRUB_FORBID')
                 or Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config')
                 / 'lessence' / 'scrub-forbid.txt')
-    if path.is_file() and path.read_text().strip():
-        return re.compile(path.read_text().strip(), re.IGNORECASE)
+    listed = path.read_text().strip() if path.is_file() else ''
+    if '\n' in listed or '[[:' in listed or '\\<' in listed:
+        print('check-public-text: STOPPED. The word list must be one expression on one line, '
+              f'without [[:class:]] or \\<, or it matches nothing: {path}', file=sys.stderr)
+        sys.exit(3)
+    if listed:
+        return re.compile(listed, re.IGNORECASE)
     if subprocess.run(['git', 'config', '--bool', 'lessence.noWordList'],
                       capture_output=True, text=True).stdout.strip() == 'true':
         return re.compile(r'(?!)')
