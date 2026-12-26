@@ -2258,10 +2258,6 @@ impl PatternFolder {
             let mut arriving = ArrivingUnits::default();
             let mut line_objects = None;
             let threshold = self.config.threshold;
-            if !self.candidates.engaged() && self.buffer.len() >= candidates::GROUPS_BEFORE_INDEXING
-            {
-                self.candidates.engage(&self.buffer);
-            }
             let candidates =
                 self.candidates
                     .for_buffer(&self.buffer, &normalized_line, threshold, || {

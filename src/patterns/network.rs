@@ -492,10 +492,7 @@ impl NetworkDetector {
             let close = &caps[2];
             if let Some(&mark) = close.as_bytes().first()
                 && !(Self::wraps_host(&result[..whole.start()], mark)
-                    && Self::is_fqdn_candidate(hostname)
-                    && DOTTED_NAME_REGEX
-                        .find(hostname)
-                        .is_some_and(|m| m.as_str() == hostname))
+                    && Self::is_dotted_port_name(hostname))
             {
                 return whole.as_str().to_string();
             }
@@ -538,6 +535,14 @@ impl NetworkDetector {
         super::is_source_file_name(name)
     }
 
+    pub(crate) fn is_dotted_port_name(name: &str) -> bool {
+        Self::is_fqdn_candidate(name)
+            && !Self::is_source_file(name)
+            && DOTTED_NAME_REGEX
+                .find(name)
+                .is_some_and(|m| m.as_str() == name)
+    }
+
     pub fn dns_shaped_names(text: &str) -> Vec<&str> {
         Self::dns_shaped_spans(text)
             .into_iter()
@@ -563,7 +568,8 @@ impl NetworkDetector {
                 Self::is_fqdn_candidate(name)
                     && Self::fqdn_stands_alone(text, m)
                     && !Self::is_source_file(name)
-                    && Self::is_scrub_worthy_name(name)
+                    && (Self::is_scrub_worthy_name(name)
+                        || Self::has_port_after(text, m.start(), m.end()))
             })
             .map(|m| (m.start(), m.end()))
             .collect()
@@ -588,17 +594,14 @@ impl NetworkDetector {
         })
     }
 
-    fn has_port_after(line: &str, m: &regex::Match) -> bool {
-        let rest = &line.as_bytes()[m.end()..];
-        let port = match rest {
-            [b':', b'0'..=b'9', ..] => true,
-            [b':', ..] => rest.starts_with(b":<PORT>"),
-            [close, b':', tail @ ..] if tail.starts_with(b"<PORT>") => {
-                Self::wraps_host(&line[..m.start()], *close)
-            }
-            _ => false,
+    pub(crate) fn has_port_after(line: &str, start: usize, end: usize) -> bool {
+        let rest = &line.as_bytes()[end..];
+        let tail = match rest {
+            [b':', tail @ ..] => tail,
+            [close, b':', tail @ ..] if Self::wraps_host(&line[..start], *close) => tail,
+            _ => return false,
         };
-        port && !Self::is_source_file(m.as_str())
+        tail.first().is_some_and(u8::is_ascii_digit) || tail.starts_with(b"<PORT>")
     }
 
     fn has_scheme_before(haystack: &str, m: &regex::Match) -> bool {
@@ -636,7 +639,6 @@ impl NetworkDetector {
 
     fn fqdn_has_endpoint_evidence(haystack: &str, m: &regex::Match) -> bool {
         Self::has_dns_only_suffix(m.as_str())
-            || Self::has_port_after(haystack, m)
             || Self::has_scheme_before(haystack, m)
             || Self::in_syslog_host_slot(haystack, m)
             || Self::is_value_of_a_host_key(haystack, m)
@@ -978,7 +980,14 @@ mod tests {
             ("dial [aa:bb:cc:dd:ee:ff::]:443 ok", "dial [<IP>]:<PORT> ok"),
             ("ping fe80::1%eth0.100 ok", "ping <IP> ok"),
             ("dial localhost:65536 ok", "dial localhost:65536 ok"),
-            ("connect example.com:443 ok", "connect <FQDN>:<PORT> ok"),
+            (
+                "connect example.com:443 ok",
+                "connect example.com:<PORT> ok",
+            ),
+            ("GET cache.internal:6379", "GET <FQDN>:<PORT>"),
+            ("host=web1.shop:443", "host=<FQDN>:<PORT>"),
+            ("main.go:123", "main.go:123"),
+            (r#"{"jobs.failed":12}"#, r#"{"jobs.failed":12}"#),
             ("dial db.LOCAL ok", "dial <FQDN> ok"),
         ] {
             let (r, tokens) = NetworkDetector::detect_and_replace(line, true, true, true);
@@ -1221,16 +1230,11 @@ mod tests {
     }
 
     #[test]
-    fn a_name_before_a_port_is_a_host() {
+    fn a_port_alone_does_not_identify_a_host() {
         let (r, tokens) =
             NetworkDetector::detect_and_replace("connect example.com:443 ok", false, false, true);
-        assert_eq!(r, "connect <FQDN>:443 ok");
-        assert!(
-            tokens
-                .iter()
-                .any(|t| matches!(t, Token::Fqdn(s) if s == "example.com")),
-            "valid FQDN should produce Fqdn token: {tokens:?}"
-        );
+        assert_eq!(r, "connect example.com:443 ok");
+        assert!(tokens.is_empty());
     }
 
     #[test]
@@ -1254,8 +1258,8 @@ mod tests {
             ),
             (
                 "connect example.com:443 ok",
-                "connect <FQDN>:443 ok",
-                "port",
+                "connect example.com:443 ok",
+                "none",
             ),
             ("host=db-01.example.com up", "host=<FQDN> up", "host key"),
             (
@@ -1308,12 +1312,12 @@ mod tests {
     #[test]
     fn host_port_wrappers() {
         for (input, expected) in [
-            ("gorse.zelim.io:20000", "<FQDN>:<PORT>"),
-            ("'gorse.zelim.io:20000'", "'<FQDN>:<PORT>'"),
-            ("'gorse.zelim.io':20000", "'<FQDN>':<PORT>"),
-            (r#""gorse.zelim.io":20000"#, r#""<FQDN>":<PORT>"#),
-            ("[gorse.zelim.io]:20000", "[<FQDN>]:<PORT>"),
-            ("(gorse.zelim.io):20000", "(<FQDN>):<PORT>"),
+            ("gorse.zelim.io:20000", "gorse.zelim.io:<PORT>"),
+            ("'gorse.zelim.io:20000'", "'gorse.zelim.io:<PORT>'"),
+            ("'gorse.zelim.io':20000", "'gorse.zelim.io':<PORT>"),
+            (r#""gorse.zelim.io":20000"#, r#""gorse.zelim.io":<PORT>"#),
+            ("[gorse.zelim.io]:20000", "[gorse.zelim.io]:<PORT>"),
+            ("(gorse.zelim.io):20000", "(gorse.zelim.io):<PORT>"),
             ("'10.4.1.7':20000", "'<IP>':20000"),
         ] {
             let line = format!("sent to {input}");

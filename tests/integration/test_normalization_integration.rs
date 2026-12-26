@@ -1,5 +1,125 @@
 use lessence::patterns::timestamp::UnifiedTimestampDetector;
 
+fn events(input: &str, expected: &[&str]) -> Vec<serde_json::Value> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("events.log");
+    std::fs::write(&path, input).unwrap();
+    let run = |args: &[&str]| {
+        let out = crate::common::lessence()
+            .args(args)
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let map = run(&["--overview", "all"]);
+    assert_eq!(map.matches(" id=").count(), expected.len(), "{map}");
+    for template in expected {
+        assert!(map.contains(template), "{map}");
+    }
+    let mut groups = Vec::new();
+    for args in [
+        &["--explain"][..],
+        &["--format", "json", "--threads", "1"],
+        &["--format", "json"],
+    ] {
+        groups = run(args)
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+            .filter(|row| row["type"] == "group")
+            .collect();
+        assert_eq!(
+            groups
+                .iter()
+                .map(|g| g["normalized"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            expected
+        );
+        assert_eq!(
+            groups
+                .iter()
+                .map(|g| g["count"].as_u64().unwrap())
+                .sum::<u64>(),
+            input.lines().count() as u64
+        );
+    }
+    groups
+}
+
+#[test]
+fn dotted_metrics_are_distinct_events() {
+    let templates = [
+        "metric jobs.failed:<PORT>",
+        "metric jobs.passed:<PORT>",
+        "[jobs.failed]:<PORT>",
+        "[jobs.passed]:<PORT>",
+        "count 'jobs.failed':<PORT>",
+        "count 'jobs.passed':<PORT>",
+        "build.ok:3",
+        "build.bad:3",
+    ];
+    events(&templates.join("\n").replace("<PORT>", "12"), &templates);
+}
+
+#[test]
+fn dotted_names_with_independent_evidence_keep_their_shapes() {
+    events(
+        "GET cache.internal:6379\nhttp://a1.shop:8080/x\nhost=web1.lan:443\nDec 26 10:11:12 oak.prod daemon: up\nmain.go:123",
+        &[
+            "GET <FQDN>:<PORT>",
+            "<PATH>",
+            "host=<KEY_VALUE>",
+            "<TIMESTAMP> <FQDN> daemon: up",
+            "main.go:<NUMBER>",
+        ],
+    );
+}
+
+#[test]
+fn dotted_retries_follow_the_word_cutoff() {
+    for n in [6, 7, 10, 200] {
+        let names: Vec<_> = (0..n)
+            .map(|i| format!("retry node{i}.prod:<PORT>"))
+            .collect();
+        let input = names.join("\n").replace("<PORT>", "5432");
+        if n == 6 {
+            events(
+                &input,
+                &names.iter().map(String::as_str).collect::<Vec<_>>(),
+            );
+        } else {
+            let groups = events(&input, &["retry <VARIES>:<PORT>"]);
+            let values = &groups[0]["variation"]["VARIES"];
+            assert_eq!(values["distinct_count"], n);
+            assert!(
+                values["samples"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|v| v == "node0.prod")
+            );
+        }
+    }
+    let wrapped = (0..10)
+        .map(|i| format!("retry [node{i}.prod]:5432 refused"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    events(&wrapped, &["retry [<VARIES>]:<PORT> refused"]);
+    events(
+        &wrapped.replace(['[', ']'], "\""),
+        &["retry <VARIES>:<PORT> refused"],
+    );
+    events(
+        &wrapped.replace(['[', ']'], "").replace("5432", "3"),
+        &["retry <VARIES>:3 refused"],
+    );
+}
+
 #[test]
 fn test_detect_and_replace_api_compatibility() {
     let input = "2025-09-29T10:15:30Z Processing request";

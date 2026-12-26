@@ -24,7 +24,7 @@ impl<'a> EventWords<'a> {
         let mask = self
             .spots()
             .map(|spot| {
-                if one_atom(spot.token)
+                if (one_atom(spot.token) || port_word(spot.token).is_some())
                     && let Some(word) = spot.atom_word(spot.token)
                 {
                     word.hash(&mut hash);
@@ -310,6 +310,9 @@ fn is_status_class_value(value: &str) -> bool {
 /// `plain_letter_word`. A bare number naming an action is a word of its
 /// line, not of its atom (`named_number`).
 fn atom_word(atom: &str) -> Option<&str> {
+    if let Some((name, _)) = port_word(atom) {
+        return Some(name);
+    }
     if atom.contains('<') {
         return None;
     }
@@ -679,6 +682,9 @@ fn line_word<'a>(line: &LogLine, atom: &'a str) -> Option<&'a str> {
 /// `active+clean+laggy` is three atoms and `<PATH>+json` two.
 fn atoms(w: &str) -> Vec<&str> {
     let bytes = w.as_bytes();
+    if port_word(w).is_some() {
+        return vec![w];
+    }
     if !bytes.iter().any(|&b| splits_atoms(b)) && !holds_a_joint(bytes) {
         return if w.is_empty() { Vec::new() } else { vec![w] };
     }
@@ -712,6 +718,22 @@ fn atoms(w: &str) -> Vec<&str> {
 fn one_atom(w: &str) -> bool {
     let bytes = w.as_bytes();
     !w.is_empty() && !bytes.iter().any(|&b| splits_atoms(b)) && !holds_a_joint(bytes)
+}
+
+pub(super) fn port_word(w: &str) -> Option<(&str, &str)> {
+    let len = match w.as_bytes() {
+        [.., b':', b'0'..=b'9'] => 2,
+        _ if w.ends_with(":<PORT>") => ":<PORT>".len(),
+        _ => return None,
+    };
+    let (wrapped, suffix) = w.split_at(w.len() - len);
+    let name = wrapped.trim_matches(['[', ']', '(', ')', '"', '\'']);
+    crate::patterns::network::NetworkDetector::is_dotted_port_name(name).then_some((name, suffix))
+}
+
+pub(super) fn shared_port(x: &str, y: &str) -> Option<usize> {
+    let (_, suffix) = port_word(x)?;
+    (port_word(y)?.1 == suffix).then_some(suffix.len())
 }
 
 /// Whether byte `i` sits in a run of base64 alphabet (`A-Z a-z 0-9 + / =`)

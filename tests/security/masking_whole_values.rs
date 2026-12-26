@@ -7,6 +7,43 @@ fn bin() -> Command {
     crate::common::lessence()
 }
 
+#[test]
+fn dotted_names_with_numbers_stay_hidden() {
+    let forms = [
+        ("dial db1.prod:5432 refused", "db1.prod"),
+        ("retry oak.prod:5432 after oak.prod failed", "oak.prod"),
+        ("to relay.example.org:443", "relay.example.org"),
+        ("metric jobs.failed:12", "jobs.failed"),
+        ("build.ok:3", "build.ok"),
+        ("count 'edge.prod':12", "edge.prod"),
+        ("retry [node.prod]:12", "node.prod"),
+        ("send (queue.prod):80", "queue.prod"),
+        (r#"dial "box.prod":42"#, "box.prod"),
+    ];
+    let dir = scratch_outside_tmpfs();
+    let input = write_input(dir.path(), &forms.map(|(line, _)| line.to_owned()));
+    for args in [
+        &["--sanitize", "host"][..],
+        &["--sanitize", "host:redact"],
+        &["--sanitize", "host:pseudonym"],
+        &["--distill", "--anonymize", "--seed", "1"],
+    ] {
+        let out = bin().args(args).arg(&input).output().unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            out.status.success() && !stdout.is_empty(),
+            "{args:?}: {stderr}"
+        );
+        for (_, name) in forms {
+            assert!(
+                !stdout.contains(name) && !stderr.contains(name),
+                "{args:?}: {name} survived in {stdout} {stderr}"
+            );
+        }
+    }
+}
+
 fn scratch_outside_tmpfs() -> tempfile::TempDir {
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/test-reports");
     std::fs::create_dir_all(&base).expect("scratch dir");

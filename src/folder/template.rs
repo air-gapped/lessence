@@ -427,7 +427,7 @@ fn shared_affixes(r: &str, w: &str) -> (usize, usize) {
             is_field_delimiter(b) || b.is_ascii_whitespace() || matches!(b, b',' | b'{')
         })
         .map_or(0, |i| i + 1);
-    let mut suffix = 0;
+    let mut suffix = super::words::shared_port(r, w).unwrap_or(0);
     while prefix + suffix + 1 < rb.len()
         && prefix + suffix + 1 < wb.len()
         && rb[rb.len() - 1 - suffix] == wb[wb.len() - 1 - suffix]

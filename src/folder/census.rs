@@ -72,7 +72,8 @@ pub(super) fn shared_message(a: &LogLine, b: &LogLine) -> bool {
             _ => return false,
         };
         let field = |w: &str| w.contains(['=', '"']);
-        if field(x) || field(y) {
+        let shared_port = super::words::shared_port(x, y).is_some();
+        if !shared_port && (field(x) || field(y)) {
             return false;
         }
         if x == y {
@@ -94,6 +95,9 @@ pub(super) fn shared_message(a: &LogLine, b: &LogLine) -> bool {
             let action = fixed == 0 && !label;
             if changed || setting || action {
                 return false;
+            }
+            if shared_port {
+                fixed += 1;
             }
             changed = true;
         }

@@ -133,7 +133,7 @@ fn hosts_and_process_ids_use_ordinary_rollups() {
     );
     assert_eq!(
         entries[1].text,
-        "INFO peer <FQDN>:<PORT> {}  FQDN=fir.example.org  PORT=1 value"
+        "INFO peer fir.example.org:<PORT> {}  PORT=1 value"
     );
 }
 

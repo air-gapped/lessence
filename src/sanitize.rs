@@ -456,6 +456,9 @@ impl Sanitizer {
             }
             for (start, end) in NetworkDetector::dns_shaped_spans(text) {
                 spans.push(Span::entity(start, end, Kind::Fqdn));
+                if NetworkDetector::has_port_after(text, start, end) {
+                    detector_tokens.push(Token::Fqdn(text[start..end].to_owned()));
+                }
             }
         }
         if ip {

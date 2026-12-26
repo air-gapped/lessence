@@ -16,8 +16,8 @@ use std::collections::BTreeSet;
 /// alone, sharing no token, so the token index cannot rule a group out.
 const LOWEST_INDEXED_THRESHOLD: u8 = 71;
 
-/// Below this many groups every group is read: the scan costs less than
-/// keeping the index.
+/// Default scan limit. Dotted names sharing a port shape engage the index
+/// as soon as their candidates can be partitioned by word.
 pub(super) const GROUPS_BEFORE_INDEXING: usize = 512;
 
 /// Past this many widened groups a line reads its units once to look
@@ -188,6 +188,16 @@ impl Candidates {
         threshold: u8,
         widened_key: impl FnOnce() -> WidenedKey,
     ) -> Option<Vec<usize>> {
+        if !self.engaged()
+            && (groups.len() >= GROUPS_BEFORE_INDEXING
+                || (groups.len() >= DENSE_CANDIDATES
+                    && line
+                        .normalized()
+                        .split_ascii_whitespace()
+                        .any(|w| super::words::port_word(w).is_some())))
+        {
+            self.engage(groups);
+        }
         let positions = self.for_line(line, threshold, widened_key)?;
         if self.words.is_none() && positions.len() >= DENSE_CANDIDATES {
             let mask = EventWords::of(line).word_key().0;
@@ -433,6 +443,28 @@ mod tests {
         index.engage(&groups);
         assert!(query(&mut index, &groups, &line(512), 71).len() >= DENSE_CANDIDATES);
         assert!(index.words.is_none());
+    }
+
+    #[test]
+    fn dotted_retries_stop_scanning_founders() {
+        let mut groups = Vec::new();
+        let mut index = Candidates::default();
+        for i in 0..200 {
+            let text = format!("retry node{i}.prod:<PORT> refused");
+            let line = LogLine::new(
+                text.clone(),
+                text,
+                vec![crate::patterns::Token::Port(5432)],
+                i as u64,
+            );
+            let positions = query(&mut index, &groups, &line, 83);
+            if i > DENSE_CANDIDATES {
+                assert!(positions.is_empty(), "{i}: {positions:?}");
+            }
+            let mut group = PatternGroup::new(line, i);
+            index.found_group(&mut group);
+            groups.push(group);
+        }
     }
 
     #[test]
