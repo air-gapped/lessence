@@ -388,6 +388,15 @@ pt_git remote set-url --push public /nonexistent-push-target
 pt_stdin="$pt_dir/push" public_text_case "a remote that pushes elsewhere than it fetches is read whole" fail --outgoing public
 pt_git remote set-url --push --delete public /nonexistent-push-target
 
+mkdir -p "$pt_dir/.beads"
+printf '{"id":"t-1","created_by":"oakhost","comments":[{"author":"oakhost","text":"elm"}]}\n' > "$pt_dir/.beads/issues.jsonl"
+pt_git add -f .beads/issues.jsonl
+public_text_case "the author of a new bead comment is not its text" pass --staged
+printf '{"id":"t-1","comments":[{"author":"elm","text":"on oakhost"}]}\n' > "$pt_dir/.beads/issues.jsonl"
+pt_git add -f .beads/issues.jsonl
+public_text_case "a listed word in a new bead comment" fail --staged
+pt_git rm -q -f --cached .beads/issues.jsonl
+
 ci_case() { # path expect(run|light|skip)
     mkdir -p "$pt_dir/$(dirname "$1")"; echo x >> "$pt_dir/$1"
     pt_git add -f -- "$1"; OWNER_APPROVED_PUBLIC_SECURITY_TEXT=1 pt_git commit -qm "touch $1"

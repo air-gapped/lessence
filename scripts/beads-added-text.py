@@ -39,8 +39,9 @@ def strings(v):
     if isinstance(v, str):
         yield from v.splitlines() or ['']
     elif isinstance(v, dict):
-        for x in v.values():
-            yield from strings(x)
+        for k, x in v.items():
+            if k not in NOT_TEXT:
+                yield from strings(x)
     elif isinstance(v, list):
         for x in v:
             yield from strings(x)
