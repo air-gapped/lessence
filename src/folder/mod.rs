@@ -2912,6 +2912,7 @@ mod render;
 mod template;
 mod timeline;
 mod words;
+pub(crate) use words::is_status_class;
 
 pub(crate) use census::MAX_EVENT_WORDS;
 use census::{Census, within_plain_word_allowance};

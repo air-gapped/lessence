@@ -68,6 +68,17 @@ fn check_login_order(names: &[&str]) {
     );
     assert_eq!(group["count"], n);
     assert_eq!(group["variation"]["VARIES"]["distinct_count"], n);
+    if n > 6 {
+        let samples = group["variation"]["VARIES"]["samples"].as_array().unwrap();
+        let first = samples[..3]
+            .iter()
+            .map(|s| s.as_str().unwrap())
+            .collect::<Vec<_>>()
+            .join("|");
+        let expected = format!("  VARIES={first} and {} more", n - 3);
+        assert!(text.contains(&expected), "{text}");
+        assert!(stdout(&["-q", "--threads", "1"], &input).contains(&expected));
+    }
     assert_eq!(group["first"]["line_no"], 1);
     assert_eq!(group["first"]["line"], lines[0]);
     assert_eq!(group["last"]["line_no"], n);

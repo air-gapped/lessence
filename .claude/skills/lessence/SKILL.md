@@ -45,7 +45,7 @@ what the question needs. The lower sections are routine or one-off lines.
 **2. Answer from the map where you can.**
 
 ```
-[450x] id=25 error L206..L18125 Sep 13 17:52:27 → Sep 20 09:53:20 |▂█▁  ▃▁ ▂▁▁| ERROR:Unknown interface index <VARIES> seen even after reload  VARIES=38 values
+[450x] id=25 error L206..L18125 Sep 13 17:52:27 → Sep 20 09:53:20 |▂█▁  ▃▁ ▂▁▁| ERROR:Unknown interface index <VARIES> seen even after reload  VARIES=<NUMBER>×374|25×4|19×2 and 35 more
 ```
 
 - `[450x]`: exactly 450 lines of the log match this template. One kind of
@@ -57,7 +57,10 @@ what the question needs. The lower sections are routine or one-off lines.
   `[burst 36 of 43 lines in …–…]`: a change in time. A `moments:` time is the
   window (a 24th of the span) the change falls in.
 - `<NAME>` placeholders stand for values that differ; `SLOT=a×3|b×2` lists
-  them when there are few. Literal words hold for every line of the event.
+  them when there are few. With seven or more values, `VARIES` lists the
+  status classes in the record and the three most frequent other values,
+  then counts the rest. The record keeps every value when there are 64 or fewer.
+  Literal words hold for every line of the event.
 
 **3. Read raw lines only for what the map cannot say**: the value behind a
 placeholder, the lines around an error, the cause just before a failure.

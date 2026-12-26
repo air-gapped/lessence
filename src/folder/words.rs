@@ -274,6 +274,14 @@ fn placeholder_len(bytes: &[u8]) -> Option<usize> {
     (name > 0 && bytes.get(name + 1) == Some(&b'>')).then_some(name + 2)
 }
 
+pub(crate) fn is_status_class(atom: &str) -> bool {
+    atom_word(atom).is_some_and(is_status_class_value)
+}
+
+fn is_status_class_value(value: &str) -> bool {
+    matches!(value.as_bytes(), [b'1'..=b'5', b'x' | b'X', b'x' | b'X'])
+}
+
 /// The word an atom holds for the count of a slot (lessence-c1p4), the one
 /// definition the join and the word families share: punctuation, quotes and
 /// marks stripped from both ends, then the value after its keys
@@ -309,8 +317,7 @@ fn atom_word(atom: &str) -> Option<&str> {
         let raw = after_key.trim_start_matches([':', '=', '"', '\'']);
         key.is_empty() && !raw.starts_with('/') && slashed_letter_word(readable)
     } else {
-        matches!(value.as_bytes(), [b'1'..=b'5', b'x' | b'X', b'x' | b'X'])
-            || plain_letter_word(readable)
+        is_status_class_value(value) || plain_letter_word(readable)
     };
     word.then_some(value)
 }

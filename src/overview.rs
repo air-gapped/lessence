@@ -1034,12 +1034,17 @@ fn render_line(record: &Record) -> String {
 /// A slot with this many values or fewer lists them with their counts.
 const VALUES_LISTED: usize = 6;
 
-/// The ranked map's variation: per slot that holds values, `SLOT=a×3|b×2`
-/// when it holds `VALUES_LISTED` or fewer, else `SLOT=<n> values`.
-/// Count-only slots (times, numbers) are left to the JSON.
+/// Above `VALUES_LISTED`, VARIES names the record's status classes and
+/// three other values. The record keeps every value when there are 64 or fewer.
+/// Other large slots show the total and, when repeated, the top value.
 fn write_ranked_variation(out: &mut Vec<u8>, record: &Record) -> std::io::Result<()> {
-    fn sample(out: &mut Vec<u8>, value: &str, count: Option<usize>) -> std::io::Result<()> {
-        let (head, cut) = cut_at_char_boundary(value, SAMPLE_PREVIEW);
+    fn sample(
+        out: &mut Vec<u8>,
+        value: &str,
+        count: Option<usize>,
+        limit: usize,
+    ) -> std::io::Result<()> {
+        let (head, cut) = cut_at_char_boundary(value, limit);
         out.extend_from_slice(head.as_bytes());
         if cut {
             out.extend_from_slice("…".as_bytes());
@@ -1049,16 +1054,40 @@ fn write_ranked_variation(out: &mut Vec<u8>, record: &Record) -> std::io::Result
         }
         Ok(())
     }
-    fn fact(out: &mut Vec<u8>, v: &Variation) -> std::io::Result<()> {
+    fn fact(out: &mut Vec<u8>, name: &str, v: &Variation) -> std::io::Result<()> {
+        let exact = v.distinct_count_kind == Some(DistinctCountKind::Exact) && !v.capped;
+        let counted = v.distinct_count > 1 && v.sample_counts.len() == v.samples.len();
+        if name == "VARIES" && v.distinct_count > VALUES_LISTED && !v.samples.is_empty() {
+            let samples = v.samples.iter().enumerate();
+            let classes = samples
+                .clone()
+                .filter(|(_, s)| crate::folder::is_status_class(s));
+            let others = samples
+                .filter(|(_, s)| !crate::folder::is_status_class(s))
+                .take(3);
+            let mut shown = 0;
+            for (i, value) in classes.chain(others) {
+                out.push(if shown == 0 { b'=' } else { b'|' });
+                let count = (exact && counted)
+                    .then(|| v.sample_counts[i])
+                    .filter(|&n| n > 1);
+                sample(out, value, count, 40)?;
+                shown += 1;
+            }
+            if shown < v.distinct_count {
+                let qualifier = if exact { "" } else { "at least " };
+                write!(out, " and {qualifier}{} more", v.distinct_count - shown)?;
+            }
+            return Ok(());
+        }
         let noun = if v.distinct_count == 1 {
             "value"
         } else {
             "values"
         };
-        if v.distinct_count_kind != Some(DistinctCountKind::Exact) || v.capped {
+        if !exact {
             return write!(out, ">={} {noun}", v.distinct_count);
         }
-        let counted = v.distinct_count > 1 && v.sample_counts.len() == v.samples.len();
         if v.distinct_count > VALUES_LISTED || v.samples.len() < v.distinct_count {
             write!(out, "={} {noun}", v.distinct_count)?;
             if counted
@@ -1066,7 +1095,7 @@ fn write_ranked_variation(out: &mut Vec<u8>, record: &Record) -> std::io::Result
                 && n > 1
             {
                 out.extend_from_slice(b", most ");
-                sample(out, top, Some(n))?;
+                sample(out, top, Some(n), SAMPLE_PREVIEW)?;
             }
         } else {
             out.push(b'=');
@@ -1074,7 +1103,12 @@ fn write_ranked_variation(out: &mut Vec<u8>, record: &Record) -> std::io::Result
                 if i != 0 {
                     out.push(b'|');
                 }
-                sample(out, value, counted.then(|| v.sample_counts[i]))?;
+                sample(
+                    out,
+                    value,
+                    counted.then(|| v.sample_counts[i]),
+                    SAMPLE_PREVIEW,
+                )?;
             }
         }
         Ok(())
@@ -1083,11 +1117,11 @@ fn write_ranked_variation(out: &mut Vec<u8>, record: &Record) -> std::io::Result
         if let Some(slots) = v.slots.as_deref().filter(|s| s.len() >= 2) {
             for (i, slot) in slots.iter().enumerate() {
                 write!(out, "  {name}#{}", i + 1)?;
-                fact(out, slot)?;
+                fact(out, name, slot)?;
             }
         } else if name != "TIMESTAMP" {
             write!(out, "  {name}")?;
-            fact(out, v)?;
+            fact(out, name, v)?;
         }
     }
     Ok(())
@@ -3747,7 +3781,7 @@ mod tests {
     }
 
     #[test]
-    fn a_slot_of_many_values_names_its_count_and_its_most_frequent_value() {
+    fn many_values_keep_record_order_for_ties() {
         let record = varies_record(counted(&[
             ("a", 9),
             ("b", 1),
@@ -3758,7 +3792,106 @@ mod tests {
             ("g", 1),
         ]));
         let line = render_line(&record);
-        assert!(line.ends_with("  VARIES=7 values, most a×9\n"), "{line}");
+        assert!(line.ends_with("  VARIES=a×9|b|c and 4 more\n"), "{line}");
+        let mut path = record;
+        let slot = path.variation.remove("VARIES").unwrap();
+        path.variation.insert("PATH".into(), slot);
+        assert!(render_line(&path).ends_with("  PATH=7 values, most a×9\n"));
+    }
+
+    #[test]
+    fn many_values_keep_the_original_spelling_of_quoted_status_classes() {
+        for class in [r#""5xx""#, "'5xx'", r#""5xx","#] {
+            let record = varies_record(counted(&[
+                (r#""missing""#, 9),
+                (r#""timeout""#, 4),
+                (r#""unknown""#, 3),
+                (class, 2),
+                (r#""another""#, 1),
+                (r#""gone""#, 1),
+                (r#""other""#, 1),
+            ]));
+            let line = render_line(&record);
+            let expected =
+                format!(r#"  VARIES={class}×2|"missing"×9|"timeout"×4|"unknown"×3 and 3 more"#);
+            assert!(line.trim_end().ends_with(&expected), "{line}");
+        }
+    }
+
+    #[test]
+    fn many_values_keep_rare_classes_in_each_slot() {
+        let mut pooled = counted(&[]);
+        pooled.slots = Some(vec![
+            counted(&[
+                ("missing", 9),
+                ("timeout", 4),
+                ("unknown", 3),
+                ("other", 2),
+                ("1XX", 1),
+                ("2xx", 1),
+                ("3xx", 1),
+                ("5xx", 1),
+            ]),
+            counted(&[
+                ("2xx", 1),
+                ("3xx", 1),
+                ("4xx", 1),
+                ("5xx", 1),
+                ("missing", 1),
+                ("timeout", 1),
+                ("unknown", 1),
+            ]),
+        ]);
+        let line = render_line(&varies_record(pooled));
+        assert!(
+            line.ends_with(concat!(
+                "  VARIES#1=1XX|2xx|3xx|5xx|missing×9|timeout×4|unknown×3 and 1 more",
+                "  VARIES#2=2xx|3xx|4xx|5xx|missing|timeout|unknown\n"
+            )),
+            "{line}"
+        );
+    }
+
+    #[test]
+    fn many_values_count_only_unshown_samples_and_missing_values() {
+        let mut slot = variation(
+            64,
+            Some(DistinctCountKind::Exact),
+            (0..64).map(|i| format!("v{i:02}")).collect(),
+            Some(true),
+            false,
+        );
+        let mut record = varies_record(slot);
+        assert!(render_line(&record).ends_with("  VARIES=v00|v01|v02 and 61 more\n"));
+        slot = record.variation.remove("VARIES").unwrap();
+        slot.capped = true;
+        slot.samples_complete = Some(false);
+        record = varies_record(slot);
+        assert!(render_line(&record).ends_with("  VARIES=v00|v01|v02 and at least 61 more\n"));
+        let slot = record.variation.get_mut("VARIES").unwrap();
+        slot.capped = false;
+        slot.distinct_count_kind = None;
+        slot.samples.truncate(2);
+        assert!(render_line(&record).ends_with("  VARIES=v00|v01 and at least 62 more\n"));
+        record.variation.get_mut("VARIES").unwrap().samples.clear();
+        assert!(render_line(&record).ends_with("  VARIES>=64 values\n"));
+    }
+
+    #[test]
+    fn many_values_cut_at_forty_bytes_on_character_boundaries() {
+        let long = "a".repeat(81);
+        let accent = format!("{}é", "b".repeat(39));
+        let mut record = varies_record(counted(&[(&long, 1), (&accent, 1), ("c", 1)]));
+        assert!(
+            render_line(&record)
+                .ends_with(&format!("  VARIES={}…×1|{accent}×1|c×1\n", "a".repeat(80)))
+        );
+        record.variation.get_mut("VARIES").unwrap().distinct_count = 8;
+        assert!(render_line(&record).ends_with(&format!(
+            "  VARIES={}…|{}…|c and 5 more\n",
+            "a".repeat(40),
+            "b".repeat(39)
+        )));
     }
 
     #[test]

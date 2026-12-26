@@ -92,7 +92,9 @@ How to read the overview:
    fatal or error member, then warn, then the rest, rarest first within each:
    `[<count>x] id=<id> <level> L<first line> <first seen> → <last seen>  <template>  variation: …`.
    `L<n>` is the group's first line in the source (`sed -n '<n>p'`); the
-   template is whole; the values are the top three of each slot. Under
+   template is whole. With seven or more values, `VARIES` lists the status
+   classes in the record and the three most frequent other values, then
+   counts the rest. The record keeps every value when there are 64 or fewer. Under
    `--overview N` with positive N, selection prioritizes error/warn groups
    and adds up to N other groups, half rarest and half most frequent.
    Entries print in ascending group ID order. A full entry spans multiple
