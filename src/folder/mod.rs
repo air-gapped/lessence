@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use crate::config::{Config, OutputFormat};
 use crate::ingest::IngestReport;
-use crate::normalize::Normalizer;
+use crate::normalize::{Normalizer, ShownValues};
 use crate::patterns::{LogLine, StatsBucket, Token};
 
 pub fn apply_pii_masking(original: &str, tokens: &[Token]) -> String {
@@ -556,6 +556,12 @@ enum LineDetection {
     SizedPool(rayon::ThreadPool),
 }
 
+/// A line as reading it alone leaves it.
+struct ReadLine {
+    line: LogLine,
+    marked: Vec<u64>,
+}
+
 const BATCH_LINES: usize = 10_000;
 
 pub const TOP_SHOWS_EVERY_GROUP: usize = 0;
@@ -1074,16 +1080,25 @@ fn token_value_string(token: &Token) -> String {
     token.value_string()
 }
 
-/// `token_value_string` as output shows it for a line read from `original`
-/// (`normalize::shown_token_value`): no anchor marker, the line's text.
-fn shown_value(original: &str, token: &Token) -> String {
-    crate::normalize::shown_token_value(original, token)
+fn holds_marker(token: &Token) -> bool {
+    token.any_text(|text| text.contains('\0'))
 }
 
-/// `hash_token_value` of the value output shows (`shown_value`).
-fn hash_shown_value(original: &str, token: &Token) -> u64 {
-    if token.any_text(|text| text.contains('\0')) {
-        fnv1a(shown_value(original, token).as_bytes())
+/// `hash_shown_value` of each token that holds a marker, in token order.
+/// It scans the whole line, so it runs where lines are read in parallel.
+fn marked_value_hashes(tokens: &[Token], original: &str) -> Vec<u64> {
+    let shown = ShownValues::new(original);
+    tokens
+        .iter()
+        .filter(|token| holds_marker(token))
+        .map(|token| hash_shown_value(&shown, token))
+        .collect()
+}
+
+/// `hash_token_value` of the value output shows (`ShownValues`).
+fn hash_shown_value(shown: &ShownValues<'_>, token: &Token) -> u64 {
+    if holds_marker(token) {
+        fnv1a(shown.of(token).as_bytes())
     } else {
         hash_token_value(token)
     }
@@ -1784,6 +1799,7 @@ impl RollupComputer {
         for line in lines {
             seen.clear();
             seen_hashes.clear();
+            let shown = ShownValues::new(&line.original);
             for token in &line.tokens {
                 let name = token_type_name(token);
                 let sample_worthy = is_sample_worthy(token);
@@ -1800,7 +1816,7 @@ impl RollupComputer {
 
                 match values {
                     Accumulator::Values(counts) => {
-                        let value = shown_value(&line.original, token);
+                        let value = shown.of(token);
                         if line.tokens.len() == 1 {
                             counts.add(&value, weight, self.count_cap);
                         } else if line.tokens.len() > 32 {
@@ -1816,7 +1832,7 @@ impl RollupComputer {
                     Accumulator::Hashes(s) => {
                         *capped = !insert_within_cap(
                             s,
-                            hash_shown_value(&line.original, token),
+                            hash_shown_value(&shown, token),
                             self.distinct_cap,
                         );
                     }
@@ -2210,14 +2226,21 @@ impl PatternFolder {
     fn process_line_impl(&mut self, line: &str, location: Option<LineLocation>) -> Result<()> {
         self.stats.total_lines += 1;
         if matches!(self.detection, LineDetection::Inline) {
-            let normalized_line = self.ingest(line.to_string())?;
-            return self.place_line(normalized_line, location);
+            let read = self.read_line(line.to_string())?;
+            return self.place_line(read, location);
         }
         self.batch_buffer.push((line.to_string(), location));
         if self.batch_buffer.len() >= BATCH_LINES {
             self.process_batch()?;
         }
         Ok(())
+    }
+
+    /// All work on a line that needs no other line: it runs in parallel.
+    fn read_line(&self, line: String) -> Result<ReadLine> {
+        let line = self.ingest(line)?;
+        let marked = marked_value_hashes(&line.tokens, &line.original);
+        Ok(ReadLine { line, marked })
     }
 
     fn ingest(&self, line: String) -> Result<LogLine> {
@@ -2900,12 +2923,13 @@ impl PatternFolder {
 
     #[cfg(test)]
     fn count_pattern_types(&mut self, tokens: &[Token]) {
-        self.count_line_pattern_types(tokens, "");
+        self.count_line_pattern_types(tokens, &marked_value_hashes(tokens, ""));
     }
 
-    /// Counts each token of a line read from `original` in its stats
-    /// bucket, its value as output shows it (`hash_shown_value`).
-    fn count_line_pattern_types(&mut self, tokens: &[Token], original: &str) {
+    /// Counts each token of a line in its stats bucket, its value as output
+    /// shows it. `marked` is the line's `marked_value_hashes`.
+    fn count_line_pattern_types(&mut self, tokens: &[Token], marked: &[u64]) {
+        let mut marked = marked.iter().copied();
         for token in tokens {
             let bucket = token.facts().stats_bucket;
             self.stats.bump(bucket);
@@ -2913,7 +2937,11 @@ impl PatternFolder {
                 .cardinality
                 .entry(bucket)
                 .or_default()
-                .insert(hash_shown_value(original, token));
+                .insert(if holds_marker(token) {
+                    marked.next().expect("one hash per marked token")
+                } else {
+                    hash_token_value(token)
+                });
         }
     }
 
@@ -2923,7 +2951,7 @@ impl PatternFolder {
         use rayon::prelude::*;
 
         let mut batch = std::mem::take(&mut self.batch_buffer);
-        let ingest = |(line, location)| self.ingest(line).map(|line| (line, location));
+        let ingest = |(line, location)| self.read_line(line).map(|line| (line, location));
         let mut detect = || batch.par_drain(..).map(ingest).collect::<Vec<_>>();
         let results = match &self.detection {
             LineDetection::SizedPool(pool) => pool.install(detect),
@@ -2940,18 +2968,28 @@ impl PatternFolder {
 
     #[cfg(test)]
     fn sequential_clustering(&mut self, normalized_line: LogLine) -> Result<()> {
-        self.place_line(normalized_line, None)
+        let marked = marked_value_hashes(&normalized_line.tokens, &normalized_line.original);
+        self.place_line(
+            ReadLine {
+                line: normalized_line,
+                marked,
+            },
+            None,
+        )
     }
 
     fn place_line(
         &mut self,
-        mut normalized_line: LogLine,
+        ReadLine {
+            line: mut normalized_line,
+            marked,
+        }: ReadLine,
         location: Option<LineLocation>,
     ) -> Result<()> {
         self.position_counter += 1;
         if !normalized_line.tokens.is_empty() {
             self.stats.patterns_detected += 1;
-            self.count_line_pattern_types(&normalized_line.tokens, &normalized_line.original);
+            self.count_line_pattern_types(&normalized_line.tokens, &marked);
         }
         let detected = self
             .stats

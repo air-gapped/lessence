@@ -6,8 +6,7 @@ means. Every JSON field: the repo's `docs/format-json-schema.md`.
 
 ## The briefing (read this first, every time)
 
-Every run — text mode, `--explain`, `--preflight` — starts with the facts that decide the
-next command. In a default run it is the first block of
+The briefing helps you choose the next command. In a default run it is the first block of
 the stdout overview; under `--no-report` it is a stderr footer after the folded
 output; `--preflight` prints the same facts as its entire JSON document;
 `--explain`'s summary record carries it as `briefing`. `-q` drops that rendered
@@ -32,7 +31,7 @@ Read it top to bottom, and let it decide the next command:
   `error 31` on argocd means read all 31 directly — no need to
   compress further. `error 8,000` means read the error groups, then grep the raw log.
 
-The text prints no computed time: no duration, rate or chart. The JSON
+The default headline can show the duration, and timed events can carry a timeline. The JSON
 briefing (`--preflight`, or `briefing` in the `--format json` summary)
 holds the rest:
 
@@ -67,7 +66,7 @@ holds the rest:
 Full field reference (every field, every type, both JSON locations):
 `docs/format-json-schema.md`, "`Briefing` schema".
 
-## Text mode (default)
+## Folded text (`--no-report`)
 
 ```
 2026-09-09T13:00:09Z ERROR [handler-3] Failed to connect to 10.0.1.50:5432 - timeout
@@ -98,7 +97,7 @@ A folded group prints its first member, the marker, then its last member.
 - **`hash×64+`** = the distinct-value cap (64) was hit. The `+` means "at least 64 and possibly many more."
 - **Few groups** = one dominant problem (focused debugging)
 - **Many groups** = diverse issues (investigate each group)
-- **Lines WITHOUT `[+N similar]`** = unique events — often the actual root cause
+- **Groups below the collapse threshold** print each member without a marker.
 
 ## JSON mode (`--format json`)
 
@@ -133,14 +132,14 @@ is a `"summary"` with aggregate statistics. Key fields per group:
 }
 ```
 
-- **`time_range.first_seen` / `last_seen`** — the group's earliest and latest stamp, as written; `null` when its members' stamps read on two clocks (a zone on some, none on others) or are yearless and more than half a year apart. **`first_line` / `last_line`** — the stamps on its first and last line, which the text prints.
+- **`time_range.first_seen` / `last_seen`** — the group's earliest and latest stamp, as written; `null` when its members' stamps read on two clocks (a zone on some, none on others) or are yearless and more than half a year apart. **`first_line` / `last_line`** — the stamps on its first and last line, which the `--no-report` marker prints.
 - **`time_range.buckets`** — the group's timestamped members per time bucket, on the same grid as the briefing's `histogram` (`bucket_seconds` is the same, `buckets[i]` covers the same seconds as `briefing.histogram.buckets[i]`, from the earliest stamp `span.first`; only a group whose stamps read on the briefing's clock has them), so a group's share of any stretch of the log is one division. Present when at least 3 members carry a timestamp and they fall in more than one bucket. `bunched` (only on a bunched group) is the text clause as data: `first_bucket`/`last_bucket`, `members` in that run, `pct`, and `from`/`to` as the clause writes them:
 
   ```json
   "time_range": {"first_seen":"2026-09-09T09:00:00Z","last_seen":"2026-09-09T16:58:14Z","first_line":"2026-09-09T09:00:00Z","last_line":"2026-09-09T16:58:14Z","bucket_seconds":1198,"buckets":[1,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,98],"bunched":{"first_bucket":23,"last_bucket":23,"members":98,"pct":98,"from":"16:55","to":"16:58"}}
   ```
-- **`variation`** — per-token-type distinct counts and sample values. This is the key field for triage: agents can answer "which IPs?", "how many distinct UUIDs?", "which namespaces?" from a single invocation. Hostnames appear under their own `FQDN` key since 0.4.4 (older versions mislabeled them `IPV4`). A syslog/journal line's positional host — `<TIMESTAMP> gw-core dnsmasq[<PID>]:` — folds to `<HOST>` and appears under its own `HOST` key, so the same event from several devices is one group.
-- **`samples`** — up to 7 values, deterministic (same input = same samples across runs). Empty for count-only types (TIMESTAMP, NUMBER, DURATION, PORT, PID, KEY_VALUE). `samples_complete` says whether the list is every distinct value, and `omitted_sample_values` how many are not listed.
+- **`variation`** — per-token-type distinct counts and sample values. Check sample completeness and count kind before listing IPs or counting UUIDs. Hostnames appear under their own `FQDN` key since 0.4.4 (older versions mislabeled them `IPV4`). A syslog/journal line's positional host — `<TIMESTAMP> gw-core dnsmasq[<PID>]:` — folds to `<HOST>` and appears under its own `HOST` key, so the same event from several devices is one group.
+- **`samples`** — up to 7 values for ordinary sampled types. A `VARIES` slot keeps all its values through 64. Empty for count-only types (TIMESTAMP, NUMBER, DURATION, PORT, PID, KEY_VALUE). `samples_complete` says whether the list is every distinct value, and `omitted_sample_values` how many are not listed.
 - **`VARIES`** — where a group's members disagree in something no detector tokenised (`Unreachable` vs `Timeout`, `Busy` vs `Reject`, a bare word vs a placeholder); the group's `normalized` shows `<VARIES>` there, keeping a shared field name in front (`msg=<VARIES>`) and treating a quoted value with spaces as one slot. Its `samples` are ordered by `sample_counts` (most frequent first, the rarest last), so a 1-in-7,000 outcome is visible without reading the raw lines; `∅` counts members that have nothing in the slot. A slot can also stand for words only some members have: `+ [ <VARIES> -f <PATH> ]` with `{∅×3, !×1}` means three lines read `+ [ -f …]` and one `+ [ ! -f …]` — a template never hides a word a member holds. Text mode shows the same as `varies×N {word×count, …}`. The entry pools every slot of the template; when `normalized` holds two or more `<VARIES>`, `VARIES.slots` carries one entry per slot in template order (`slots[0]` is the first `<VARIES>`), with the same fields, its own cap and its own `samples_complete` — read `slots` to know which slot a value filled. A line that differs from a group's founder in two or more sentence words (verb and outcome) founds its own group instead.
 - **`capped: true`** — distinct_count is a lower bound (`distinct_count_kind: "lower_bound"`; otherwise `"exact"`).
 - **`normalized`** — the template with `<TOKEN>` placeholders; this is what lessence groups by.
@@ -161,13 +160,13 @@ journalctl --since today | lessence --format json \
   | jq -r 'select(.type=="group" and .variation.HOST) | "\(.count)\t\(.variation.HOST.samples|join(","))\t\(.normalized[:80])"'
 ```
 
-Output is deterministic (same input, same bytes except `elapsed_ms`) and
-streams: JSONL parses line by line.
+Parse JSONL line by line. For comparisons, ignore `elapsed_ms` and set
+`LESSENCE_SANITIZE_KEY` if using pseudonyms.
 
 ## Other jobs
 
 ```bash
-# two pods: compare structure, not timestamps
+# two pods: compare lines with recognized timestamps replaced
 kubectl logs pod-a 2>&1 | lessence --essence --no-report > /tmp/a.txt
 kubectl logs pod-b 2>&1 | lessence --essence --no-report > /tmp/b.txt
 diff /tmp/a.txt /tmp/b.txt

@@ -2608,6 +2608,41 @@ fn new_sizes_thread_pool_from_explicit_thread_count() {
     );
 }
 
+/// Reading what the markers stand for scans the whole line, so a line with
+/// many marked values is scanned once by each count, not once a value.
+#[test]
+fn a_line_is_scanned_once_for_all_its_marked_values() {
+    let reads = || crate::normalize::ANCHOR_READS.get();
+    let original = "run --mode fast --color never";
+    let marked = ["\0O0\0", "\0O1\0", "\0O0\0 \0O1\0", "\0O1\0 \0O0\0"];
+    let mut line = make_line(
+        original,
+        marked.map(|text| Token::QuotedString(text.into())).to_vec(),
+    );
+    line.original = original.into();
+    let mut folder = PatternFolder::new(Config {
+        thread_count: Some(1),
+        ..Config::default()
+    });
+
+    let before = reads();
+    let marked = marked_value_hashes(&line.tokens, original);
+    assert_eq!(reads() - before, 1, "reading the line");
+    folder.count_line_pattern_types(&line.tokens, &marked);
+    assert_eq!(reads() - before, 1, "counting the line's values");
+
+    let before = reads();
+    let mut per_type = PerType::new();
+    folder
+        .rollup_computer
+        .accumulate_weighted(std::slice::from_ref(&line), &mut per_type, 1);
+    assert_eq!(reads() - before, 1, "collecting the group's values");
+
+    let before = reads();
+    folder.summarize_variation_types((original, &line.tokens), (original, &line.tokens));
+    assert!(reads() - before <= 2, "comparing two lines' values");
+}
+
 #[test]
 fn new_caps_thread_pool_at_available_parallelism() {
     let f = PatternFolder::new(Config {

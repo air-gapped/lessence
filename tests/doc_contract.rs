@@ -417,3 +417,118 @@ fn no_report_guidance_explains_when_folded_output_appears() {
         check(&args.join(" "), &String::from_utf8(run.stdout).unwrap());
     }
 }
+
+mod promises {
+    use serde_json::Value;
+    use std::io::Write;
+    use std::process::Stdio;
+
+    const LOG: &str = "INFO ready\nERROR failed\nWARN late\nINFO ready\nINFO ready\ndone\n";
+    const TIMES: &str =
+        "2026-01-01T10:00:00Z ready\n2026-01-01T09:00:00Z ready\n2026-01-01T11:00:00Z ready\n";
+
+    fn run(args: &[&str], input: &str) -> (String, String) {
+        let mut child = crate::common::lessence()
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        let err = String::from_utf8(output.stderr).unwrap();
+        assert!(output.status.success(), "{err}");
+        (String::from_utf8(output.stdout).unwrap(), err)
+    }
+
+    #[test]
+    fn default_ranks_each_event_once() {
+        let (map, _) = run(&[], LOG);
+        let entries: Vec<_> = map.lines().filter(|s| s.contains("x] id=")).collect();
+        assert_eq!(entries.len(), 4);
+        assert!(entries[0].contains("error L2"));
+        assert!(entries[1].contains("warn L3"));
+        assert!(entries.contains(&"[3x] id=0 info L1..L5 INFO ready"));
+    }
+
+    #[test]
+    fn overview_uses_earliest_stamp() {
+        let (map, _) = run(&[], TIMES);
+        assert!(map.contains("L1..L3 2026-01-01T09:00:00Z → 2026-01-01T11:00:00Z"));
+    }
+
+    #[test]
+    fn folded_text_uses_line_order_and_separate_briefing() {
+        let (text, err) = run(&["--no-report"], TIMES);
+        assert!(text.contains("[+1 similar | 2026-01-01T10:00:00Z → 2026-01-01T11:00:00Z"));
+        assert!(err.contains("lessence briefing"));
+        assert!(!text.contains("lessence briefing"));
+    }
+
+    #[test]
+    fn short_view_adds_to_errors_and_warnings() {
+        let (map, _) = run(&["--overview", "1"], LOG);
+        assert!(map.contains("3 printed, 1 omitted"));
+        assert!(map.contains("ERROR failed"));
+        assert!(map.contains("WARN late"));
+    }
+
+    #[test]
+    fn zero_keeps_locator_without_entries() {
+        let (map, _) = run(&["--overview", "0"], LOG);
+        assert!(map.contains("0 printed, 4 omitted"));
+        assert!(!map.contains("x] id="));
+    }
+
+    #[test]
+    fn json_stdin_has_locations_and_terminal_summary() {
+        let (json, _) = run(&["--format", "json"], TIMES);
+        let rows: Vec<Value> = json
+            .lines()
+            .map(|s| serde_json::from_str(s).unwrap())
+            .collect();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["type"], "group");
+        assert_eq!(rows[0]["first"].get("source"), Some(&Value::Null));
+        assert_eq!(rows[0]["last"]["line_no"], 3);
+        assert_eq!(rows[1]["type"], "summary");
+    }
+
+    #[test]
+    fn json_top_accounts_for_omissions() {
+        let (json, _) = run(&["--json", "--top", "1"], LOG);
+        let summary: Value = serde_json::from_str(json.lines().last().unwrap()).unwrap();
+        let groups = &summary["completeness"]["groups"];
+        assert_eq!(groups["emitted"], 1);
+        assert_eq!(groups["total"]["value"], 4);
+        assert_eq!(groups["complete"], false);
+    }
+
+    #[test]
+    fn essence_shows_one_timestamp_placeholder() {
+        let (text, _) = run(&["--essence", "--no-report", "-q"], TIMES);
+        assert_eq!(text.trim(), "<TIMESTAMP> ready");
+    }
+
+    #[test]
+    fn pii_masks_email_and_keeps_address() {
+        let (text, _) = run(
+            &["--sanitize-pii", "--no-report", "-q"],
+            "oak@example.org 192.0.2.1\n",
+        );
+        assert_eq!(text.trim(), "<EMAIL> 192.0.2.1");
+    }
+
+    #[test]
+    fn empty_preflight_is_one_object() {
+        let (text, _) = run(&["--preflight"], "");
+        let report: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(report["lines"], 0);
+    }
+}

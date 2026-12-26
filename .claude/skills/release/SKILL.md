@@ -55,6 +55,9 @@ git commit -am "docs: README compression table measured for vX.Y.Z"
 #    The agent skill needs no step here: the commit-msg hook made every
 #    user-facing src/ commit update it or say `Skill-Unchanged: <reason>`.
 
+# 4a. List each README promise. Run one example per promise against the
+#     release binary and record the command, output and verdict.
+
 # 5. The gate: it decides whether the build passes its checks.
 make release-check           # ~20 min
 

@@ -17,10 +17,10 @@ license: MIT
 # lessence ("log essence"): every distinct event of a log, most useful first
 
 lessence prints each distinct event of a log once, with its exact line count,
-level, first and last line number, first and last time and a timeline. The
+first and last line numbers and, when available, level, time range and timeline. The
 output is ranked, so the top answers most questions:
 
-1. **Headline** (first 2 KB): lines, time span (`time (stamps of N of M
+1. **Headline** (at the top): lines, time span (`time (stamps of N of M
    lines)` when the span covers only some lines), event totals; `dominant:` the
    events with the most lines; `errors:` the main error and warning events;
    `moments:` when other events start, stop or burst. Check the error and
@@ -50,13 +50,13 @@ what the question needs. The lower sections are routine or one-off lines.
 
 - `[450x]`: exactly 450 lines of the log match this template. One kind of
   happening can be several lines of the map (variants): add them up.
-- `L206..L18125`: first and last line in the log. Times are as written.
+- `L206..L18125`: first and last line in the log. Times are as written, earliest to latest when comparable.
 - `|▂█▁  ▃▁ ▂▁▁|`: where in the log's whole time span the lines fall (12
-  slices, same span for every event): a gap is silence, a single block a burst.
+  slices, same span for every event): a gap has no counted stamps, a single block puts them in one slice.
 - `[new from …]` (its earliest line), `[stopped after …]` (its latest line),
   `[burst 36 of 43 lines in …–…]`: a change in time. A `moments:` time is the
   window (a 24th of the span) the change falls in.
-- `<NAME>` placeholders stand for values that differ; `SLOT=a×3|b×2` lists
+- `<NAME>` placeholders stand for recognized values; `SLOT=a×3|b×2` lists
   them when there are few. With seven or more values, `VARIES` lists the
   status classes in the record and the three most frequent other values,
   then counts the rest. The record keeps every value when there are 64 or fewer.
@@ -99,7 +99,7 @@ that starts late was usually cut by the collector, not changed.
 | Only a known keyword | `grep -n keyword app.log` |
 | Snapshot of an active log | `tail -n 1000 app.log \| lessence` (even `--no-report` waits for the end of input) |
 | Stack traces (tests, Java, Python) | `lessence --frame-continuations app.log` |
-| Every fact as JSON (counts, line numbers, times, sections) | `lessence --format json app.log` |
+| Group records as JSON (counts, line numbers, times, sections) | `lessence --format json app.log` |
 
 ## This skill and the binary
 

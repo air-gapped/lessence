@@ -2,6 +2,7 @@ use ahash::AHasher;
 use anyhow::Result;
 use regex::Regex;
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::hash::{Hash, Hasher};
 use std::sync::LazyLock;
 
@@ -1599,13 +1600,45 @@ fn protect_anchored_spans(original: &str) -> ProtectedAnchors<'_> {
 /// because the folder decides on tokens as the detectors read them, and
 /// what is printed gets the text the line shows there instead. The markers
 /// are made again from `original`, the text the line was normalized from.
+#[cfg(test)]
 pub(crate) fn shown_token_value(original: &str, token: &Token) -> String {
-    let mut value = token.value_string();
-    if value.contains('\0') {
-        let protected = protect_anchored_spans(original);
-        restore_anchors(&mut value, &protected.renders);
+    ShownValues::new(original).of(token)
+}
+
+/// The values of one line's tokens as output shows them. Finding what the
+/// anchor markers stand for reads the whole line, so it is done once a line,
+/// and only for a line with a marked value.
+pub(crate) struct ShownValues<'a> {
+    original: &'a str,
+    renders: OnceCell<Vec<AnchorReplacement<'a>>>,
+}
+
+impl<'a> ShownValues<'a> {
+    pub(crate) fn new(original: &'a str) -> Self {
+        Self {
+            original,
+            renders: OnceCell::new(),
+        }
     }
-    value
+
+    pub(crate) fn of(&self, token: &Token) -> String {
+        let mut value = token.value_string();
+        if value.contains('\0') {
+            let renders = self.renders.get_or_init(|| {
+                #[cfg(test)]
+                ANCHOR_READS.set(ANCHOR_READS.get() + 1);
+                protect_anchored_spans(self.original).renders
+            });
+            restore_anchors(&mut value, renders);
+        }
+        value
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread read a line for what its markers stand for.
+    pub(crate) static ANCHOR_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Puts back what each anchor marker stands for, as the line shows it.

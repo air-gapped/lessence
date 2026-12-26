@@ -38,20 +38,21 @@ every CI build so the example is always real output.
 ## What a run gives you
 
 `lessence app.log` prints an **overview** on stdout, the complete map of the
-log: the **headline** (the dominant events, the top errors and warnings, and
-when other events start, stop or burst), the **briefing** (format, levels and
+log: the **headline** (the dominant events, the top errors and warnings, and,
+in a log with timestamps, when other events start, stop or burst), the **briefing** (format, levels and
 section counts), and every **group** (one distinct event) on one line, ranked in
 sections: errors, warnings, changes over time, rare, frequent, one-off runs. Each line
-carries the count, the level, the first source line (`L1234`, ready for
-`sed -n 1234p`), the timestamps of its first and last line as written, the whole template and the top values of each
-varying slot. Folding makes it short; nothing is left out. A default run saves
+carries the count, level (`-` if unknown), source lines (`L1234` or
+`L1234..L1350`), the whole template and any variation counts or samples.
+Where times are comparable, it shows the earliest and latest stamps as
+written. Folding makes it short; every event is there. A default run saves
 no file.
 
 `--report DIR` also keeps the **report**, the complete folded JSON of the run
 (one record per distinct event, with its count, its first and last raw lines
 and the values that varied), at `DIR/<run>/report.jsonl`; the locator then
-names that file and the overview ends with four `jq` recipes that query it by
-group id. `--report-max-bytes` caps one run (default 1G). lessence never
+names that file and the overview ends with four `jq` recipes, including a
+lookup by group id. `--report-max-bytes` caps one run (default 1G). lessence never
 deletes a report; `rm -r DIR` when you want the space.
 
 For a short view, use `--overview N`. A positive N selects errors and
@@ -81,7 +82,7 @@ Which output for which need:
 - the default run for orientation, plus a queryable report file with `--report DIR`;
 - `--format json` for the whole fold as JSONL on stdout, nothing saved;
 - `--preflight` for a one-object health summary of the log;
-- `--explain` is a developer mode that says why lines folded or split.
+- `--explain` compares a new group with its nearest earlier candidate, if any.
 
 ### Structured output for agents: `--format json`
 
@@ -95,17 +96,18 @@ The terminal summary includes a `completeness` contract with exact,
 lower-bound, or unknown counts for input skipped by safety limits, groups
 omitted by `--top`/`--summary`/`--fit`, and variation values hidden by sampling
 or rollup caps.
-Agents can answer "which pods?", "how many distinct UUIDs?", "when did
-this start?" from a single invocation without re-reading the log.
+Check `samples_complete` before listing pods and `distinct_count_kind`
+before quoting a UUID count. Read `time_range.first_seen` for the earliest stamp.
 
 ```bash
 kubectl logs pod/api | lessence --format json \
-  | jq -r 'select(.type == "group" and .count >= 100)
-           | "\(.normalized): \(.variation.UUID.distinct_count) distinct UUIDs"'
+  | jq -r 'select(.type == "group" and .variation.UUID)
+           | "\(.normalized): \(.variation.UUID.distinct_count) UUIDs (\(.variation.UUID.distinct_count_kind))"'
 ```
 
 Full schema: [`docs/format-json-schema.md`](docs/format-json-schema.md).
-Same input gives the same output, except the elapsed-time field; the rollup
+For repeatable JSON, ignore `elapsed_ms` and set `LESSENCE_SANITIZE_KEY`
+if using pseudonyms. The rollup
 parameters are corpus-calibrated, see
 [`docs/rollup-calibration.md`](docs/rollup-calibration.md).
 
@@ -150,13 +152,13 @@ lessence --format markdown app.log > report.md
 # Mask emails and credentials before sharing logs
 lessence --sanitize-pii app.log
 
-# Also mask hosts and addresses; pseudonyms keep the fold (same host, same tag)
+# Mask hosts and addresses (same host, same tag within a run)
 lessence --sanitize host:pseudonym,ip app.log
 ```
 
 ## Essence Mode
 
-Sometimes you want to see *what* is happening, not *when*. `--essence` replaces every timestamp with `<TIMESTAMP>` so lines that differ only in time fold together:
+Sometimes you want to see *what* is happening, not *when*. `--essence` replaces recognized timestamps with `<TIMESTAMP>` so lines that differ only in time fold together:
 
 ```
 $ lessence --essence --no-report -q app.log
@@ -241,9 +243,9 @@ Disable any with `--disable-patterns timestamp,email`.
 
 1. **Normalize** — replace variable parts with tokens (`<IP>`, `<TIMESTAMP>`, `<UUID>`)
 2. **Group** — match lines with similar normalized forms
-3. **Fold** — collapse groups of 3+ into representative line + count
+3. **Fold** — show each group once with its count. With `--no-report`, groups of 3+ show their first line, a count of the lines between, and their last line.
 
-Parallel by default — uses all CPU cores for normalization.
+Parallel by default — lessence picks the thread count for normalization.
 
 ## Agent Skill
 

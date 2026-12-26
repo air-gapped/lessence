@@ -8,7 +8,7 @@ Sections: Other jobs · Analysis Modes · Output Control · The saved report · 
 |---|---|
 | Orientation only, as JSON | `lessence --preflight app.log` |
 | All groups as JSONL for jq | `lessence --format json app.log` |
-| Why two lines split or folded | `lessence --explain app.log` |
+| Nearest candidate when a group formed | `lessence --explain app.log` |
 | Compare two periods or pods | `lessence --essence --no-report` on each, then `diff` |
 | Mask hosts and IPs before sharing | `lessence --sanitize host:pseudonym,ip app.log` |
 
@@ -23,7 +23,7 @@ journalctl: one event from many hosts is one event; the hosts are in its
 
 | Flag | Description |
 |------|-------------|
-| `--fit` / `--human` | One screen overview that stays visible after the command returns. Adapts to terminal height — no scrolling. Implies `--summary`. |
+| `--fit` / `--human` | Adapts the overview to terminal height when stdout is a terminal. Implies `--summary` unless you give `--top`. |
 | `--summary` | One-line-per-pattern frequency overview. Shows original representative lines, not normalized tokens. Combine with `--top N` for compact output. |
 | `--preflight` | JSON to stdout for automation/CI: the briefing (line count, levels, time span and histogram, templates, token counts) plus run metadata (version, schema_version, source, input_hash, format, degraded). Prints nothing else, so `--top`, `--summary`, `--fit`, `--explain` and `--stats-json` with it are a usage error (exit 2) naming the flag; `-q` is accepted. |
 
@@ -36,12 +36,12 @@ for a specific count, or drill into specific patterns with default mode.
 |------|---------|-------------|
 | `--format text\|markdown\|json` | `text` | Output format. `json` emits JSONL with per-group rollup metadata (best for agents — see SKILL.md). Markdown adds headers and code blocks for reports. |
 | `-q` / `--quiet` | off | Suppress statistics footer. Alias: `--no-stats`. |
-| `--stats-json` | off | Emit JSON statistics to stderr instead of the human-readable footer (which also goes to stderr since 0.4.4 — stdout carries only log output). The default run, `--summary` and `--top N` report the same `input_lines` (every physical line, continuations included) and compute `compression_ratio` and `collapsed_groups` the same way; `output_lines` is what that mode printed. |
-| `--top N` | off | Show only the N most frequent patterns, sorted by count descending. `--top 0` shows all patterns, in every mode. |
+| `--stats-json` | off | Emit JSON statistics to stderr instead of the human-readable footer (which also goes to stderr since 0.4.4 — stdout carries only log output). The default run, `--summary` and `--top N` report the same `input_lines` (every physical line, continuations included) and compute `compression_ratio` and `collapsed_groups` the same way; `output_lines` counts group output lines, one per printed group in the default map. |
+| `--top N` | off | Show the N most frequent patterns in descending count order. `--top 0` removes the pattern limit. |
 
 ## The saved report (default runs)
 
-A default run (`lessence app.log`, no `--format` and none of `--summary`,
+A default run (`lessence app.log`, text format and none of `--no-report`, `--summary`,
 `--top`, `--fit`, `--preflight`, `--explain`) prints an **overview** on
 stdout: every group, one line each. It saves no file: the overview is read
 back from a temporary file in the system temp directory, removed before the
@@ -55,7 +55,7 @@ declares everything it leaves out.
 | `--report DIR` (alias `--report-dir`) | none: no report saved | Keep the report: the run directory `run-<UTC date>-<8 hex>` is created under DIR (0700, report file 0600). DIR on tmpfs needs `--report-max-bytes N` too. |
 | `--report-max-bytes N` | `1G` | Per-run cap on the report file. K/M/G suffixes. Nothing bounds accumulated disk use; **a `--report` directory grows until you delete it**. |
 | `--no-report` | off | Print folded text to stdout and the briefing to stderr at the end of input. Has no effect in other modes. |
-| `--overview N\|all` | `all` | Groups in the stdout overview. `all` prints every group, one line each, error/warn first, then rarest first, with no byte budget and the whole template. Positive `N` (max 10000) selects errors and warnings first, then up to N other groups within `--overview-bytes`. `0` skips group entries. |
+| `--overview N\|all` | `all` | Groups in the stdout overview. `all` prints every group, one line each, in ranked sections starting with errors and warnings, with no byte budget and the whole template. Positive `N` (max 10000) selects errors and warnings first, then up to N other groups within `--overview-bytes`. `0` skips group entries. |
 | `--overview-bytes B` | `16384` | Byte budget for the whole short view of `--overview N` — briefing, locators, entries and recipes together. Usage error without `--overview N`. |
 
 The four that shape a report (`--report`, `--report-max-bytes`,
@@ -73,11 +73,11 @@ even with `--no-report`. A pipe from `tail -f` stays open. Use
 
 How to read the overview:
 
-1. A **`map:` line** comes right after the briefing header (first line under
+1. In a short view a **`map:` line** comes right after the briefing header (first line under
    `-q`): the event total (`<shown> of <total>` under `--overview N`), a warning
    that a head-cut output is missing the rest, and the report path, or
    `no report saved; --report DIR keeps one` without `--report`.
-   The **head locator** follows the briefing and the
+   With a short view or a saved report, the **head locator** follows the briefing and the
    **tail locator** follows the last entry, above the jq recipes, so
    a truncated capture keeps one of them. It names the report path (or says
    none was saved), whether the
@@ -89,15 +89,16 @@ How to read the overview:
    `printed < selected` means the byte budget cut the rest off; the report
    still has them.
 2. By default the **entries** are every group, one line each: groups with a
-   fatal or error member, then warn, then the rest, rarest first within each:
-   `[<count>x] id=<id> <level> L<first line> <first seen> → <last seen>  <template>  variation: …`.
+   fatal or error member, then warnings, changes over time, rare, frequent
+   and one-off runs. A timed entry can look like this
+   `[<count>x] id=<id> <level> L<first>..L<last> <first seen> → <last seen> |<timeline>| <template>  <values>`.
    `L<n>` is the group's first line in the source (`sed -n '<n>p'`).
    With multiple inputs, events and JSON kinds name each source, as in
    `first.log:L1..second.log:L9`. Stdin reads `-:L4`. Paths distinguish
    identical basenames and numbered suffixes distinguish repeated paths.
    The template is whole. With seven or more values, `VARIES` lists the status
    classes in the record and the three most frequent other values, then
-   counts the rest. The record keeps every value when there are 64 or fewer. Under
+   counts the rest. Each `VARIES` slot keeps every value when there are 64 or fewer. Under
    `--overview N` with positive N, selection prioritizes error/warn groups
    and adds up to N other groups, half rarest and half most frequent.
    Entries print in ascending group ID order. A full entry spans multiple
@@ -106,15 +107,15 @@ How to read the overview:
    bytes with `…`, a template over 1024 bytes and samples over 80 bytes are
    previewed, and the entry says `previewed here: template, samples` when
    this screen cut anything.
-3. **Two different omissions, never conflated.** `previewed here` is what the
+3. **In a short entry**, `previewed here` is what the
    screen cut; `report-sampled` on the `variation:` line is what the *report*
    itself does not hold, because the rollup hit its cap. The count kind is on
    the line too: `ip=9` is exact, `ip>=64` is a lower bound, `ip~9 (kind
    unstated)` means the record did not say. A template with two or more
    `<VARIES>` slots lists each slot on its own, in template order, with
    per-value counts unless every value in that slot occurred once:
-   `VARIES#1=7 ["cache"×2|"auth"×1|"db"×1] …[showing 3 of 7]  VARIES#2=2
-   ["n1"×4|"n2"×4]`. A group whose entry reads
+   `VARIES#1=7 ["oak"×2|"ash"×1|"birch"×1] …[showing 3 of 7]  VARIES#2=4
+   ["n1"×2|"n2"×2|"n3"×2] …[showing 3 of 4]`. A group whose entry reads
    `variation: not recorded` had no rollup computed, or nothing to vary — the
    record does not distinguish those, and neither does the overview.
 4. With `--report`, the **recipes** at the end are jq one-liners against the report by group
@@ -128,8 +129,8 @@ A `--report` directory is never pruned. Delete old `run-*` directories yourself.
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--essence` | off | Strip timestamps before normalization. Lines differing only by time merge. Useful for comparing log structure across time periods. |
-| `--threshold N` | 83 | Similarity percentage (0-100) required to group lines — since 0.4.4, the share of whitespace tokens two normalized lines have in common (longest common subsequence, so an inserted token no longer breaks grouping). Lower (e.g. 75) = more aggressive grouping but re-merges distinct HTTP status classes and boolean states; raise toward 88-92 only when per-message splitting matters more than fold cost (~2x output and time on diverse corpora). |
+| `--essence` | off | Replace recognized timestamps with `<TIMESTAMP>`. Lines differing only by time merge. Useful for comparing log structure across time periods. |
+| `--threshold N` | 83 | Similarity percentage (0-100) required to group lines — since 0.4.4, the share of whitespace tokens two normalized lines have in common (longest common subsequence, so an inserted token no longer breaks grouping). Lower (e.g. 75) = more aggressive grouping for similar lines that share their anchors; raise toward 88-92 only when per-message splitting matters more than fold cost (~2x output and time on diverse corpora). |
 | `--min-collapse N` | 3 | Minimum lines in a group before folding. 3 is also the floor — the binary rejects lower values. |
 | `--disable-patterns X,Y` | none | Comma-separated list of pattern detectors to skip. It also reaches values inside quoted strings. A detector that finds an entity `--sanitize` names stays on: `email` keeps `email`, `ip` keeps the address part of `network`, `host` keeps the host part of `network` and `timestamp` (a syslog host is placed by the timestamp before it). |
 
@@ -182,15 +183,14 @@ physical line, so a match hiding inside a frame still fails the run.
 
 Reach for it when a log folds worse than expected and the question is *why
 these lines did not join*. A singleton whose `nearest.score` sits just under
-`--threshold` with `first_diff` on a bare number, name, or quoted value is a
-shape lessence does not yet recognise:
+`--threshold` with `first_diff` on a bare number, name, or quoted value can point to a
+shape worth checking in the raw log:
 
 ```bash
 lessence --explain app.log | jq -c 'select(.count==1 and .nearest.score>70) | {n:.first.line_no, score:.nearest.score, diff:.nearest.first_diff}'
 ```
 
-Groups that joined an existing group, or were founded into an empty buffer,
-carry no `nearest`. The field is only computed under the flag and never
+`nearest` describes the founding line and is absent when there was no candidate. The field is only computed under the flag and never
 influences the fold; with the flag off, output is byte-identical.
 
 | Flag | Default | Description |
@@ -231,8 +231,8 @@ template shows a placeholder or a literal word whose scope is unclear.
 
 ## Reading a group's time range
 
-The text shows a group's timestamps exactly as the log wrote them: the
-stamp on its first line and the stamp on its last line, nothing computed.
+The overview shows the earliest and latest comparable stamps as written.
+The `--no-report` marker uses the stamps on the first and last lines.
 When a line carries two clocks, its own is the one a time field holds
 (`time`, `ts`, `timestamp`, `@timestamp`, `@t`, `datetime`, `asctime`);
 otherwise the first stamp on the line.
@@ -241,7 +241,7 @@ Compact timestamps such as `20240229235802` (`YYYYMMDDHHMMSS`) carry a year
 and no time zone. The briefing compares them on that clock and keeps the
 digits as written.
 
-Everything computed from the stamps is in the JSON. `time_range.first_seen`
+The JSON gives both ranges. `time_range.first_seen`
 and `last_seen` are the group's earliest and latest stamp. `time_range.buckets`
 counts members per bucket on the briefing histogram's grid (same
 `bucket_seconds`, same indices), present when 3 or more members carry a

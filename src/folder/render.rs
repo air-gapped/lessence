@@ -770,15 +770,19 @@ impl PatternFolder {
     ) -> Vec<String> {
         let mut types = std::collections::BTreeSet::new();
 
-        let get_token_info = |original: &str, token: &Token| -> (&'static str, String) {
-            let facts = token.facts();
-            let value = if facts.variation_compares_values {
-                crate::normalize::shown_token_value(original, token)
-            } else {
-                String::new()
+        let first_shown = crate::normalize::ShownValues::new(first_original);
+        let last_shown = crate::normalize::ShownValues::new(last_original);
+
+        let get_token_info =
+            |shown: &crate::normalize::ShownValues<'_>, token: &Token| -> (&'static str, String) {
+                let facts = token.facts();
+                let value = if facts.variation_compares_values {
+                    shown.of(token)
+                } else {
+                    String::new()
+                };
+                (facts.display_label, value)
             };
-            (facts.display_label, value)
-        };
 
         let mut first_values: std::collections::BTreeMap<&str, Vec<String>> =
             std::collections::BTreeMap::new();
@@ -786,12 +790,12 @@ impl PatternFolder {
             std::collections::BTreeMap::new();
 
         for token in first_tokens {
-            let (token_type, value) = get_token_info(first_original, token);
+            let (token_type, value) = get_token_info(&first_shown, token);
             first_values.entry(token_type).or_default().push(value);
         }
 
         for token in last_tokens {
-            let (token_type, value) = get_token_info(last_original, token);
+            let (token_type, value) = get_token_info(&last_shown, token);
             last_values.entry(token_type).or_default().push(value);
         }
 
