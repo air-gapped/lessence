@@ -58,7 +58,7 @@ deletes a report; `rm -r DIR` when you want the space.
 For a short view, use `--overview N`. A positive N selects errors and
 warnings first, then up to N other groups split between rare and frequent
 events. The view prints entries in ascending group ID order. An entry can
-span several lines. `--overview-bytes` limits the view to 16 KiB by default,
+span several lines. `--overview-bytes` limits the whole view to 16 KiB by default,
 and the locator counts omissions. `--overview 0` skips the group entries.
 
 `lessence --no-report app.log` prints folded text to stdout and the briefing

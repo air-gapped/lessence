@@ -56,7 +56,7 @@ declares everything it leaves out.
 | `--report-max-bytes N` | `1G` | Per-run cap on the report file. K/M/G suffixes. Nothing bounds accumulated disk use; **a `--report` directory grows until you delete it**. |
 | `--no-report` | off | Print folded text to stdout and the briefing to stderr at the end of input. Has no effect in other modes. |
 | `--overview N\|all` | `all` | Groups in the stdout overview. `all` prints every group, one line each, in ranked sections starting with errors and warnings, with no byte budget and the whole template. Positive `N` (max 10000) selects errors and warnings first, then up to N other groups within `--overview-bytes`. `0` skips group entries. |
-| `--overview-bytes B` | `16384` | Byte budget for the whole short view of `--overview N` — briefing, locators, entries and recipes together. Usage error without `--overview N`. |
+| `--overview-bytes B` | `16384` | Byte budget for the whole short view of `--overview N` — briefing, locators, JSON kinds, entries and recipes together. When JSON kinds do not fit, those with errors or warnings come first, a long one ends in `…[N more characters]`, and a `kinds:` line counts what is cut or left out. A budget too small for the fixed text is exceeded, and the view says by how much. Usage error without `--overview N`. |
 
 The four that shape a report (`--report`, `--report-max-bytes`,
 `--overview`, `--overview-bytes`) apply to the default run only; with any

@@ -1350,7 +1350,12 @@ fn recipes(locator: &Locator<'_>) -> String {
     )
 }
 
-fn map_line(locator: &Locator<'_>, total: usize, printed: usize, kinds: usize) -> String {
+fn map_line(
+    locator: &Locator<'_>,
+    total: usize,
+    printed: usize,
+    (shown_kinds, kinds): (usize, usize),
+) -> String {
     let events = if printed < total {
         format!("{printed} of {total}")
     } else {
@@ -1358,7 +1363,12 @@ fn map_line(locator: &Locator<'_>, total: usize, printed: usize, kinds: usize) -
     };
     let kinds = if kinds > 0 {
         let noun = if kinds == 1 { "kind" } else { "kinds" };
-        format!("{kinds} {noun} of JSON record and ")
+        let shown = if shown_kinds < kinds {
+            format!("{shown_kinds} of ")
+        } else {
+            String::new()
+        };
+        format!("{shown}{kinds} {noun} of JSON record and ")
     } else {
         String::new()
     };
@@ -1463,24 +1473,26 @@ pub fn render_planned(
     let planned = plan(
         path, locator, n, budget, brief, &tail, &pass, cached, key_map,
     )?;
-    let (selected, fitted) = match planned.planned {
+    let (selected, fitted) = match &planned.planned {
         Planned::OverBudget {
             selected,
             mandatory,
-        } => (selected, Err(mandatory)),
-        Planned::Fitted { selected, fitted } => (selected, Ok(fitted)),
+        } => (*selected, Err(*mandatory)),
+        Planned::Fitted { selected, fitted } => (*selected, Ok(fitted)),
     };
+    let kinds = &planned.kinds;
+    let kind_counts = (kinds.shown, key_map.kinds);
     let fitted = match fitted {
         Ok(fitted) => fitted,
         Err(mandatory) => {
             let message = over_budget_message(mandatory, budget);
             let head = locator.render(pass.total, selected, 0, pass.severe_total);
             out.write_all(
-                with_map(brief, &map_line(locator, pass.total, 0, key_map.kinds)).as_bytes(),
+                with_map(brief, &map_line(locator, pass.total, 0, kind_counts)).as_bytes(),
             )?;
             out.write_all(message.as_bytes())?;
             out.write_all(head.as_bytes())?;
-            out.write_all(key_map.text.as_bytes())?;
+            out.write_all(kinds.text.as_bytes())?;
             out.write_all(head.as_bytes())?;
             out.write_all(tail.as_bytes())?;
             return Ok(());
@@ -1495,12 +1507,12 @@ pub fn render_planned(
     out.write_all(
         with_map(
             brief,
-            &map_line(locator, pass.total, fitted.printed, key_map.kinds),
+            &map_line(locator, pass.total, fitted.printed, kind_counts),
         )
         .as_bytes(),
     )?;
     out.write_all(head.as_bytes())?;
-    out.write_all(key_map.text.as_bytes())?;
+    out.write_all(kinds.text.as_bytes())?;
     out.write_all(fitted.body.as_bytes())?;
     out.write_all(head.as_bytes())?;
     out.write_all(tail.as_bytes())?;
@@ -1513,12 +1525,18 @@ enum Planned {
 }
 
 pub struct Plan {
-    reserved: usize,
+    kinds: crate::keymap::FittedKinds,
+    groups_room: usize,
     severe_total: usize,
     planned: Planned,
 }
 
 impl Plan {
+    /// Map lines of the short view: its groups and its kinds of JSON record.
+    pub fn printed_rows(&self) -> usize {
+        self.printed_groups() + self.kinds.shown
+    }
+
     pub fn printed_groups(&self) -> usize {
         match &self.planned {
             Planned::OverBudget { .. } => 0,
@@ -1532,6 +1550,26 @@ impl Plan {
             Planned::Fitted { fitted, .. } => self.severe_total - fitted.printed_error_warn,
         }
     }
+}
+
+/// The room for kinds and groups together, and the most of it the groups may
+/// take. Whole kinds leave the groups the rest. Kinds too long for that share
+/// the room evenly, and then get what the groups leave.
+fn share_room(
+    room: usize,
+    key_map: &KeyMapSection,
+    least_kinds: usize,
+    selected: usize,
+) -> (usize, usize) {
+    let whole_kinds = key_map.text.len();
+    if whole_kinds <= room / 2 {
+        return (room, room - whole_kinds);
+    }
+    let room = room.saturating_sub(format!("{} of ", key_map.kinds).len());
+    if selected == 0 {
+        return (room, 0);
+    }
+    (room, (room / 2).min(room.saturating_sub(least_kinds)))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1549,38 +1587,49 @@ fn plan(
     let chosen = select(pass, n.min(pass.total));
     let selected = chosen.len();
     let longest_map = format!("{} of {}", pass.total, pass.total).len()
-        + map_line(locator, pass.total, pass.total, key_map.kinds).len()
+        + map_line(
+            locator,
+            pass.total,
+            pass.total,
+            (key_map.kinds, key_map.kinds),
+        )
+        .len()
         - pass.total.to_string().len();
-    let brief_len = brief.len() + key_map.text.len();
-    let reserved = brief_len + longest_map + 2 * locator.max_rendered_len(pass.total) + tail.len();
+    let fixed = brief.len() + longest_map + 2 * locator.max_rendered_len(pass.total) + tail.len();
+    let least_kinds = key_map.within(0);
+    let (room, groups_room) = share_room(
+        budget.saturating_sub(fixed),
+        key_map,
+        least_kinds.text.len(),
+        selected,
+    );
     let head_zero = locator.render(pass.total, selected, 0, pass.severe_total);
-    let mandatory = brief_len
-        + map_line(locator, pass.total, 0, key_map.kinds).len()
+    let mandatory = brief.len()
+        + least_kinds.text.len()
+        + map_line(locator, pass.total, 0, (least_kinds.shown, key_map.kinds)).len()
         + 2 * head_zero.len()
         + tail.len();
-    let planned = if mandatory > budget {
-        Planned::OverBudget {
+    let (planned, kinds) = if mandatory > budget {
+        let planned = Planned::OverBudget {
             selected,
             mandatory,
-        }
+        };
+        (planned, least_kinds)
     } else {
-        match cached {
+        let fitted = match cached {
             Some(Plan {
-                reserved: planned_reserved,
+                groups_room: planned_room,
                 planned: Planned::Fitted { fitted, .. },
                 ..
-            }) if planned_reserved == reserved => Planned::Fitted { selected, fitted },
-            _ => {
-                let mut reader = open(read_from)?;
-                Planned::Fitted {
-                    selected,
-                    fitted: fit_entries(&mut reader, &chosen, budget.saturating_sub(reserved))?,
-                }
-            }
-        }
+            }) if planned_room == groups_room => fitted,
+            _ => fit_entries(&mut open(read_from)?, &chosen, groups_room)?,
+        };
+        let kinds = key_map.within(room.saturating_sub(fitted.body.len()));
+        (Planned::Fitted { selected, fitted }, kinds)
     };
     Ok(Plan {
-        reserved,
+        kinds,
+        groups_room,
         severe_total: pass.severe_total,
         planned,
     })

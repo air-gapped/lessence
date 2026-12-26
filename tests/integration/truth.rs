@@ -363,3 +363,131 @@ fn stdin_is_a_named_input() {
         assert_eq!(warning["first"]["source_label"], "-");
     }
 }
+
+/// The kinds a short view names as left out or cut, and the kinds it prints.
+fn short_view(input: &str, args: &[&str]) -> (String, usize) {
+    let out = stdout(run(args, input));
+    assert!(out.len() <= 16_384, "{} bytes: {out:.3000}", out.len());
+    let kinds = out
+        .lines()
+        .filter(|l| l.starts_with('[') && l.contains('{'))
+        .count();
+    (out, kinds)
+}
+
+#[test]
+fn the_short_view_keeps_its_budget_when_json_records_are_very_long() {
+    let wide = |name: &str, i: usize| {
+        let keys: Vec<String> = (0..900)
+            .map(|k| format!("\"{name}_field_{k:04}\":\"å{k}-{}\"", i * k % 5))
+            .collect();
+        format!("{{{}}}\n", keys.join(","))
+    };
+    let long: String = (0..12)
+        .flat_map(|i| [wide("first", i), wide("second", i)])
+        .collect();
+    let plain = (0..30)
+        .map(|i| {
+            let words = "oak ash elm fir yew".replace(' ', &format!("{i}x "));
+            format!("{words} finished step\n")
+        })
+        .collect::<Vec<_>>()
+        .concat();
+    for input in [
+        long.clone(),
+        format!("{long}{plain}ERROR disk oak is full\n"),
+    ] {
+        for args in [&["--overview", "40"][..], &["--overview", "0"]] {
+            let (out, kinds) = short_view(&input, args);
+            assert_eq!(kinds, 2, "{out}");
+            assert_eq!(out.matches(" more characters]\n").count(), 2, "{out}");
+            assert!(!out.contains("budget exceeded"), "{out}");
+            assert!(out.contains("map: 2 kinds of JSON record and "), "{out}");
+            assert!(
+                out.contains(
+                    "\nkinds: 2 of 2 below, 2 of them cut; --overview all shows every kind whole\n"
+                ),
+                "{out}"
+            );
+            for line in out.lines().filter(|l| l.ends_with(" more characters]")) {
+                let (shown, rest) = line.rsplit_once(" …[").unwrap();
+                let more: usize = rest.split(' ').next().unwrap().parse().unwrap();
+                let whole = stdout(run(&[], &input));
+                let whole = whole.lines().find(|l| l.starts_with(shown)).unwrap();
+                assert_eq!(shown.chars().count() + more, whole.chars().count());
+            }
+        }
+        assert!(
+            !input.contains("ERROR")
+                || short_view(&input, &["--overview", "40"])
+                    .0
+                    .contains("ERROR disk oak is full")
+        );
+    }
+}
+
+#[test]
+fn the_short_view_counts_the_json_kinds_it_leaves_out_and_keeps_the_errors() {
+    let kinds: String = (0..400)
+        .map(|k| format!("{{\"key_{k}\":\"{}\",\"info\":1}}\n", "oak ".repeat(60)).repeat(3))
+        .collect();
+    let input = format!("{kinds}{{\"level\":\"error\",\"msg\":\"disk oak is full\"}}\n");
+    let (out, kinds) = short_view(&input, &["--overview", "40"]);
+    assert!(out.contains("disk oak is full"), "{out}");
+    assert!((20..401).contains(&kinds), "{kinds}: {out}");
+    assert!(
+        out.contains(&format!(
+            "map: {kinds} of 401 kinds of JSON record and 0 events"
+        )),
+        "{out}"
+    );
+    assert!(
+        out.contains(&format!("\nkinds: {kinds} of 401 below, ")),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_short_view_with_room_for_every_json_kind_says_nothing_of_cuts() {
+    let (out, kinds) = short_view("{\"a\":1}\n{\"b\":2}\nplain\n", &["--overview", "40"]);
+    assert_eq!(kinds, 2, "{out}");
+    assert!(
+        !out.contains("\nkinds: ") && !out.contains(" more characters]"),
+        "{out}"
+    );
+}
+
+#[test]
+fn the_short_view_with_json_kinds_keeps_every_budget_or_says_how_far_it_is_over() {
+    let kinds: String = (1..40)
+        .flat_map(|k| {
+            let keys: Vec<String> = (0..k * k).map(|n| format!("\"é{k}_{n}\":{n}")).collect();
+            [
+                format!("{{{}}}\n", keys.join(",")),
+                format!("plain é{k} line\n"),
+            ]
+        })
+        .collect();
+    let input = format!("{kinds}{{\"level\":\"warn\",\"msg\":\"disk oak\"}}\n");
+    for budget in (600..24_000).step_by(1_979) {
+        let size = budget.to_string();
+        for n in ["0", "40"] {
+            let out = stdout(run(&["--overview", n, "--overview-bytes", &size], &input));
+            let over = out
+                .split_once("budget exceeded by mandatory text (")
+                .map_or(0, |(_, rest)| {
+                    rest.split(' ').next().unwrap().parse().unwrap()
+                });
+            assert!(
+                out.len() <= budget + over,
+                "{n} {budget} {over}: {}",
+                out.len()
+            );
+            assert!(
+                over == 0 || out.len() == budget + over,
+                "{n} {budget} {over}"
+            );
+            assert!(budget < 3_000 || over == 0, "{n} {budget} {over}: {out}");
+        }
+    }
+}

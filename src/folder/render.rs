@@ -656,15 +656,13 @@ impl PatternFolder {
         map: &crate::keymap::KeyMapSection,
         plan: Option<&crate::overview::Plan>,
     ) {
-        let groups = plan.map_or_else(
+        self.stats.output_lines = plan.map_or_else(
             || {
-                self.stats
-                    .output_lines
-                    .saturating_sub(map.hidden_groups.len())
+                let groups = self.stats.output_lines;
+                groups.saturating_sub(map.hidden_groups.len()) + map.kinds
             },
-            crate::overview::Plan::printed_groups,
+            crate::overview::Plan::printed_rows,
         );
-        self.stats.output_lines = groups + map.kinds;
     }
 
     pub fn print_stats_json(&self, elapsed: Duration, writer: &mut impl Write) -> Result<()> {

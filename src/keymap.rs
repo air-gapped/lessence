@@ -972,6 +972,114 @@ pub struct KeyMapSection {
     pub hidden_groups: ahash::AHashSet<usize>,
 }
 
+/// The key map as a view with a byte budget prints it.
+#[derive(Debug, Default)]
+pub struct FittedKinds {
+    pub text: String,
+    pub shown: usize,
+}
+
+/// What a kind's line gets at least where lines are cut: its count, its
+/// lines and its first keys.
+const LEAST_KIND_BYTES: usize = 240;
+
+impl KeyMapSection {
+    /// The section in `room` bytes. When it does not fit, kinds with errors
+    /// or warnings come before others, short lines stay whole, long ones
+    /// share what is left, and one line says what was cut and left out.
+    pub fn within(&self, room: usize) -> FittedKinds {
+        if self.text.len() <= room {
+            return FittedKinds {
+                text: self.text.clone(),
+                shown: self.kinds,
+            };
+        }
+        let mut lines = self.text.lines();
+        let head = lines.next().unwrap_or_default();
+        let lines: Vec<&str> = lines.collect();
+        let mut by_count: Vec<&KindEntry> = self.entries.iter().collect();
+        by_count.sort_by_key(|kind| std::cmp::Reverse(kind.count));
+        let severe = |i: usize| {
+            use crate::briefing::Level;
+            matches!(
+                by_count[i].level,
+                Some(Level::Fatal | Level::Error | Level::Warn)
+            )
+        };
+        let mut order: Vec<usize> = (0..lines.len()).collect();
+        order.sort_by_key(|&i| !severe(i));
+
+        let most_note = self.cut_note(self.kinds, self.kinds, self.kinds).len();
+        let mut room = room.saturating_sub(head.len() + 1 + most_note);
+        let mut limits = vec![0; lines.len()];
+        let mut taken = Vec::new();
+        for i in order {
+            let least = (lines[i].len() + 1).min(LEAST_KIND_BYTES);
+            if least <= room {
+                room -= least;
+                limits[i] = least;
+                taken.push(i);
+            }
+        }
+        taken.sort_by_key(|&i| lines[i].len());
+        for (at, &i) in taken.iter().enumerate() {
+            let more = (lines[i].len() + 1 - limits[i]).min(room / (taken.len() - at));
+            limits[i] += more;
+            room -= more;
+        }
+
+        let mut kinds = String::new();
+        let mut cut = 0;
+        for (line, &limit) in lines.iter().zip(&limits).filter(|(_, limit)| **limit > 0) {
+            if line.len() < limit {
+                kinds.push_str(line);
+            } else {
+                cut += 1;
+                kinds.push_str(&cut_line(line, limit - 1));
+            }
+            kinds.push('\n');
+        }
+        let severe_out = (0..lines.len())
+            .filter(|&i| limits[i] == 0 && severe(i))
+            .count();
+        let note = self.cut_note(taken.len(), cut, severe_out);
+        let text = format!("{head}\n{note}{kinds}");
+        if self.text.len() <= text.len() {
+            return FittedKinds {
+                text: self.text.clone(),
+                shown: self.kinds,
+            };
+        }
+        FittedKinds {
+            text,
+            shown: taken.len(),
+        }
+    }
+
+    fn cut_note(&self, shown: usize, cut: usize, severe_out: usize) -> String {
+        let mut note = format!("kinds: {shown} of {} below", self.kinds);
+        if cut > 0 {
+            let _ = write!(note, ", {cut} of them cut");
+        }
+        if severe_out > 0 {
+            let _ = write!(note, ", {severe_out} left out hold errors or warnings");
+        }
+        note.push_str("; --overview all shows every kind whole\n");
+        note
+    }
+}
+
+/// The start of `line` and how many characters follow, in `max` bytes.
+fn cut_line(line: &str, max: usize) -> String {
+    let marker = |more: usize| format!(" …[{more} more characters]");
+    let room = max.saturating_sub(marker(line.chars().count()).len());
+    let end = (0..=room)
+        .rev()
+        .find(|&at| line.is_char_boundary(at))
+        .unwrap_or_default();
+    format!("{}{}", &line[..end], marker(line[end..].chars().count()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
