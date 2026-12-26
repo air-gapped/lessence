@@ -7811,3 +7811,35 @@ login refused for user ysolde on console tty
 login refused for user perrin on console tty
 login refused for user wendell on console tty
 login refused for user oriane on console tty
+
+##CASE bracketed-level-host groups=2
+##WHY A bracketed level in the host position names a severity.
+##FROM invented, timestamp followed by a tag
+12:00:20 [info] a:
+12:00:20 [error] a:
+
+##CASE assigned-object-level groups=2
+##WHY Assignment preserves the severity of the object.
+##FROM invented, assigned record
+x={"level":"info"}
+x={"level":"error"}
+
+##CASE mixed-width-syscalls groups=3
+##WHY Action numbers have the same meaning at every width.
+##FROM invented, wide action first
+a b c d syscall=257 e
+a b c d syscall=59 e
+a b c d syscall=42 e
+
+##CASE dotted-status-object groups=2
+##WHY The last key component identifies a status object.
+##FROM invented, HTTP object
+{"method":"GET","http.status":{"code":200}}
+{"method":"GET","http.status":{"code":204}}
+{"method":"GET","http.status":{"code":500}}
+
+##CASE result-words groups=2
+##WHY Distinct result words survive in a keyed field.
+##FROM invented, Chinese outcomes
+a b c d e result=成功
+a b c d e result=失败

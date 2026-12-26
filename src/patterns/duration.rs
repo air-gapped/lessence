@@ -290,7 +290,14 @@ impl DurationDetector {
             result,
             tokens,
             &INTEGER_REGEX,
-            Self::in_dashed_tuple,
+            |line, m| {
+                Self::in_dashed_tuple(line, m)
+                    || line[..m.start()]
+                        .strip_suffix("syscall=")
+                        .is_some_and(|prefix| {
+                            prefix.ends_with([' ', '\t', '(', '[']) || prefix.is_empty()
+                        })
+            },
             "<NUMBER>",
             Token::Number,
         );

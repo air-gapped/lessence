@@ -374,7 +374,7 @@ const MESSAGE_PREFIX_SCAN_BYTES: usize = 256;
 /// syslog `host tag:` header. A level word inside a sentence is what the
 /// message talks about, never its level.
 fn level_from_message_shape(tokens: &[Token], line: &str) -> Option<Level> {
-    let line = &line[..floor_char_boundary(line, MESSAGE_PREFIX_SCAN_BYTES)];
+    let line = whole_prefix(line, MESSAGE_PREFIX_SCAN_BYTES);
     let (message, stamped) = match message_start(tokens, line) {
         Ok(found) => found,
         Err(level) => return Some(level),
@@ -396,15 +396,21 @@ fn level_from_message_shape(tokens: &[Token], line: &str) -> Option<Level> {
         })
 }
 
-fn floor_char_boundary(s: &str, max: usize) -> usize {
+fn whole_prefix(s: &str, max: usize) -> &str {
     if s.len() <= max {
-        return s.len();
+        return s;
     }
     let mut end = max;
     while !s.is_char_boundary(end) {
         end -= 1;
     }
-    end
+    if !s[end..].starts_with(char::is_alphanumeric) {
+        return &s[..end];
+    }
+    while end > 0 && s.as_bytes()[end - 1].is_ascii_alphabetic() {
+        end -= 1;
+    }
+    &s[..end]
 }
 
 /// The text where the message opens: past leading whitespace, `[...]`
@@ -460,7 +466,7 @@ fn explicit_level_field(line: &str) -> Option<Level> {
         if !matches!(b, b'l' | b'L' | b's' | b'S' | b'"') {
             continue;
         }
-        scan_level_at(window, i, b, &mut scan);
+        scan_level_at(window, i, b, None, &mut scan);
         if let Some(level) = scan.level_eq.or(scan.severity_eq).or(scan.level_key) {
             return Some(level);
         }
@@ -605,7 +611,7 @@ fn json_prefix_and_level(line: &str) -> Option<(&str, Level)> {
 }
 
 /// Top-level keys that name a record's level, compared without case.
-const JSON_LEVEL_KEYS: [&str; 6] = [
+pub(crate) const JSON_LEVEL_KEYS: [&str; 6] = [
     "level",
     "lvl",
     "severity",
@@ -715,7 +721,7 @@ impl LevelScan {
     }
 }
 
-fn scan_level_at(window: &[u8], i: usize, b: u8, scan: &mut LevelScan) {
+fn scan_level_at(window: &[u8], i: usize, b: u8, after: Option<u8>, scan: &mut LevelScan) {
     if scan.bracket_level.is_none()
         && b == b'['
         && let Some(close) = window[i + 1..].iter().position(|&c| c == b']')
@@ -768,18 +774,22 @@ fn scan_level_at(window: &[u8], i: usize, b: u8, scan: &mut LevelScan) {
             j += 1;
         }
         let start_ok = start == 0 || window[start - 1].is_ascii_whitespace();
-        let end_ok = j == window.len() || window[j].is_ascii_whitespace() || window[j] == b':';
+        let end_ok = window
+            .get(j)
+            .copied()
+            .or(after)
+            .is_none_or(|b| b.is_ascii_whitespace() || b == b':');
         if all_upper && start_ok && end_ok {
             scan.caps_level = word_to_level(&window[start..j]);
         }
     }
 }
 
-fn scan_level(window: &[u8]) -> Option<Level> {
+fn scan_level(window: &[u8], after: Option<u8>) -> Option<Level> {
     let mut scan = LevelScan::default();
     let mut i = 0usize;
     while i < window.len() && !scan.found() {
-        scan_level_at(window, i, window[i], &mut scan);
+        scan_level_at(window, i, window[i], after, &mut scan);
         i += 1;
     }
     scan.level()
@@ -821,9 +831,9 @@ impl Level {
 }
 
 pub fn classify_level(line: &str) -> Option<Level> {
-    let bytes = line.as_bytes();
-    let window = &bytes[..bytes.len().min(LEVEL_FALLBACK_SCAN_BYTES)];
-    klog_header_level(window).or_else(|| scan_level(window))
+    let window = whole_prefix(line, LEVEL_FALLBACK_SCAN_BYTES).as_bytes();
+    klog_header_level(window)
+        .or_else(|| scan_level(window, line.as_bytes().get(window.len()).copied()))
 }
 
 fn klog_header_level(window: &[u8]) -> Option<Level> {
@@ -853,7 +863,14 @@ fn word_at(rest: &[u8]) -> Option<Level> {
         .iter()
         .position(|b| !b.is_ascii_alphabetic())
         .unwrap_or(rest.len());
-    if end == 0 {
+    if end == 0
+        || rest.get(end).is_some_and(|b| {
+            b.is_ascii_digit()
+                || (!b.is_ascii()
+                    && std::str::from_utf8(&rest[end..])
+                        .is_ok_and(|s| s.starts_with(char::is_alphanumeric)))
+        })
+    {
         return None;
     }
     word_to_level(&rest[..end])

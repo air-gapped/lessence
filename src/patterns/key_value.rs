@@ -143,6 +143,7 @@ impl KeyValueDetector {
     }
 
     fn apply_json_pattern(text: &mut String, tokens: &mut Vec<Token>) {
+        let assigned = text.contains('"') && Self::has_pair_outside_quotes(text);
         super::fold_matches(text, tokens, &JSON_KV_REGEX, |caps| {
             let key = caps.name("key").unwrap().as_str();
             let quoted = caps.name("quoted");
@@ -153,6 +154,14 @@ impl KeyValueDetector {
                 .or_else(|| caps.name("bare"))
                 .or_else(|| caps.name("lit"))
                 .map_or("null", |m| m.as_str());
+            if assigned
+                && crate::briefing::JSON_LEVEL_KEYS
+                    .iter()
+                    .any(|k| key.eq_ignore_ascii_case(k))
+                && crate::briefing::word_to_level(value.as_bytes()).is_some()
+            {
+                return None;
+            }
             let token = Self::pair(key, value);
             let whole = caps.get(0).unwrap().as_str();
             Some((
@@ -362,7 +371,9 @@ impl KeyValueDetector {
     fn is_common_config_pattern(key: &str, value: &str) -> bool {
         KEY_SUFFIXES.iter().any(|s| key.ends_with(s))
             || KEY_PREFIXES.iter().any(|p| key.starts_with(p))
-            || VALUE_SUFFIXES.iter().any(|s| value.ends_with(s))
+            || VALUE_SUFFIXES.iter().any(|s| {
+                value.ends_with(s) && (*s != "ms" || value.bytes().any(|b| b.is_ascii_digit()))
+            })
     }
 
     fn is_ip_address(value: &str) -> bool {

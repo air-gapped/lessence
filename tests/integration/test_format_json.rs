@@ -535,3 +535,134 @@ fn json_mixed_file_and_stdin_preserves_each_source() {
     assert!(group["last"]["source"].is_null());
     assert_eq!(group["last"]["line_no"], 2);
 }
+
+fn event_groups(input: &str) -> Vec<serde_json::Value> {
+    let mut file = NamedTempFile::new().unwrap();
+    writeln!(file, "{input}").unwrap();
+    parse_jsonl(&run_lessence_json(file.path().to_str().unwrap()))
+        .into_iter()
+        .filter(|row| row["type"] == "group")
+        .collect()
+}
+
+#[test]
+fn identity_host() {
+    for host in ["relay", "[relay]"] {
+        let line = format!("12:00:20 {host} a:");
+        assert!(
+            event_groups(&line)[0]["normalized"]
+                .as_str()
+                .unwrap()
+                .contains("<HOST>")
+        );
+    }
+    assert_eq!(
+        event_groups("12:00:20 [info] a:\n12:00:20 [error] a:").len(),
+        2
+    );
+    assert_eq!(event_groups("12:00:20 info a:\n12:00:20 error a:").len(), 2);
+}
+
+#[test]
+fn identity_object() {
+    assert_eq!(
+        event_groups("x={\"level\":\"info\"}\nx={\"level\":\"error\"}").len(),
+        2
+    );
+}
+
+#[test]
+fn identity_syscall() {
+    assert_eq!(event_groups("a syscall=257 b\na syscall=257 b").len(), 1);
+    assert_eq!(event_groups("a syscall=257 b\na syscall=263 b").len(), 2);
+    for order in [[257, 59, 42], [59, 42, 257]] {
+        let lines = order.map(|n| format!("a b c d syscall={n} e"));
+        assert_eq!(event_groups(&lines.join("\n")).len(), 3);
+    }
+}
+
+#[test]
+fn identity_status() {
+    for key in ["http.status", "http-status"] {
+        let lines =
+            [200, 204, 500].map(|n| format!(r#"{{"method":"GET","{key}":{{"code":{n}}}}}"#));
+        let groups = event_groups(&lines.join("\n"));
+        assert_eq!(groups.len(), 2);
+        assert!(
+            groups
+                .iter()
+                .any(|g| g["count"] == 2
+                    && g["normalized"].as_str().unwrap().contains("<STATUS_2XX>"))
+        );
+    }
+}
+
+#[test]
+fn identity_script() {
+    let lines = ["成功", "失败", "等待", "暂停", "开始", "完成", "结束"]
+        .map(|v| format!("a b c d e result={v}"));
+    assert_eq!(event_groups(&lines.join("\n")).len(), 1);
+    assert_eq!(event_groups(&lines[..2].join("\n")).len(), 2);
+}
+
+#[test]
+fn identity_verbs() {
+    assert_eq!(event_groups("op=12ms\nop=15ms").len(), 1);
+    assert_eq!(event_groups("op=arms\nop=disarms").len(), 2);
+}
+
+#[test]
+fn identity_boundary() {
+    assert!(event_groups("Audit of all available queues and related jobs showed zero ERRORS")[0]["level"].is_null());
+    assert!(event_groups(&format!("msg={} level=errors", "x".repeat(240)))[0]["level"].is_null());
+}
+
+#[test]
+fn identity_whole_level_at_cut() {
+    let caps = format!("{} ERROR, retry", "x".repeat(58));
+    assert!(event_groups(&caps)[0]["level"].is_null());
+    let json = format!(r#"{}{{"level":"error","code":"x"}} tail"#, "x".repeat(241));
+    assert_eq!(event_groups(&json)[0]["level"], "error");
+    for suffix in ['"', ')', ',', ' ', ':', 's', '2', 'é', '字'] {
+        let short = format!("(level=error{suffix} tail");
+        let expected = if suffix.is_alphanumeric() {
+            serde_json::Value::Null
+        } else {
+            event_groups(&short)[0]["level"].clone()
+        };
+        for end in 250..=262 {
+            let line = format!("{}{short}", "x".repeat(end - "(level=error".len()));
+            let want = if end > 256 {
+                &serde_json::Value::Null
+            } else {
+                &expected
+            };
+            assert_eq!(&event_groups(&line)[0]["level"], want, "{end} {suffix:?}");
+        }
+    }
+}
+
+#[test]
+fn identity_combining_marks() {
+    for pair in [
+        ["สำเร็จ", "ล้มเหลว"],
+        ["सफलता", "विफलता"],
+        ["cafe\u{301}", "cafe\u{300}"],
+    ] {
+        let lines = pair.map(|v| format!("a b c d e result={v}"));
+        assert_eq!(event_groups(&lines.join("\n")).len(), 2, "{pair:?}");
+    }
+    let users = [
+        "आशा",
+        "रीना",
+        "सुनीता",
+        "दीपक",
+        "सुमित",
+        "राहुल",
+        "मीरा",
+        "नीलम",
+        "गीता",
+    ];
+    let lines = users.map(|v| format!("a b c d e user={v}"));
+    assert_eq!(event_groups(&lines.join("\n")).len(), 1);
+}

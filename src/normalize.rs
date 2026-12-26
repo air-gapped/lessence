@@ -589,7 +589,7 @@ fn http_status_fields(
 }
 
 static STATUS_OBJECT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?i)"[a-z_]*status[a-z_]*"\s*:\s*\{"#)
+    Regex::new(r#"(?i)"(?:[^"\\]*[^a-z0-9"\\])?[a-z_]*status[a-z_]*"\s*:\s*\{"#)
         .expect("status object anchor pattern must compile")
 });
 
@@ -846,7 +846,12 @@ fn is_host_candidate(word: &str) -> bool {
     if is_facility_level_shape(word) {
         return false;
     }
-    word.chars().any(|c| c.is_ascii_lowercase())
+    let name = word
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(word);
+    word.bytes().any(|b| b.is_ascii_lowercase())
+        && crate::briefing::word_to_level(name.as_bytes()).is_none()
 }
 
 fn replace_syslog_host(s: &str) -> (String, Vec<Token>) {

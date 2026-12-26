@@ -84,7 +84,7 @@ impl<'a> Spot<'a> {
             .into_iter()
             .map(move |atom| match self.atom_word(atom).or(named) {
                 Some(word) => EventWord::Word(word),
-                None if atom.bytes().any(|b| b.is_ascii_alphanumeric()) => EventWord::Value(atom),
+                None if atom.contains(char::is_alphanumeric) => EventWord::Value(atom),
                 None => EventWord::Mark(atom),
             })
     }
@@ -140,7 +140,7 @@ fn event_words_differ(a: &LogLine, b: &LogLine) -> bool {
 fn ends_in_another_mark(a: &str, b: &str) -> bool {
     let mut xs = a.split_ascii_whitespace();
     let mut ys = b.split_ascii_whitespace();
-    let mark = |w: &str| !w.bytes().any(|b| b.is_ascii_alphanumeric());
+    let mark = |w: &str| !w.contains(char::is_alphanumeric);
     loop {
         match (xs.next(), ys.next()) {
             (Some(x), Some(y)) if x == y => {}
@@ -177,7 +177,7 @@ pub(super) fn line_word_diffs(a: &LogLine, b: &LogLine) -> Option<usize> {
 fn compare_words<const COUNT: bool>(a: &LogLine, b: &LogLine) -> Option<usize> {
     let value = |word: &str| shown_as_a_value(a, word) || shown_as_a_value(b, word);
     let (a, b) = (EventWords::of(a), EventWords::of(b));
-    let mark = |w: &str| !w.bytes().any(|b| b.is_ascii_alphanumeric());
+    let mark = |w: &str| !w.contains(char::is_alphanumeric);
     let numbers_differ = |x: &str, y: &str| {
         matches!(
             (named_number(a.text, x), named_number(b.text, y)),
@@ -322,7 +322,7 @@ fn atom_word(atom: &str) -> Option<&str> {
     let (key, value) = key_and_value(atom);
     let lead = atom.len()
         - atom
-            .trim_start_matches(|c: char| !c.is_ascii_alphanumeric())
+            .trim_start_matches(|c: char| !c.is_alphanumeric())
             .len();
     let after_key = if key.is_empty() {
         atom
@@ -416,11 +416,17 @@ fn keys_differ(ours: &str, theirs: &str) -> bool {
         )
 }
 
+fn combining_mark(c: char) -> bool {
+    static MARK: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"\p{M}").unwrap());
+    !c.is_ascii() && MARK.is_match(c.encode_utf8(&mut [0; 4]))
+}
+
 /// An atom split into the keys in front and the value after them, both
 /// stripped of quotes and marks: `msg='op=login` is (`msg='op`, `login`),
 /// `a::b::c` (a qualified name, not keys) is (``, `a::b::c`).
 pub(super) fn key_and_value(atom: &str) -> (&str, &str) {
-    let outside = |c: char| !c.is_ascii_alphanumeric();
+    let outside = |c: char| !c.is_alphanumeric() && !combining_mark(c);
     let trimmed = atom.trim_matches(outside);
     let bytes = trimmed.as_bytes();
     let mut value_at = 0;
@@ -462,6 +468,13 @@ fn key_like(k: &str) -> bool {
 /// by now.
 fn plain_letter_word(v: &str) -> bool {
     let part = |p: &str| {
+        if !p.is_ascii() {
+            return p.starts_with(char::is_alphabetic)
+                && p.ends_with(|c: char| c.is_alphabetic() || combining_mark(c))
+                && p.chars().all(|c| {
+                    c.is_alphabetic() || combining_mark(c) || matches!(c, '-' | '_' | '\'')
+                });
+        }
         let b = p.as_bytes();
         b.first().is_some_and(u8::is_ascii_alphabetic)
             && b.last().is_some_and(u8::is_ascii_alphabetic)
