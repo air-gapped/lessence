@@ -47,6 +47,7 @@ EVERYBODYS = {
     '192.168.0.0', '192.168.0.1',
     '192.168.1.1', '192.168.1.10', '192.168.1.100', '255.255.255.0', '255.255.255.255',
 }
+DOCUMENTATION_NETS = ('192.0.2.', '198.51.100.', '203.0.113.')
 TEXTBOOK_NETS = ('10.0.0.', '192.168.0.', '192.168.1.', '172.17.0.', '255.')
 TEXTBOOK_MACS = re.compile(r'00005e0053..|aabbccddeeff|001122334455|0123456789ab|deadbeef....|(.)\1{11}')
 SGR = re.compile(r'\x1b\[[0-9;:]*[A-Za-z]')
@@ -71,14 +72,15 @@ def macs(text):
 
 def addresses(text):
     for value in set(macs(text)):
-        yield value.lower()
+        if not re.sub('[^0-9a-f]', '', value.lower()).startswith('00005e0053'):
+            yield value.lower()
     for value in set(IPV4.findall(text)):
         try:
             address = ipaddress.ip_address(value)
         except ValueError:
             continue
         if address.is_private and not address.is_loopback and not address.is_unspecified \
-                and value not in EVERYBODYS:
+                and value not in EVERYBODYS and not value.startswith(DOCUMENTATION_NETS):
             yield value
 
 

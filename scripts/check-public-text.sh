@@ -62,6 +62,14 @@ complain() {
     complaints=$((complaints + 1))
 }
 
+# stdin: "name <address>" lines of who makes a commit. One that origin/main
+# already shows is public.
+check_identity() {
+    local known
+    known=$(git log --format='%an <%ae>%n%cn <%ce>' refs/remotes/origin/main 2>/dev/null | sort -u || true)
+    check_own_strings "the name or address of who commits" --added < <(grep -vxF -- "$known" || true)
+}
+
 check_names() {
     while IFS= read -r name; do
         [ -n "$name" ] || continue
@@ -189,6 +197,7 @@ case "${1:-}" in
         fi
         check_names < <(git diff --cached --name-only --diff-filter=ACMRT)
         check_own_strings "a file name" --added < <(git diff --cached --name-only --diff-filter=ACMRT)
+        check_identity < <({ git var GIT_AUTHOR_IDENT; git var GIT_COMMITTER_IDENT; } | sed 's/ [0-9]* [-+][0-9]*$//')
         added=$(git diff --cached -U0 --text --no-ext-diff --no-textconv --diff-filter=ACMRT | check_added_prose)
         complaints=$((complaints + added))
         report_private_names "$(git diff --cached -U0 --text --no-ext-diff --no-textconv --diff-filter=ACMRT | check_added_private_names)"
@@ -238,6 +247,7 @@ case "${1:-}" in
         report_private_names "$(git show --format= --diff-merges=separate -U0 --text --no-ext-diff --no-textconv --diff-filter=ACMRT "$2" | check_added_private_names)"
         check_own_strings "added" --added < <(git show --format= --diff-merges=separate -U0 --text --no-ext-diff --no-textconv --diff-filter=ACMRT "$2" | added_lines | cut -f2-)
         check_message "$(git show -s --format=%B "$2")"
+        check_identity < <(git show -s --format='%an <%ae>%n%cn <%ce>' "$2")
         ;;
     --addresses)
         between=$(git rev-list "$2..$3")

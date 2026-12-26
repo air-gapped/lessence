@@ -340,7 +340,22 @@ for private in "dial 10.""9.8.7" "mac 3c:7c:3f"":1e:0a:42" "peer oakhost"; do
     fi
     pt_git reset -q --hard HEAD~1
 done
+printf '203.0.113.7\n00:00:5e:00:53:07\n' > "$pt_dir/.private-values"
+own_case "example 203.0.113.7 at 00:00:5e:00:53:07" pass
 rm "$pt_dir/.private-values"
+pt_git commit -q --allow-empty --author "me <me@oakhost.example>" -m elm
+public_text_case "a word in the author's address" fail --commit HEAD
+pt_git update-ref refs/remotes/origin/main HEAD
+public_text_case "an author that origin/main already shows" pass --commit HEAD
+pt_git update-ref -d refs/remotes/origin/main
+pt_git reset -q --hard HEAD~1
+pt_git config user.email me@oakhost.example
+cases=$((cases + 1))
+echo elm > "$pt_dir/own.txt"; pt_git add own.txt
+if (cd "$pt_dir" && scripts/check-public-text.sh --staged) > /dev/null 2>&1; then
+    echo "hooks selftest: FAIL a word in the committer's address should fail at the commit" >&2; exit 1
+fi
+pt_git config --unset user.email
 own_case "peer OAKHOST up" fail
 own_case "at fd12"":3456:789a::1" fail
 own_case "listen fd12""::1" fail
