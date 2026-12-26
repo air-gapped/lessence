@@ -1,10 +1,14 @@
 //! The key map: the default text map of the lines that are JSON object
 //! records (lessence-qyf5, `docs/decisions/lessence-qyf5.md`). One line per
-//! kind of record (records with the same top-level keys) with its count, its
+//! kind of record (same top-level keys and normalized prefix) with its count, its
 //! first and last line, and every key of that kind merged into one JSON tree.
 //! A key whose one value every record carries shows that value; a key with
 //! few values shows each with its count; a key with more shows how many.
 
+use crate::briefing::Level;
+use crate::folder::PrefixValues;
+use crate::normalize::Normalizer;
+use crate::patterns::{LogLine, Token};
 use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::hash::{BuildHasher, Hash, Hasher};
@@ -19,16 +23,15 @@ const VALUES_SHOWN: usize = crate::folder::MAX_EVENT_WORDS;
 /// it the count prints as a lower bound and the stored hashes are dropped.
 pub const DISTINCT_CAP: usize = 16_384;
 
+type Pairs<'a> = Vec<(Cow<'a, str>, Json<'a>)>;
+
 /// The JSON object record a line holds, after an optional prefix such as
 /// `[pod/name/container] `: the object that runs from a `{` to the end of the
 /// line. Only a line that ends in `}` is parsed at all. A prefix is metadata
 /// set off by whitespace and holds no quoted text: an object glued to a key
 /// (`nodeConfig={...}`) or after a quoted message is a value the line's
 /// message carries, and the line stays in the map with its message.
-fn json_record_of<'a>(
-    line: &'a str,
-    previous: Option<&Node>,
-) -> Option<Vec<(Cow<'a, str>, Json<'a>)>> {
+fn json_record_of<'a>(line: &'a str, previous: Option<&Node>) -> Option<(&'a str, Pairs<'a>)> {
     let line = line.trim_end();
     if !line.ends_with('}') {
         return None;
@@ -42,7 +45,11 @@ fn json_record_of<'a>(
                 .next_back()
                 .is_none_or(char::is_whitespace)
         })
-        .find_map(|(at, _)| Parser::new(&line[at..]).record(previous))
+        .find_map(|(at, _)| {
+            Parser::new(&line[at..])
+                .record(previous)
+                .map(|pairs| (&line[..at], pairs))
+        })
 }
 
 /// A parsed value whose objects keep their keys in the order the record
@@ -326,33 +333,37 @@ impl<'a> Parser<'a> {
     }
 }
 
+fn outside_strings(json: &[u8]) -> impl Iterator<Item = (usize, u8)> + '_ {
+    let (mut quoted, mut escaped) = (false, false);
+    json.iter().copied().enumerate().filter(move |&(_, c)| {
+        if escaped {
+            escaped = false;
+        } else if c == b'"' {
+            quoted = !quoted;
+        } else if quoted {
+            escaped = c == b'\\';
+        } else {
+            return true;
+        }
+        false
+    })
+}
+
 /// JSON text with the whitespace between its tokens removed.
 fn compact(text: &str) -> Cow<'_, str> {
-    if !text
-        .bytes()
-        .any(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r'))
-    {
+    let mut spaces = outside_strings(text.as_bytes())
+        .filter(|(_, c)| c.is_ascii_whitespace())
+        .peekable();
+    if spaces.peek().is_none() {
         return Cow::Borrowed(text);
     }
     let mut out = String::with_capacity(text.len());
-    let (mut in_string, mut escaped) = (false, false);
-    for ch in text.chars() {
-        if in_string {
-            out.push(ch);
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == '"' {
-                in_string = false;
-            }
-        } else if ch == '"' {
-            in_string = true;
-            out.push(ch);
-        } else if !matches!(ch, ' ' | '\t' | '\n' | '\r') {
-            out.push(ch);
-        }
+    let mut start = 0;
+    for (i, _) in spaces {
+        out.push_str(&text[start..i]);
+        start = i + 1;
     }
+    out.push_str(&text[start..]);
     Cow::Owned(out)
 }
 
@@ -362,13 +373,13 @@ fn write_json_string(out: &mut Vec<u8>, s: &str) {
 
 /// Keep counts while they fit. Once there are too many to show, only
 /// distinct hashes matter, and only up to the cap.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Leaf {
     carried: usize,
     values: Values,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 enum Values {
     Counted(Vec<ValueCount>),
     Distinct(ahash::AHashSet<u64>),
@@ -376,7 +387,7 @@ enum Values {
 }
 
 /// A value as the log wrote it, a string without its quotes.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct ValueCount {
     hash: u64,
     shown: String,
@@ -426,6 +437,40 @@ impl Leaf {
         }
     }
 
+    fn absorb(&mut self, other: &Self) {
+        self.carried += other.carried;
+        if matches!(self.values, Values::Capped) || matches!(other.values, Values::Capped) {
+            self.values = Values::Capped;
+            return;
+        }
+        if let (Values::Counted(left), Values::Counted(right)) = (&mut self.values, &other.values) {
+            for value in right {
+                if let Some(old) = left.iter_mut().find(|c| c.hash == value.hash) {
+                    old.count += value.count;
+                } else {
+                    left.push(value.clone());
+                }
+            }
+            if left.len() > VALUES_SHOWN {
+                self.values = Values::Distinct(left.iter().map(|c| c.hash).collect());
+            }
+            return;
+        }
+        if let Values::Counted(left) = &self.values {
+            self.values = Values::Distinct(left.iter().map(|c| c.hash).collect());
+        }
+        if let Values::Distinct(left) = &mut self.values {
+            match &other.values {
+                Values::Distinct(right) => left.extend(right.iter().copied()),
+                Values::Counted(right) => left.extend(right.iter().map(|c| c.hash)),
+                Values::Capped => unreachable!(),
+            }
+            if left.len() > DISTINCT_CAP {
+                self.values = Values::Capped;
+            }
+        }
+    }
+
     /// Renders the key's value for a kind of `records` records.
     fn render(&self, out: &mut Vec<u8>, records: usize) {
         match &self.values {
@@ -471,18 +516,33 @@ fn value_hash(value: &Scalar<'_>, hasher: &ahash::RandomState) -> u64 {
 }
 
 /// One object of a kind's merged tree: its keys in the order first seen.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 struct Node {
     keys: Vec<(String, Child)>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 enum Child {
     Object(Node),
     Leaf(Leaf),
 }
 
 impl Node {
+    fn absorb(&mut self, other: &Self) {
+        for (key, value) in &other.keys {
+            let Some((_, child)) = self.keys.iter_mut().find(|(k, _)| k == key) else {
+                self.keys.push((key.clone(), value.clone()));
+                continue;
+            };
+            match (child, value) {
+                (Child::Object(a), Child::Object(b)) => a.absorb(b),
+                (Child::Leaf(a), Child::Leaf(b)) => a.absorb(b),
+                (a @ Child::Leaf(_), Child::Object(_)) => *a = value.clone(),
+                (Child::Object(_), Child::Leaf(_)) => {}
+            }
+        }
+    }
+
     /// Merges one record's object into the tree. A key that is an object in
     /// one record and a scalar in another stays the object.
     fn merge(&mut self, pairs: Vec<(Cow<'_, str>, Json<'_>)>, hasher: &ahash::RandomState) {
@@ -530,12 +590,63 @@ impl Node {
     }
 }
 
+#[derive(Debug, Default)]
+struct Spacing {
+    colon: Box<str>,
+    comma: Box<str>,
+}
+
+impl Spacing {
+    fn of(json: &str) -> Self {
+        let mut marks = outside_strings(json.as_bytes());
+        let mut after = |mark| {
+            marks
+                .find(|&(_, c)| c == mark)
+                .map(|(i, _)| {
+                    let tail = &json[i + 1..];
+                    tail[..tail.len() - tail.trim_start().len()].into()
+                })
+                .unwrap_or_default()
+        };
+        Self {
+            colon: after(b':'),
+            comma: after(b','),
+        }
+    }
+
+    fn render(&self, out: &mut Vec<u8>, tree: &Node, count: usize) {
+        if self.colon.is_empty() && self.comma.is_empty() {
+            tree.render(out, count);
+            return;
+        }
+        let mut json = Vec::new();
+        tree.render(&mut json, count);
+        let mut start = 0;
+        for (i, c) in outside_strings(&json) {
+            let space = match c {
+                b':' => &self.colon,
+                b',' => &self.comma,
+                _ => continue,
+            };
+            out.extend_from_slice(&json[start..=i]);
+            out.extend_from_slice(space.as_bytes());
+            start = i + 1;
+        }
+        out.extend_from_slice(&json[start..]);
+    }
+}
+
 #[derive(Debug)]
 struct Kind {
+    raw: String,
+    prefix: Option<u64>,
+    spaces: Spacing,
+    values: Option<Box<PrefixValues>>,
     count: usize,
     first_line: usize,
     last_line: usize,
-    level: Option<crate::briefing::Level>,
+    last_position: usize,
+    level: Option<Level>,
     tree: Node,
 }
 
@@ -555,7 +666,13 @@ pub struct KindEntry {
 pub struct KeyMap {
     kinds: Vec<Kind>,
     last_kind: Option<usize>,
-    kind_of_keys: ahash::AHashMap<String, usize>,
+    by_keys: ahash::AHashMap<String, ahash::AHashMap<Option<u64>, usize>>,
+    config: crate::Config,
+    /// The last texts read, each with its times cut out and
+    /// followed by its form in the whole line, and what they read as.
+    cached: std::collections::VecDeque<(String, LogLine)>,
+    #[cfg(test)]
+    prefix_misses: usize,
     records: usize,
     hasher: ahash::RandomState,
 }
@@ -565,7 +682,11 @@ impl Default for KeyMap {
         KeyMap {
             kinds: Vec::new(),
             last_kind: None,
-            kind_of_keys: ahash::AHashMap::new(),
+            by_keys: ahash::AHashMap::new(),
+            config: crate::Config::default(),
+            cached: std::collections::VecDeque::new(),
+            #[cfg(test)]
+            prefix_misses: 0,
             records: 0,
             hasher: ahash::RandomState::with_seeds(
                 0x6c65_7373_656e_6365,
@@ -592,52 +713,124 @@ impl KeyMap {
         line_no: usize,
         level: Option<crate::briefing::Level>,
     ) -> bool {
-        if !line.contains('{') {
-            return false;
+        let normalizer = Normalizer::new(self.config.clone());
+        self.take_record(line, line_no, level, None, &normalizer)
+    }
+
+    pub(crate) fn new(config: crate::Config) -> Self {
+        Self {
+            config,
+            ..Self::default()
         }
+    }
+
+    pub(crate) fn observe_with(
+        &mut self,
+        line: &LogLine,
+        line_no: usize,
+        normalizer: &Normalizer,
+    ) -> bool {
+        self.take_record(&line.original, line_no, line.level, Some(line), normalizer)
+    }
+
+    fn take_record(
+        &mut self,
+        line: &str,
+        line_no: usize,
+        level: Option<Level>,
+        read: Option<&LogLine>,
+        normalizer: &Normalizer,
+    ) -> bool {
         let previous = self.last_kind.map(|at| &self.kinds[at].tree);
-        let Some(pairs) = json_record_of(line, previous) else {
+        let Some((raw, pairs)) = json_record_of(line, previous) else {
             return false;
         };
+        let cached = if raw.is_empty() {
+            None
+        } else {
+            const CAPACITY: usize = 8;
+            let text = read.map_or_else(|| raw.to_owned(), |line| without_times(raw, line));
+            if let Some(i) = self.cached.iter().position(|(held, _)| *held == text) {
+                Some(i)
+            } else {
+                let Ok(form) = normalizer.normalize_line(format!("{raw}done")) else {
+                    return false;
+                };
+                #[cfg(test)]
+                {
+                    self.prefix_misses += 1;
+                }
+                if self.cached.len() == CAPACITY {
+                    self.cached.pop_back();
+                }
+                self.cached.push_front((text, form));
+                Some(0)
+            }
+        };
+        let prefix = cached.map(|i| self.cached[i].1.hash);
         let at = self
             .last_kind
             .filter(|&at| {
-                self.kinds[at]
-                    .tree
-                    .keys
-                    .iter()
-                    .map(|(k, _)| k.as_str())
-                    .eq(pairs.iter().map(|(k, _)| k.as_ref()))
+                let kind = &self.kinds[at];
+                kind.prefix == prefix
+                    && kind
+                        .tree
+                        .keys
+                        .iter()
+                        .map(|(k, _)| k.as_str())
+                        .eq(pairs.iter().map(|(k, _)| k.as_ref()))
             })
-            .unwrap_or_else(|| self.kind_for(&pairs, line_no));
+            .unwrap_or_else(|| self.kind_for(&pairs, line_no, prefix, raw, &line[raw.len()..]));
         self.last_kind = Some(at);
         let kind = &mut self.kinds[at];
+        if let Some(form) = cached.map(|i| &self.cached[i].1)
+            && form.original.strip_suffix("done") != Some(&kind.raw)
+            && !form.tokens.is_empty()
+        {
+            kind.values
+                .get_or_insert_with(Default::default)
+                .record(form);
+        }
         kind.count += 1;
         kind.last_line = line_no;
-        kind.level = crate::briefing::Level::most_severe(kind.level, level);
+        kind.last_position = self.records;
+        kind.level = Level::most_severe(kind.level, level);
         kind.tree.merge(pairs, &self.hasher);
         self.records += 1;
         true
     }
 
-    fn kind_for(&mut self, pairs: &[(Cow<'_, str>, Json<'_>)], line_no: usize) -> usize {
+    fn kind_for(
+        &mut self,
+        pairs: &[(Cow<'_, str>, Json<'_>)],
+        line_no: usize,
+        prefix: Option<u64>,
+        raw: &str,
+        json: &str,
+    ) -> usize {
         let mut keys: Vec<&str> = pairs.iter().map(|(k, _)| &**k).collect();
         keys.sort_unstable();
         let mut signature = String::new();
         for key in keys {
             let _ = write!(signature, "{}:{key}", key.len());
         }
-        if let Some(&at) = self.kind_of_keys.get(&signature) {
+        let family = self.by_keys.entry(signature).or_default();
+        if let Some(&at) = family.get(&prefix) {
             at
         } else {
             self.kinds.push(Kind {
+                prefix,
+                raw: raw.to_owned(),
+                spaces: Spacing::of(json),
+                values: None,
+                last_position: 0,
                 count: 0,
                 first_line: line_no,
                 last_line: line_no,
                 level: None,
                 tree: Node::default(),
             });
-            self.kind_of_keys.insert(signature, self.kinds.len() - 1);
+            family.insert(prefix, self.kinds.len() - 1);
             self.kinds.len() - 1
         }
     }
@@ -647,29 +840,62 @@ impl KeyMap {
     }
 
     pub fn kinds(&self) -> usize {
-        self.kinds.len()
+        self.entries().len()
     }
 
-    /// Every kind in first-seen order, for the ranked map.
     pub fn entries(&self) -> Vec<KindEntry> {
-        self.kinds
-            .iter()
-            .map(|kind| {
-                let mut text = Vec::new();
-                kind.tree.render(&mut text, kind.count);
-                KindEntry {
-                    count: kind.count,
-                    first_line: kind.first_line,
-                    last_line: kind.last_line,
-                    level: kind.level,
-                    text: String::from_utf8(text).expect("JSON is UTF-8"),
+        let mut rows = Vec::new();
+        let mut emit = |ids: &[usize], prefix: &str, tail: Vec<u8>| {
+            let mut ids = ids.to_vec();
+            ids.sort_unstable();
+            let first = &self.kinds[ids[0]];
+            let mut tree = Cow::Borrowed(&first.tree);
+            let mut level = first.level;
+            let mut count = first.count;
+            let mut last = first;
+            for &id in &ids[1..] {
+                let other = &self.kinds[id];
+                count += other.count;
+                level = Level::most_severe(level, other.level);
+                if other.last_position > last.last_position {
+                    last = other;
                 }
-            })
-            .collect()
+                tree.to_mut().absorb(&other.tree);
+            }
+            let mut text = prefix.as_bytes().to_vec();
+            first.spaces.render(&mut text, &tree, count);
+            text.extend(tail);
+            rows.push((
+                ids[0],
+                KindEntry {
+                    count,
+                    first_line: first.first_line,
+                    last_line: last.last_line,
+                    level,
+                    text: String::from_utf8(text).expect("JSON is UTF-8"),
+                },
+            ));
+        };
+        for family in self.by_keys.values() {
+            if let Some(id) = family.get(&None) {
+                emit(&[*id], "", Vec::new());
+            }
+            let mut ids: Vec<_> = family.iter().filter_map(|(p, &id)| p.map(|_| id)).collect();
+            if ids.is_empty() {
+                continue;
+            }
+            ids.sort_unstable();
+            crate::folder::fold_prefixes(
+                self.config.clone(),
+                ids.into_iter().map(|i| (i, self.kinds[i].raw.as_str())),
+                |i| (self.kinds[i].count, self.kinds[i].values.as_deref()),
+                &mut emit,
+            );
+        }
+        rows.sort_unstable_by_key(|r| r.0);
+        rows.into_iter().map(|r| r.1).collect()
     }
 
-    /// The section the map prints before its other lines: a header, then one
-    /// line per kind, most records first.
     pub fn render(&self, total_lines: usize) -> String {
         self.render_entries(total_lines, &self.entries())
     }
@@ -678,15 +904,11 @@ impl KeyMap {
         if self.records == 0 {
             return String::new();
         }
-        let noun = if self.kinds.len() == 1 {
-            "kind"
-        } else {
-            "kinds"
-        };
+        let noun = if entries.len() == 1 { "kind" } else { "kinds" };
         let mut out = format!(
             "{} of {total_lines} lines are JSON records, of {} {noun}:\n",
             self.records,
-            self.kinds.len()
+            entries.len()
         );
         let mut order: Vec<&KindEntry> = entries.iter().collect();
         order.sort_by_key(|kind| std::cmp::Reverse(kind.count));
@@ -706,6 +928,34 @@ impl KeyMap {
 /// What the default map takes from the key map: the section it prints, how
 /// many kinds that section lists, and the ids of the report's groups whose
 /// every member is a JSON record, which the map no longer lists one by one.
+/// The text `raw` in front of a line's JSON, each time cut out that the line
+/// shows as a whole word `<TIMESTAMP>` at the same place, and then the text as
+/// the line shows it. Texts equal here differ in nothing but those times.
+fn without_times(raw: &str, line: &LogLine) -> String {
+    let shown = line.normalized().split('{').next().unwrap_or_default();
+    let mut text = raw.to_owned();
+    for (word, _) in shown
+        .split_whitespace()
+        .enumerate()
+        .filter(|(_, w)| *w == "<TIMESTAMP>")
+    {
+        let whole = |&(at, time): &(usize, &str)| {
+            let (before, after) = (&text[..at], &text[at + time.len()..]);
+            before.split_whitespace().count() == word
+                && before.chars().next_back().is_none_or(char::is_whitespace)
+                && after.chars().next().is_none_or(char::is_whitespace)
+        };
+        let found = line.tokens.iter().find_map(|token| match token {
+            Token::Timestamp(time) => text.match_indices(time.as_str()).find(whole),
+            _ => None,
+        });
+        if let Some((at, len)) = found.map(|(at, time)| (at, time.len())) {
+            text.replace_range(at..at + len, "\0");
+        }
+    }
+    text + shown
+}
+
 #[derive(Debug, Default)]
 pub struct KeyMapSection {
     pub text: String,
@@ -733,6 +983,78 @@ mod tests {
     }
 
     #[test]
+    fn alternating_klog_texts_are_normalized_once_each() {
+        let mut map = KeyMap::default();
+        let normalizer = Normalizer::new(crate::Config::default());
+        for i in 0..400 {
+            let action = ["GetSize", "GetName", "GetAge", "GetTime"][i % 4];
+            let line=normalizer.normalize_line(format!("[pod/relay-1/relay] I0417 08:00:00.{i:06} 7 server.go:42] call: /relay/{action} requests {{\"id\":{i}}}")).unwrap();
+            assert!(map.observe_with(&line, i + 1, &normalizer));
+        }
+        assert_eq!(map.prefix_misses, 4);
+        let entries = map.entries();
+        assert_eq!(entries.iter().map(|e| e.count).sum::<usize>(), 400);
+        let out = map.render(400);
+        assert!(out.contains("/relay/GetSize×100"), "{out}");
+        for n in 1..=64 {
+            assert!(map.observe(&format!("retry {n} {{}}"), 400 + n));
+        }
+        assert_eq!(map.cached.len(), 8);
+    }
+
+    #[test]
+    fn a_time_the_text_does_not_show_as_one_keeps_its_text_apart() {
+        let mut map = KeyMap::default();
+        let normalizer = Normalizer::new(crate::Config::default());
+        let day = |d: usize| format!("2031-02-0{d}T04:05:01Z");
+        for d in 3..6 {
+            let (time, no) = (day(d), d - 2);
+            let text = format!("ERROR restore of db_{time} failed {{\"time\":\"{time}\"}}");
+            let line = normalizer.normalize_line(text).unwrap();
+            assert!(map.observe_with(&line, no, &normalizer));
+        }
+        let out = map.render(3);
+        assert!(
+            out.contains(&format!("db_{}×1|db_{}×1", day(4), day(5))),
+            "{out}"
+        );
+        let mut map = KeyMap::default();
+        for d in 3..6 {
+            let text = format!(
+                "GET https://fir.example.org/a?from={0} ok {{\"time\":\"{0}\"}}",
+                day(d)
+            );
+            let line = normalizer.normalize_line(text).unwrap();
+            assert!(map.observe_with(&line, d - 2, &normalizer));
+        }
+        let out = map.render(3);
+        assert!(
+            (3..6).all(|d| out.contains(&format!("from={}", day(d)))),
+            "{out}"
+        );
+        for (no, text) in [
+            (4, format!("{} INFO x {{}}", day(6))),
+            (5, "\0 INFO x {}".into()),
+        ] {
+            let line = normalizer.normalize_line(text).unwrap();
+            assert!(map.observe_with(&line, no, &normalizer));
+        }
+        assert_eq!(map.entries().len(), 3, "{}", map.render(5));
+    }
+
+    #[test]
+    fn first_separators_apply_to_arrays_and_new_nested_keys() {
+        let rows = kind_lines(&[
+            r#"{"a:,": [1,  2], "b":{}}"#,
+            r#"{"a:,":[1,2],"b":{"c":3,"d":4}}"#,
+        ]);
+        assert_eq!(
+            rows,
+            [r#"[2x] L1..L2 {"a:,": [1,  2],  "b": {"c": "3×1",  "d": "4×1"}}"#]
+        );
+    }
+
+    #[test]
     fn a_prefixed_record_is_a_record_and_plain_text_is_not() {
         let mut map = KeyMap::default();
         assert!(map.observe(r#"[pod/a-1/app] {"level":"info","msg":"up"}"#, 1));
@@ -742,7 +1064,7 @@ mod tests {
         assert!(!map.observe(r#"["an","array"]"#, 5));
         assert!(!map.observe(r#"{"open":"never closed""#, 6));
         assert_eq!(map.records(), 2);
-        assert_eq!(map.kinds(), 1);
+        assert_eq!(map.kinds(), 2);
     }
 
     #[test]
@@ -872,7 +1194,7 @@ mod tests {
             kind_lines(&[
                 r#"{ "ts" : 1787965945.1462533, "a" : [ 1, "x y" ], "e" : "caf\u00e9\n" }"#
             ]),
-            vec![r#"[1x] L1 {"ts":1787965945.1462533,"a":[1,"x y"],"e":"café\n"}"#]
+            vec![r#"[1x] L1 {"ts": 1787965945.1462533, "a": [1, "x y"], "e": "café\n"}"#]
         );
     }
 
@@ -932,7 +1254,7 @@ mod tests {
         assert!(map.observe(r#"{"a":[ { "b": [ "x y", 2 ], "b": 3 } ]}"#, 1));
         assert!(!map.observe(r#"{"a":[{"b":[1,]}]}"#, 2));
         assert!(!map.observe(r#"{"a":[{"b":"\ud800"}]}"#, 3));
-        assert_eq!(map.entries()[0].text, r#"{"a":[{"b":["x y",2],"b":3}]}"#);
+        assert_eq!(map.entries()[0].text, r#"{"a":[{"b":["x y", 2], "b":3}]}"#);
     }
 
     #[test]

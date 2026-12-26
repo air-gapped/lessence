@@ -7636,7 +7636,7 @@ Warning Unhealthy pod/web-0 Readiness probe failed: HTTP probe failed with statu
 [pod/cart-5c8d/api] {"level":"error","msg":"basket lost","basket":"b-1003","items":0}
 [pod/mailer-9a7e/smtp] {"level":"info","msg":"relay ok","relay":"mx-2","wait_ms":12,"attempt":1}
 
-##CASE lessence-qyf5 overview_present=[3x] L1..L4 {"level":"info×2|error×1","msg":"basket lost×1|basket read×1|basket saved×1","basket":"b-1001×1|b-1002×1|b-1003×1","items":"0×1|1×1|3×1"}
+##CASE lessence-qyf5 overview_present=[3x] L1..L4 [pod/cart-5c8d/api] {"level":"info×2|error×1","msg":"basket lost×1|basket read×1|basket saved×1","basket":"b-1001×1|b-1002×1|b-1003×1","items":"0×1|1×1|3×1"}
 ##WHY a key with few values shows each with its count, most frequent first, the level and the message like any other key
 ##FROM invented order service and mailer records (decision lessence-qyf5)
 [pod/cart-5c8d/api] {"level":"info","msg":"basket saved","basket":"b-1001","items":3}
@@ -7644,12 +7644,32 @@ Warning Unhealthy pod/web-0 Readiness probe failed: HTTP probe failed with statu
 [pod/mailer-9a7e/smtp] {"level":"warn","msg":"relay slow","relay":"mx-2","wait_ms":840,"attempt":2}
 [pod/cart-5c8d/api] {"level":"error","msg":"basket lost","basket":"b-1003","items":0}
 
-##CASE lessence-qyf5 overview_present=[2x] L1..L3 {"level":"info×1|warn×1","msg":"relay ok×1|relay slow×1","relay":"mx-2","wait_ms":"12×1|840×1","tls":true,"peer":{"zone":"eu-north-3","port":"25×1|587×1"}}
+##CASE lessence-qyf5 overview_present=[2x] L1..L3 [pod/mailer-9a7e/smtp] {"level":"info×1|warn×1","msg":"relay ok×1|relay slow×1","relay":"mx-2","wait_ms":"12×1|840×1","tls":true,"peer":{"zone":"eu-north-3","port":"25×1|587×1"}}
 ##WHY a key whose one value every record carries shows that value, at any depth; nested objects merge key by key
 ##FROM invented mailer records (decision lessence-qyf5)
 [pod/mailer-9a7e/smtp] {"level":"warn","msg":"relay slow","relay":"mx-2","wait_ms":840,"tls":true,"peer":{"zone":"eu-north-3","port":25}}
 [pod/mailer-9a7e/smtp] {"level":"info","msg":"relay closed","relay":"mx-2"}
 [pod/mailer-9a7e/smtp] {"level":"info","msg":"relay ok","relay":"mx-2","wait_ms":12,"tls":true,"peer":{"zone":"eu-north-3","port":587}}
+
+##CASE lessence-go6d overview_present=[1x] L2 <TIMESTAMP> ERROR setup Lost the lease and will stop {"controller":"tile"}
+##WHY a shown line looks like the original line: the text in front of a JSON object stands in front of it, and two messages are two lines
+##FROM invented operator lines (decision lessence-go6d)
+2031-04-17T08:00:00Z INFO setup Starting workers {"controller":"tile"}
+2031-04-17T08:00:01Z ERROR setup Lost the lease and will stop {"controller":"tile"}
+2031-04-17T08:00:02Z INFO setup Starting workers {"controller":"grout"}
+
+##CASE lessence-go6d overview_present=[9x] L1..L9 <TIMESTAMP> INFO retry <VARIES> {"relay": "ash", "ok": false}  VARIES=1|2|3 and 6 more
+##WHY what folds in the text before a JSON object is what folds in a line without one, and the object keeps its blanks
+##FROM invented relay lines (decision lessence-go6d)
+2031-04-17T08:00:00Z INFO retry 1 {"relay": "ash", "ok": false}
+2031-04-17T08:00:01Z INFO retry 2 {"relay": "ash", "ok": false}
+2031-04-17T08:00:02Z INFO retry 3 {"relay": "ash", "ok": false}
+2031-04-17T08:00:03Z INFO retry 4 {"relay": "ash", "ok": false}
+2031-04-17T08:00:04Z INFO retry 5 {"relay": "ash", "ok": false}
+2031-04-17T08:00:05Z INFO retry 6 {"relay": "ash", "ok": false}
+2031-04-17T08:00:06Z INFO retry 7 {"relay": "ash", "ok": false}
+2031-04-17T08:00:07Z INFO retry 8 {"relay": "ash", "ok": false}
+2031-04-17T08:00:08Z INFO retry 9 {"relay": "ash", "ok": false}
 
 ##CASE lessence-qyf5 overview_present={"ts":"7 values","job":"7 values","rows":"7 values"}
 ##WHY a key with more values than the slot cutoff shows how many it holds, not one of them

@@ -512,6 +512,7 @@ pub struct PatternFolder {
     config: Config,
     normalizer: Normalizer,
     detection: LineDetection,
+    list_members: bool,
     buffer: Vec<PatternGroup>,
     group_index: ahash::AHashMap<u64, usize>,
     candidates: candidates::Candidates,
@@ -1004,7 +1005,7 @@ pub(crate) struct DistillGroup {
 const ROLLUP_TEXT_SAMPLE_THRESHOLD: usize = 3;
 
 #[derive(Debug, Clone, PartialEq)]
-struct VariationEntry {
+pub(crate) struct VariationEntry {
     pub distinct_count: usize,
     pub samples: Vec<String>,
     pub capped: bool,
@@ -1761,6 +1762,10 @@ impl RollupComputer {
     }
 
     fn accumulate_tokens(&self, lines: &[LogLine], per_type: &mut PerType) {
+        self.accumulate_weighted(lines, per_type, 1);
+    }
+
+    fn accumulate_weighted(&self, lines: &[LogLine], per_type: &mut PerType, weight: usize) {
         let capacity_hint = lines.len().min(self.distinct_cap);
 
         for line in lines {
@@ -1780,7 +1785,7 @@ impl RollupComputer {
 
                 match values {
                     Accumulator::Values(counts) => {
-                        counts.add(&shown_value(&line.original, token), 1, self.count_cap);
+                        counts.add(&shown_value(&line.original, token), weight, self.count_cap);
                     }
                     Accumulator::Hashes(_) if *capped => {}
                     Accumulator::Hashes(s) => {
@@ -2058,12 +2063,15 @@ impl PatternFolder {
             }
             _ => LineDetection::GlobalPool,
         };
-        let key_map = config.key_map.then(crate::keymap::KeyMap::default);
+        let key_map = config
+            .key_map
+            .then(|| crate::keymap::KeyMap::new(config.clone()));
 
         Self {
             config,
             normalizer,
             detection,
+            list_members: false,
             buffer: Vec::new(),
             group_index: ahash::AHashMap::new(),
             candidates: candidates::Candidates::default(),
@@ -2101,7 +2109,7 @@ impl PatternFolder {
         if self.reports_members {
             return Recording::Listing;
         }
-        if self.config.group_sink.is_distilling() {
+        if self.list_members || self.config.group_sink.is_distilling() {
             Recording::Listing
         } else {
             Recording::Counting
@@ -2884,7 +2892,7 @@ impl PatternFolder {
         if let Some(key_map) = &mut self.key_map {
             let line_no = location.map_or(self.position_counter, |l| l.line_no);
             normalized_line.json_record =
-                key_map.observe_leveled(&normalized_line.original, line_no, normalized_line.level);
+                key_map.observe_with(&normalized_line, line_no, &self.normalizer);
         }
         let epoch = self
             .stats
@@ -2908,7 +2916,7 @@ impl PatternFolder {
         let entries = key_map.entries();
         crate::keymap::KeyMapSection {
             text: key_map.render_entries(self.stats.total_lines, &entries),
-            kinds: key_map.kinds(),
+            kinds: entries.len(),
             records: key_map.records(),
             entries,
             hidden_groups: std::mem::take(&mut self.key_map_groups),
@@ -2932,6 +2940,106 @@ mod template;
 mod timeline;
 mod words;
 pub(crate) use words::is_status_class;
+
+#[derive(Debug, Default)]
+pub(crate) struct PrefixValues(PerType, usize);
+
+impl PrefixValues {
+    pub(crate) fn record(&mut self, line: &LogLine) {
+        self.1 += 1;
+        RollupComputer::with_defaults().accumulate_tokens(std::slice::from_ref(line), &mut self.0);
+    }
+
+    fn extend(&mut self, other: &Self) {
+        for (&name, incoming) in &other.0 {
+            let held = self.0.entry(name).or_insert_with(|| TypeValues {
+                values: match incoming.values {
+                    Accumulator::Values(_) => Accumulator::Values(VariesCounts::default()),
+                    Accumulator::Hashes(_) => Accumulator::Hashes(HashSet::new()),
+                },
+                capped: false,
+            });
+            held.capped |= incoming.capped;
+            match (&mut held.values, &incoming.values) {
+                (Accumulator::Values(a), Accumulator::Values(b)) => {
+                    a.capped |= b.capped;
+                    for (value, &count) in &b.counts {
+                        a.add(value, count, ROLLUP_COUNT_CAP);
+                    }
+                }
+                (Accumulator::Hashes(a), Accumulator::Hashes(b)) => {
+                    for &hash in b {
+                        held.capped |= !insert_within_cap(a, hash, ROLLUP_DISTINCT_CAP);
+                    }
+                }
+                _ => unreachable!(),
+            }
+        }
+    }
+}
+
+pub(crate) fn fold_prefixes<'a>(
+    mut config: Config,
+    prefixes: impl Iterator<Item = (usize, &'a str)>,
+    data: impl Fn(usize) -> (usize, Option<&'a PrefixValues>),
+    mut emit: impl FnMut(&[usize], &str, Vec<u8>),
+) {
+    config.key_map = false;
+    config.thread_count = Some(1);
+    let mut folder = PatternFolder::new(config);
+    folder.list_members = true;
+    for (id, raw) in prefixes {
+        let line = folder
+            .normalizer
+            .normalize_line(format!("{raw}done"))
+            .expect("prefix normalization");
+        folder.position_counter += 1;
+        folder.cluster_line_timed(
+            line,
+            Some(LineLocation::new(SourceId::STDIN, id)),
+            None,
+            None,
+        );
+    }
+    for group in folder.drain_groups().expect("no pending batch") {
+        let ids = group.members.line_nos();
+        let mut values = PrefixValues::default();
+        let mut varies = SlotCounts::new();
+        let forms = group
+            .lines
+            .iter()
+            .zip(ids)
+            .map(|(line, &id)| (line.normalized(), data(id).0));
+        folder
+            .rollup_computer
+            .accumulate_varies_counted(forms, group.template(), &mut varies);
+        for (line, &id) in group.lines.iter().zip(ids) {
+            let (mut weight, extra) = data(id);
+            if let Some(extra) = extra {
+                values.extend(extra);
+                weight -= extra.1;
+            }
+            folder.rollup_computer.accumulate_weighted(
+                std::slice::from_ref(line),
+                &mut values.0,
+                weight,
+            );
+        }
+        let rollup = folder
+            .rollup_computer
+            .finalize(values.0, varies, group.template());
+        let mut tail = Vec::new();
+        crate::overview::write_prefix_values(&mut tail, rollup);
+        emit(
+            ids,
+            group
+                .template()
+                .strip_suffix("done")
+                .unwrap_or(group.template()),
+            tail,
+        );
+    }
+}
 
 pub(crate) use census::MAX_EVENT_WORDS;
 use census::{Census, within_plain_word_allowance};

@@ -1038,6 +1038,37 @@ const VALUES_LISTED: usize = 6;
 /// three other values. The record keeps every value when there are 64 or fewer.
 /// Other large slots show the total and, when repeated, the top value.
 fn write_ranked_variation(out: &mut Vec<u8>, record: &Record) -> std::io::Result<()> {
+    for (name, v) in &record.variation {
+        write_variation(out, name, v)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn write_prefix_values(
+    out: &mut Vec<u8>,
+    values: BTreeMap<&str, crate::folder::VariationEntry>,
+) {
+    fn convert(v: crate::folder::VariationEntry) -> Variation {
+        Variation {
+            distinct_count: v.distinct_count,
+            distinct_count_kind: Some(if v.capped {
+                DistinctCountKind::LowerBound
+            } else {
+                DistinctCountKind::Exact
+            }),
+            samples: v.samples,
+            samples_complete: None,
+            capped: v.capped,
+            sample_counts: v.counts.unwrap_or_default(),
+            slots: v.slots.map(|s| s.into_iter().map(convert).collect()),
+        }
+    }
+    for (name, v) in values {
+        write_variation(out, name, &convert(v)).expect("writing to a vector");
+    }
+}
+
+fn write_variation(out: &mut Vec<u8>, name: &str, v: &Variation) -> std::io::Result<()> {
     fn sample(
         out: &mut Vec<u8>,
         value: &str,
@@ -1113,16 +1144,14 @@ fn write_ranked_variation(out: &mut Vec<u8>, record: &Record) -> std::io::Result
         }
         Ok(())
     }
-    for (name, v) in &record.variation {
-        if let Some(slots) = v.slots.as_deref().filter(|s| s.len() >= 2) {
-            for (i, slot) in slots.iter().enumerate() {
-                write!(out, "  {name}#{}", i + 1)?;
-                fact(out, name, slot)?;
-            }
-        } else if name != "TIMESTAMP" {
-            write!(out, "  {name}")?;
-            fact(out, name, v)?;
+    if let Some(slots) = v.slots.as_deref().filter(|s| s.len() >= 2) {
+        for (i, slot) in slots.iter().enumerate() {
+            write!(out, "  {name}#{}", i + 1)?;
+            fact(out, name, slot)?;
         }
+    } else if name != "TIMESTAMP" {
+        write!(out, "  {name}")?;
+        fact(out, name, v)?;
     }
     Ok(())
 }

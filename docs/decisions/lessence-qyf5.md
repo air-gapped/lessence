@@ -28,6 +28,9 @@ values it would need are easier to get from the records with a query.
    (`"binary":"x27"`).
 3. Replaced on 2026-12-05 (below): the rule for what each key shows.
 
+Since 2026-12-26 the text in front of the object is shown and is part of what
+makes a kind: lessence-go6d.
+
 ## Decided by the owner (2026-12-05)
 
 Every key, the message and the level included, follows one rule. A value
