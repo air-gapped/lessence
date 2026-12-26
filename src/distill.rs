@@ -126,25 +126,32 @@ pub fn distill_and_self_check(
     }
     ok &= anonymity_held;
 
-    let mut stdout = io::stdout().lock();
-    for line in publishable(&out_lines, anonymity_held) {
-        match writeln!(stdout, "{line}") {
-            Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => {
-                return Ok(ContractOutcome::ReaderClosedThePipe);
-            }
-            Err(e) => return Err(e.into()),
-        }
-    }
-    stdout.flush()?;
-
-    Ok(if !ok {
+    let outcome = if !ok {
         ContractOutcome::Broken
     } else if report.fail_pattern_matched {
         ContractOutcome::FailPatternMatched
     } else {
         ContractOutcome::Held
-    })
+    };
+    let closed = match outcome {
+        ContractOutcome::Held => ContractOutcome::ReaderClosedThePipe,
+        failure => failure,
+    };
+    let mut stdout = io::stdout().lock();
+    for line in publishable(&out_lines, anonymity_held) {
+        match writeln!(stdout, "{line}") {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => {
+                return Ok(closed);
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+    match stdout.flush() {
+        Ok(()) => Ok(outcome),
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(closed),
+        Err(e) => Err(e.into()),
+    }
 }
 
 fn select_until_no_merge(

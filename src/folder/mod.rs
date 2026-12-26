@@ -524,8 +524,10 @@ pub struct PatternFolder {
     position_counter: usize,
     batch_buffer: Vec<(String, Option<LineLocation>)>,
     sources: Vec<String>,
+    map_sources: crate::overview::MapSources,
     next_json_id: usize,
     input_facts: InputFacts,
+    skipped_lines: usize,
     json_groups_emitted: usize,
     json_groups_total: Option<usize>,
     json_omitted_by_top: usize,
@@ -608,6 +610,10 @@ pub struct FoldingStats {
     /// Each kubectl source stream's own span, when the log has such prefixes.
     pub(crate) sources: timeline::SourceSpans,
     pub(crate) cardinality: ahash::AHashMap<StatsBucket, crate::briefing::ExactThenHll>,
+}
+
+fn output_rows(text: &str) -> usize {
+    text.split('\n').count()
 }
 
 impl FoldingStats {
@@ -794,6 +800,8 @@ struct PatternHits {
 
 #[derive(Serialize)]
 struct LineRef<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source_label: Option<&'a str>,
     source: Option<&'a str>,
     line: &'a str,
     line_no: usize,
@@ -1769,8 +1777,13 @@ impl RollupComputer {
 
     fn accumulate_weighted(&self, lines: &[LogLine], per_type: &mut PerType, weight: usize) {
         let capacity_hint = lines.len().min(self.distinct_cap);
+        let mut seen = Vec::new();
+        let mut seen_hashes = ahash::AHashSet::new();
+        let hasher = ahash::RandomState::with_seeds(1, 2, 3, 4);
 
         for line in lines {
+            seen.clear();
+            seen_hashes.clear();
             for token in &line.tokens {
                 let name = token_type_name(token);
                 let sample_worthy = is_sample_worthy(token);
@@ -1787,7 +1800,17 @@ impl RollupComputer {
 
                 match values {
                     Accumulator::Values(counts) => {
-                        counts.add(&shown_value(&line.original, token), weight, self.count_cap);
+                        let value = shown_value(&line.original, token);
+                        if line.tokens.len() == 1 {
+                            counts.add(&value, weight, self.count_cap);
+                        } else if line.tokens.len() > 32 {
+                            if seen_hashes.insert(hasher.hash_one((name, &value))) {
+                                counts.add(&value, weight, self.count_cap);
+                            }
+                        } else if !seen.iter().any(|(kind, v)| *kind == name && *v == value) {
+                            counts.add(&value, weight, self.count_cap);
+                            seen.push((name, value));
+                        }
                     }
                     Accumulator::Hashes(_) if *capped => {}
                     Accumulator::Hashes(s) => {
@@ -2082,8 +2105,10 @@ impl PatternFolder {
             position_counter: 0,
             batch_buffer: Vec::new(),
             sources: Vec::new(),
+            map_sources: crate::overview::MapSources::default(),
             next_json_id: 0,
             input_facts: InputFacts::default(),
+            skipped_lines: 0,
             json_groups_emitted: 0,
             json_groups_total: None,
             json_omitted_by_top: 0,
@@ -2132,6 +2157,7 @@ impl PatternFolder {
 
     pub fn record_ingest_metadata(&mut self, report: &IngestReport, failed_sources: usize) {
         self.input_facts.absorb(report, failed_sources);
+        self.skipped_lines += report.overlong_lines_skipped;
     }
 
     pub fn register_source(&mut self, source: String) -> SourceId {
@@ -2140,11 +2166,22 @@ impl PatternFolder {
         SourceId(id)
     }
 
+    pub fn map_sources(&self) -> &crate::overview::MapSources {
+        &self.map_sources
+    }
+
+    pub fn prepare_source_labels(&mut self) {
+        self.map_sources = crate::overview::MapSources::new(&self.sources);
+    }
+
     fn source_name(&self, source_id: SourceId) -> Option<&str> {
         if source_id == SourceId::STDIN {
             None
         } else {
-            self.sources.get(source_id.0 as usize).map(String::as_str)
+            self.sources
+                .get(source_id.0 as usize)
+                .map(String::as_str)
+                .filter(|s| *s != "-")
         }
     }
 
@@ -2782,7 +2819,7 @@ impl PatternFolder {
         });
 
         let total_groups = groups_with_counts.len();
-        let total_records = self.stats.input_records();
+        let total_records = self.stats.input_records() + self.skipped_lines;
 
         let mut top_groups: Vec<(usize, PatternGroup)> = Vec::with_capacity(n.min(total_groups));
         for (i, (count, group)) in groups_with_counts.into_iter().enumerate() {
@@ -2807,10 +2844,24 @@ impl PatternFolder {
             }
         }
 
+        let rows = |(_, text): &(usize, String)| output_rows(text);
         let fit_truncated = match fit_budget {
-            Some(budget) if output.len() > budget => {
-                let show = budget.saturating_sub(1);
+            Some(budget) if output.iter().map(rows).sum::<usize>() > budget => {
+                let mut left = budget.saturating_sub(1);
+                let show = output
+                    .iter()
+                    .map(rows)
+                    .take_while(|&n| {
+                        if n > left {
+                            return false;
+                        }
+                        left -= n;
+                        true
+                    })
+                    .count()
+                    .max(1);
                 let truncated = output.len() - show;
+                self.stats.output_lines -= output[show..].iter().map(rows).sum::<usize>();
                 output.truncate(show);
                 self.json_omitted_error_warn += error_warn_shown[show..]
                     .iter()
@@ -2908,7 +2959,9 @@ impl PatternFolder {
         normalized_line.level = detected.map(|(level, _)| level);
         normalized_line.level_inferred = detected.is_some_and(|(_, inferred)| inferred);
         if let Some(key_map) = &mut self.key_map {
-            let line_no = location.map_or(self.position_counter, |l| l.line_no);
+            let line_no = location.map_or(self.position_counter, |l| {
+                self.map_sources.position(l.source_id.0 as usize, l.line_no)
+            });
             normalized_line.json_record =
                 key_map.observe_with(&normalized_line, line_no, &self.normalizer);
         }
@@ -2932,8 +2985,10 @@ impl PatternFolder {
             return crate::keymap::KeyMapSection::default();
         };
         let entries = key_map.entries();
+        let mut text = key_map.render_entries(self.stats.total_lines, &entries);
+        self.map_sources.label_kinds(&mut text, &entries);
         crate::keymap::KeyMapSection {
-            text: key_map.render_entries(self.stats.total_lines, &entries),
+            text,
             kinds: entries.len(),
             records: key_map.records(),
             entries,

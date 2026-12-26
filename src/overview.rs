@@ -289,9 +289,107 @@ struct ChangeRecord {
     moment_end: Option<String>,
 }
 
+#[derive(Default, Debug)]
+pub struct MapSources {
+    pub(crate) labels: Vec<String>,
+    offsets: Vec<usize>,
+    end: usize,
+}
+
+impl MapSources {
+    pub(crate) fn new(paths: &[String]) -> Self {
+        let names: Vec<_> = paths
+            .iter()
+            .map(|p| {
+                Path::new(p)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(p)
+            })
+            .collect();
+        let mut totals = std::collections::HashMap::new();
+        let mut path_counts = std::collections::HashMap::new();
+        for (&name, path) in names.iter().zip(paths) {
+            *totals.entry(name).or_insert(0usize) += 1;
+            *path_counts.entry(path).or_insert(0usize) += 1;
+        }
+        let mut seen = std::collections::HashMap::new();
+        let labels = names
+            .into_iter()
+            .zip(paths)
+            .map(|(name, path)| {
+                if totals[name] == 1 {
+                    return name.to_owned();
+                }
+                let n = seen.entry(path).or_insert(0usize);
+                *n += 1;
+                if path_counts[path] > 1 {
+                    let base = if totals[name] == path_counts[path] {
+                        name
+                    } else {
+                        path.as_str()
+                    };
+                    format!("{base}#{n}")
+                } else {
+                    path.clone()
+                }
+            })
+            .collect();
+        Self {
+            labels,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn position(&mut self, id: usize, line: usize) -> usize {
+        if self.labels.len() < 2 || id >= self.labels.len() {
+            return line;
+        }
+        if self.offsets.len() <= id {
+            self.offsets.resize(id + 1, self.end);
+        }
+        self.end = self.offsets[id] + line;
+        self.end
+    }
+
+    fn location(&self, n: usize) -> (String, usize) {
+        let Some(id) = self
+            .offsets
+            .partition_point(|&offset| offset < n)
+            .checked_sub(1)
+        else {
+            return (String::new(), n);
+        };
+        (format!("{}:", self.labels[id]), n - self.offsets[id])
+    }
+
+    pub(crate) fn label_kinds(&self, text: &mut String, entries: &[crate::keymap::KindEntry]) {
+        if self.offsets.is_empty() || entries.is_empty() {
+            return;
+        }
+        let mut out = text.lines().next().unwrap_or_default().as_bytes().to_vec();
+        out.push(b'\n');
+        let mut sorted: Vec<_> = entries.iter().collect();
+        sorted.sort_by_key(|k| std::cmp::Reverse(k.count));
+        for kind in sorted {
+            write_kind_line(&mut out, kind, &[], self);
+        }
+        *text = String::from_utf8(out).expect("JSON map is UTF-8");
+    }
+}
+
 #[derive(Deserialize)]
 struct FirstLine {
+    source_label: Option<String>,
     line_no: usize,
+}
+
+impl FirstLine {
+    fn label(&self) -> String {
+        self.source_label
+            .as_ref()
+            .map_or_else(String::new, |s| format!("{s}:"))
+    }
 }
 
 #[derive(Deserialize)]
@@ -1186,19 +1284,19 @@ fn write_words<'a>(out: &mut Vec<u8>, words: impl Iterator<Item = &'a [u8]>) {
 fn write_line(out: &mut Vec<u8>, record: &Record) -> std::io::Result<()> {
     write!(
         out,
-        "[{}x] id={} {} L",
+        "[{}x] id={} {} ",
         record.count,
         record.id,
         record.level.as_deref().unwrap_or("-"),
     )?;
     match &record.first {
-        Some(first) => write!(out, "{}", first.line_no)?,
-        None => out.push(b'-'),
+        Some(first) => write!(out, "{}L{}", first.label(), first.line_no)?,
+        None => out.extend_from_slice(b"L-"),
     }
     if let (Some(first), Some(last)) = (&record.first, &record.last)
-        && last.line_no != first.line_no
+        && (last.line_no != first.line_no || last.source_label != first.source_label)
     {
-        write!(out, "..L{}", last.line_no)?;
+        write!(out, "..{}L{}", last.label(), last.line_no)?;
     }
     let range = &record.time_range;
     let (first_time, last_time) = range.earliest_and_latest();
@@ -1311,6 +1409,7 @@ pub fn render(
         index,
         None,
         &KeyMapSection::default(),
+        &MapSources::default(),
     )
 }
 
@@ -1325,6 +1424,7 @@ pub fn render_planned(
     index: Option<Index>,
     cached: Option<Plan>,
     key_map: &KeyMapSection,
+    sources: &MapSources,
 ) -> Result<()> {
     let tail = recipes(locator);
     let brief = briefing.unwrap_or("");
@@ -1337,7 +1437,7 @@ pub fn render_planned(
                 locator.size_bytes
             );
         }
-        return render_all(out, path, locator, brief, &tail, key_map);
+        return render_all(out, path, locator, brief, &tail, key_map, sources);
     }
 
     let n = match entries {
@@ -1419,6 +1519,13 @@ pub struct Plan {
 }
 
 impl Plan {
+    pub fn printed_groups(&self) -> usize {
+        match &self.planned {
+            Planned::OverBudget { .. } => 0,
+            Planned::Fitted { fitted, .. } => fitted.printed,
+        }
+    }
+
     pub fn omitted_error_warn(&self) -> usize {
         match &self.planned {
             Planned::OverBudget { .. } => self.severe_total,
@@ -1600,12 +1707,26 @@ fn rank_of_kind(kind: &crate::keymap::KindEntry) -> RankKey {
 
 /// A kind of JSON record: `[<count>x] L<first>[..L<last>] <key tree>`. Its
 /// level shows in its level key's values.
-fn write_kind_line(out: &mut Vec<u8>, kind: &crate::keymap::KindEntry) {
-    let _ = write!(out, "[{}x] L{}", kind.count, kind.first_line);
+fn write_kind_line(
+    out: &mut Vec<u8>,
+    kind: &crate::keymap::KindEntry,
+    changes: &[(usize, String)],
+    sources: &MapSources,
+) {
+    let (label, line) = sources.location(kind.first_line);
+    let _ = write!(out, "[{}x] {label}L{line}", kind.count);
     if kind.last_line != kind.first_line {
-        let _ = write!(out, "..L{}", kind.last_line);
+        let (label, line) = sources.location(kind.last_line);
+        let _ = write!(out, "..{label}L{line}");
     }
     out.push(b' ');
+    if let Some((_, tag)) = changes.iter().max_by_key(|(count, _)| count) {
+        let _ = write!(out, "[{tag}");
+        if changes.len() > 1 {
+            let _ = write!(out, ", {} more changes", changes.len() - 1);
+        }
+        out.extend_from_slice(b"] ");
+    }
     out.extend_from_slice(kind.text.as_bytes());
     out.push(b'\n');
 }
@@ -1660,6 +1781,7 @@ const HEADLINE_KEPT: usize = 4 * HEADLINE_TEMPLATE;
 
 /// An event as the headline names it.
 struct HeadItem {
+    labels: [String; 2],
     count: usize,
     first: Option<usize>,
     last: Option<usize>,
@@ -1796,6 +1918,8 @@ fn push_clipped(out: &mut String, text: &str, width: usize) {
 impl HeadItem {
     fn of_record(record: Record, section: Section) -> HeadItem {
         HeadItem {
+            labels: [&record.first, &record.last]
+                .map(|p| p.as_ref().map(FirstLine::label).unwrap_or_default()),
             count: record.count,
             first: record.first.as_ref().map(|f| f.line_no),
             last: record.last.as_ref().map(|l| l.line_no),
@@ -1816,11 +1940,18 @@ impl HeadItem {
         }
     }
 
-    fn of_kind(kind: &crate::keymap::KindEntry, section: Section) -> HeadItem {
+    fn of_kind(
+        kind: &crate::keymap::KindEntry,
+        section: Section,
+        sources: &MapSources,
+    ) -> HeadItem {
+        let (a, first) = sources.location(kind.first_line);
+        let (b, last) = sources.location(kind.last_line);
         HeadItem {
+            labels: [a, b],
             count: kind.count,
-            first: Some(kind.first_line),
-            last: Some(kind.last_line),
+            first: Some(first),
+            last: Some(last),
             level: kind.level.map(|l| l.name().to_string()),
             template: flat_words(&kind.text),
             section,
@@ -1836,14 +1967,14 @@ impl HeadItem {
             out.push(' ');
         }
         match self.first {
-            Some(first) => out.push_str(&format!("L{first}")),
+            Some(first) => out.push_str(&format!("{}L{first}", self.labels[0])),
             None => out.push_str("L-"),
         }
         if with_last
             && let (Some(first), Some(last)) = (self.first, self.last)
-            && last != first
+            && (last != first || self.labels[0] != self.labels[1])
         {
-            out.push_str(&format!("..L{last}"));
+            out.push_str(&format!("..{}L{last}", self.labels[1]));
         }
         out.push(' ');
         push_clipped(&mut out, &headline_text(&self.template, with_level), width);
@@ -1863,10 +1994,18 @@ struct Moment<'a> {
 /// The changes grouped by moment. A moment's example is its event with the
 /// most lines whose template is not among `dominant`, which the headline
 /// already shows; the event with the most lines when all of them are.
+#[cfg(test)]
 fn moments<'a>(items: &'a [HeadItem], dominant: &[&str]) -> Vec<Moment<'a>> {
+    collect_moments(items.iter(), dominant)
+}
+
+fn collect_moments<'a>(
+    items: impl Iterator<Item = &'a HeadItem>,
+    dominant: &[&str],
+) -> Vec<Moment<'a>> {
     let fresh = |item: &HeadItem| !dominant.contains(&item.template.as_str());
     let mut by_slice: BTreeMap<u8, Moment<'_>> = BTreeMap::new();
-    for item in items.iter().filter(|i| i.section == Section::Changes) {
+    for item in items.filter(|i| i.section == Section::Changes) {
         let Some((slice, time, kind)) = &item.change else {
             continue;
         };
@@ -1953,7 +2092,17 @@ fn brief_body(brief: &str) -> String {
 /// The skeleton of the answer, first in the output: what the log is, its
 /// dominant events, its errors and warnings, and when it changed. Fits in
 /// `HEADLINE_BYTES`, clipping templates first and dropping items after.
+#[cfg(test)]
 fn headline(brief: &str, items: &[HeadItem], counts: &[usize; 6]) -> String {
+    headline_with_json(brief, items, counts, &[])
+}
+
+fn headline_with_json(
+    brief: &str,
+    items: &[HeadItem],
+    counts: &[usize; 6],
+    json: &[HeadItem],
+) -> String {
     let (source, time) = brief_facts(brief);
     let total: usize = counts.iter().sum();
     let mut first = format!("--- lessence: {source}");
@@ -1982,7 +2131,7 @@ fn headline(brief: &str, items: &[HeadItem], counts: &[usize; 6]) -> String {
         .take(HEADLINE_DOMINANT)
         .map(|i| i.template.as_str())
         .collect();
-    let all_moments = moments(items, &shown);
+    let all_moments = collect_moments(items.iter().chain(json), &shown);
     let build = |width: usize, n_dom: usize, n_sev: usize, n_mom: usize| -> String {
         let mut out = first.clone();
         out.push_str("dominant:\n");
@@ -2066,15 +2215,55 @@ fn render_all(
     brief: &str,
     tail: &str,
     key_map: &KeyMapSection,
+    sources: &MapSources,
 ) -> Result<()> {
+    let offsets: std::collections::HashMap<_, _> =
+        sources.labels.iter().zip(&sources.offsets).collect();
     let mut lines: Vec<u8> = Vec::new();
     let mut entries: Vec<(RankKey, std::ops::Range<usize>)> = Vec::new();
     let show_headline = !brief.trim().is_empty();
     let mut items: Vec<HeadItem> = Vec::new();
+    let mut json = Vec::new();
+    let mut tags = vec![Vec::new(); key_map.entries.len()];
+    let mut hidden = 0;
     let total = scan(
         path,
-        &key_map.hidden_groups,
+        &ahash::AHashSet::default(),
         Scan::All(&mut |record| {
+            if key_map.hidden_groups.contains(&record.id) {
+                hidden += 1;
+                if let Some(change) = &record.change {
+                    if let Some(first) = &record.first {
+                        let n = first.line_no
+                            + first
+                                .source_label
+                                .as_ref()
+                                .and_then(|label| offsets.get(label))
+                                .map_or(0, |&&n| n);
+                        let mut candidates = key_map
+                            .entries
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, k)| k.first_line <= n && n <= k.last_line);
+                        let exact = key_map
+                            .entries
+                            .iter()
+                            .position(|k| k.first_line == n || k.last_line == n);
+                        if let Some(i) = exact.or_else(|| {
+                            let (i, _) = candidates.next()?;
+                            candidates.next().is_none().then_some(i)
+                        }) && key_map.entries[i].count == record.count
+                        {
+                            tags[i].push((
+                                record.count,
+                                format!("{} id={}", change_text(change, record.count), record.id),
+                            ));
+                        }
+                    }
+                    json.push(HeadItem::of_record(record, Section::Changes));
+                }
+                return Ok(());
+            }
             let start = lines.len();
             write_line(&mut lines, &record)?;
             let rank = rank_of(&record);
@@ -2085,12 +2274,13 @@ fn render_all(
             Ok(())
         }),
     )?;
-    for kind in &key_map.entries {
+    let total = total - hidden;
+    for (kind, changes) in key_map.entries.iter().zip(tags) {
         let start = lines.len();
-        write_kind_line(&mut lines, kind);
+        write_kind_line(&mut lines, kind, &changes, sources);
         let rank = rank_of_kind(kind);
         if show_headline {
-            items.push(HeadItem::of_kind(kind, rank.0));
+            items.push(HeadItem::of_kind(kind, rank.0, sources));
         }
         entries.push((rank, start..lines.len()));
     }
@@ -2103,7 +2293,7 @@ fn render_all(
     if !show_headline {
         out.write_all(with_header(brief, &header).as_bytes())?;
     } else {
-        out.write_all(headline(brief, &items, &counts).as_bytes())?;
+        out.write_all(headline_with_json(brief, &items, &counts, &json).as_bytes())?;
         out.write_all(with_header(&brief_body(brief), &header).as_bytes())?;
     }
     let head = locator.render(total, total, total, 0);
@@ -2242,6 +2432,7 @@ mod tests {
             index,
             None,
             &key_map,
+            &MapSources::default(),
         )
         .unwrap();
         String::from_utf8(out).unwrap()
@@ -2931,6 +3122,7 @@ mod tests {
                 None,
                 plan,
                 &KeyMapSection::default(),
+                &MapSources::default(),
             )
             .unwrap();
             String::from_utf8(out).unwrap()
@@ -3367,8 +3559,14 @@ mod tests {
     fn a_map_line_holds_count_level_mark_lines_template_and_values_and_no_boilerplate() {
         let mut record = varies_record(counted(&[("\"cache\"", 3), ("\"db\"", 1)]));
         record.level = Some("warn".into());
-        record.first = Some(FirstLine { line_no: 1234 });
-        record.last = Some(FirstLine { line_no: 1300 });
+        record.first = Some(FirstLine {
+            line_no: 1234,
+            source_label: None,
+        });
+        record.last = Some(FirstLine {
+            line_no: 1300,
+            source_label: None,
+        });
         assert_eq!(
             render_line(&record),
             "[4x] id=0 warn L1234..L1300 failed to start <VARIES> on node <VARIES>  VARIES=\"cache\"×3|\"db\"×1\n"
@@ -3456,6 +3654,7 @@ mod tests {
         template: &str,
     ) -> HeadItem {
         HeadItem {
+            labels: Default::default(),
             count,
             first: Some(first),
             last: Some(first + count),

@@ -86,7 +86,7 @@ impl PatternFolder {
         } else {
             self.format_group(group, &rollup)?
         };
-        self.stats.output_lines += rendered.text.lines().count();
+        self.stats.output_lines += super::output_rows(&rendered.text);
         Ok(Dispatched::Shown(rendered))
     }
 
@@ -202,11 +202,13 @@ impl PatternFolder {
             token_types,
             normalized: group.template(),
             first: LineRef {
+                source_label: self.source_label(group.first_source_id),
                 source: self.source_name(group.first_source_id),
                 line: &group.first().original,
                 line_no: group.first_line_no,
             },
             last: LineRef {
+                source_label: self.source_label(group.last_source_id),
                 source: self.source_name(group.last_source_id),
                 line: &group.last().original,
                 line_no: group.last_line_no,
@@ -395,14 +397,19 @@ impl PatternFolder {
         } else {
             0.0
         };
+        let coverage = if shown_records < total_records && coverage >= 99.5 {
+            format!("{:.1}", (coverage * 10.0).floor() / 10.0)
+        } else {
+            format!("{coverage:.0}")
+        };
         if was_capped {
             format!(
-                "({shown_count} of {total_patterns} patterns, {coverage:.0}% coverage — use --top N to adjust, or --top 0 for all)",
+                "({shown_count} of {total_patterns} patterns, {coverage}% coverage — use --top N to adjust, or --top 0 for all)",
             )
         } else {
             let unit = self.coverage_unit();
             format!(
-                "({shown_count} of {total_patterns} patterns, {shown_records} of {total_records} {unit}, {coverage:.0}% coverage)",
+                "({shown_count} of {total_patterns} patterns, {shown_records} of {total_records} {unit}, {coverage}% coverage)",
             )
         }
     }
@@ -448,6 +455,10 @@ impl PatternFolder {
         }
 
         let shown_records: usize = display.iter().map(|(c, _)| c).sum();
+        let skipped = ingest_report.overlong_lines_skipped;
+        if skipped > 0 {
+            writeln!(err, "lessence: {skipped} overlong input lines skipped")?;
+        }
         writeln!(
             err,
             "{}",
@@ -455,7 +466,7 @@ impl PatternFolder {
                 shown_count,
                 total_patterns,
                 shown_records,
-                self.records_read_before_continuations_are_counted(),
+                self.records_read_before_continuations_are_counted() + skipped,
                 was_capped,
             )
         )?;
@@ -533,6 +544,16 @@ impl PatternFolder {
         Ok(())
     }
 
+    fn source_label(&self, id: super::SourceId) -> Option<&str> {
+        if self.sources.len() < 2 {
+            return None;
+        }
+        self.map_sources
+            .labels
+            .get(id.0 as usize)
+            .map(String::as_str)
+    }
+
     pub(super) fn build_briefing(&self) -> crate::briefing::Briefing {
         use crate::briefing::{Briefing, FormatSniff, Levels};
 
@@ -540,9 +561,18 @@ impl PatternFolder {
         let total_lines = stats.total_lines;
 
         let source = self.sources.first().map(|s| {
-            std::path::Path::new(s)
-                .file_name()
-                .map_or_else(|| s.clone(), |f| f.to_string_lossy().into_owned())
+            let first = self.map_sources.labels.first().cloned().unwrap_or_else(|| {
+                std::path::Path::new(s)
+                    .file_name()
+                    .map_or_else(|| s.clone(), |f| f.to_string_lossy().into_owned())
+            });
+            match self.sources.len() {
+                1 => first,
+                n if self.sources.iter().any(|name| name == "-") => {
+                    format!("{n} inputs, first {first}")
+                }
+                n => format!("{n} files, first {first}"),
+            }
         });
 
         let (json, logfmt, plain) = (stats.format_json, stats.format_logfmt, stats.format_plain);
@@ -594,7 +624,7 @@ impl PatternFolder {
                 trace: stats.level_trace,
                 lines_with_level: stats.level_lines_with_level,
             },
-            templates: stats.template_counts.build(total_lines),
+            templates: stats.template_counts.build(stats.input_records()),
             tokens,
             histogram,
         }
@@ -619,6 +649,22 @@ impl PatternFolder {
             elapsed_ms: elapsed.as_millis() as u64,
             pattern_hits: self.stats.pattern_hits(),
         }
+    }
+
+    pub fn account_map_rows(
+        &mut self,
+        map: &crate::keymap::KeyMapSection,
+        plan: Option<&crate::overview::Plan>,
+    ) {
+        let groups = plan.map_or_else(
+            || {
+                self.stats
+                    .output_lines
+                    .saturating_sub(map.hidden_groups.len())
+            },
+            crate::overview::Plan::printed_groups,
+        );
+        self.stats.output_lines = groups + map.kinds;
     }
 
     pub fn print_stats_json(&self, elapsed: Duration, writer: &mut impl Write) -> Result<()> {

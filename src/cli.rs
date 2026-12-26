@@ -399,30 +399,26 @@ impl Cli {
     }
 
     pub fn validate_diff(&self, matches: &clap::ArgMatches) -> Result<(), String> {
-        let given =
-            |id: &str| matches.value_source(id) == Some(clap::parser::ValueSource::CommandLine);
+        for arg in command().get_arguments() {
+            let id = arg.get_id().as_str();
+            if !matches!(id, "diff" | "files")
+                && matches.value_source(id) == Some(clap::parser::ValueSource::CommandLine)
+            {
+                let flag = arg
+                    .get_long()
+                    .map_or_else(|| arg.to_string(), |s| format!("--{s}"));
+                return Err(format!(
+                    "--diff compares the default fold of FILE; {flag} would be ignored, so it cannot be combined with --diff"
+                ));
+            }
+        }
         if self.files.is_empty() || self.files.iter().any(|f| f.as_os_str() == "-") {
             return Err(
                 "--diff needs a file path to compare on (stdin cannot be read by both builds)"
                     .to_string(),
             );
         }
-        let ignored = [
-            (given("threshold"), "--threshold"),
-            (given("min_collapse"), "--min-collapse"),
-            (!self.disable_patterns.is_empty(), "--disable-patterns"),
-            (self.max_lines.is_some(), "--max-lines"),
-            (self.max_line_length.is_some(), "--max-line-length"),
-            (self.fail_on_pattern.is_some(), "--fail-on-pattern"),
-            (self.frame_continuations, "--frame-continuations"),
-            (self.essence, "--essence"),
-        ];
-        match ignored.into_iter().find(|(hit, _)| *hit) {
-            Some((_, flag)) => Err(format!(
-                "--diff compares the default fold of FILE; {flag} would be ignored, so it cannot be combined with --diff"
-            )),
-            None => Ok(()),
-        }
+        Ok(())
     }
 
     pub fn validate_distill(&self) -> Result<(), String> {
@@ -499,6 +495,38 @@ pub fn command() -> clap::Command {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diff_refuses_every_other_explicit_option() {
+        use clap::FromArgMatches;
+        for arg in command().get_arguments() {
+            let Some(name) = arg.get_long() else { continue };
+            if name == "diff" {
+                continue;
+            }
+            let option = if arg.get_action().takes_values() {
+                let value = match name {
+                    "disable-patterns" => "json",
+                    "completions" => "bash",
+                    "format" => "text",
+                    "sanitize" => "email",
+                    _ => "3",
+                };
+                format!("--{name}={value}")
+            } else {
+                format!("--{name}")
+            };
+            let matches = command()
+                .try_get_matches_from(["lessence", "--diff", "old", &option, "a.log"])
+                .unwrap();
+            let cli = Cli::from_arg_matches(&matches).unwrap();
+            assert!(
+                cli.validate_diff(&matches)
+                    .is_err_and(|e| e.contains(&format!("--{name}"))),
+                "{option}"
+            );
+        }
+    }
 
     #[test]
     fn validate_min_collapse_rejects_below_floor() {

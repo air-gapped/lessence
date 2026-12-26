@@ -60,6 +60,11 @@ fn reject_report_flags_outside_fold(cli: &Cli) {
 }
 
 fn early_dispatch(cli: &Cli, matches: &clap::ArgMatches) -> Option<Result<()>> {
+    if cli.diff.is_some()
+        && let Err(e) = cli.validate_diff(matches)
+    {
+        exit_usage_error(e);
+    }
     if cli.help_human {
         return Some(
             io::stdout()
@@ -82,14 +87,6 @@ fn early_dispatch(cli: &Cli, matches: &clap::ArgMatches) -> Option<Result<()>> {
         return Some(Ok(()));
     }
     if let Some(other) = &cli.diff {
-        let checked = if cli.distilling() {
-            cli.validate_distill()
-        } else {
-            cli.validate_diff(matches)
-        };
-        if let Err(e) = checked {
-            exit_usage_error(e);
-        }
         let exit = match std::env::current_exe()
             .map_err(anyhow::Error::from)
             .and_then(|me| lessence::diff::print_moved_groups(other, &me, &cli.files, "1"))
@@ -161,10 +158,21 @@ fn record_open_failures(failed_sources: usize) {
     }
 }
 
-fn register_input(folder: &mut PatternFolder, source: &ingest::Source) -> Option<SourceId> {
-    source
-        .file_name()
-        .map(|name| folder.register_source(name.to_string()))
+fn register_inputs(
+    folder: &mut PatternFolder,
+    readers: &[ingest::InputReader],
+) -> std::vec::IntoIter<Option<SourceId>> {
+    let ids = readers
+        .iter()
+        .map(|r| {
+            r.source
+                .file_name()
+                .or_else(|| (readers.len() > 1).then_some("-"))
+                .map(|name| folder.register_source(name.to_owned()))
+        })
+        .collect::<Vec<_>>();
+    folder.prepare_source_labels();
+    ids.into_iter()
 }
 
 fn open_report_or_exit(plan: &cli::ReportPlan) -> Option<lessence::report::Spool> {
@@ -334,11 +342,10 @@ fn main() -> Result<()> {
 
     if config.preflight {
         let mut folder = PatternFolder::new(config.clone());
+        let _ = register_inputs(&mut folder, &readers);
         let ingest_report = ingestor.run(readers, |event| {
             match event {
-                Event::BeginInput { source } => {
-                    register_input(&mut folder, source);
-                }
+                Event::BeginInput { .. } => {}
                 Event::Line { text, .. } => {
                     folder.process_line(text)?;
                 }
@@ -403,11 +410,12 @@ fn main() -> Result<()> {
 
     let mut stdout = io::stdout();
     let mut source_for_json_records = None;
+    let mut sources = register_inputs(&mut folder, &readers);
     let mut lines_proved = 0usize;
     let ingest_result = ingestor.run(readers, |event| {
         match event {
-            Event::BeginInput { source } => {
-                source_for_json_records = register_input(&mut folder, source);
+            Event::BeginInput { .. } => {
+                source_for_json_records = sources.next().expect("registered input");
             }
             Event::Line { text, line_number } => {
                 lines_proved = line_number.get();
@@ -465,6 +473,10 @@ fn main() -> Result<()> {
             }
         }
         let shown = groups_to_show.len();
+        let skipped = ingest_report.overlong_lines_skipped;
+        if skipped > 0 {
+            eprintln!("lessence: {skipped} overlong input lines skipped");
+        }
         eprintln!(
             "(showing top {shown} of {total_groups} patterns, covering {coverage_pct}% of input {})",
             folder.coverage_unit()
@@ -619,6 +631,7 @@ fn finish_report(
     };
 
     if config.stats_json {
+        folder.account_map_rows(&key_map, overview_plan.as_ref());
         folder.print_stats_json(elapsed, &mut io::stderr().lock())?;
     }
 
@@ -636,6 +649,7 @@ fn finish_report(
         index,
         overview_plan,
         &key_map,
+        folder.map_sources(),
     );
     if !saved {
         spool.remove();

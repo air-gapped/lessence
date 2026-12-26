@@ -91,8 +91,11 @@ How to read the overview:
 2. By default the **entries** are every group, one line each: groups with a
    fatal or error member, then warn, then the rest, rarest first within each:
    `[<count>x] id=<id> <level> L<first line> <first seen> → <last seen>  <template>  variation: …`.
-   `L<n>` is the group's first line in the source (`sed -n '<n>p'`); the
-   template is whole. With seven or more values, `VARIES` lists the status
+   `L<n>` is the group's first line in the source (`sed -n '<n>p'`).
+   With multiple inputs, events and JSON kinds name each source, as in
+   `first.log:L1..second.log:L9`. Stdin reads `-:L4`. Paths distinguish
+   identical basenames and numbered suffixes distinguish repeated paths.
+   The template is whole. With seven or more values, `VARIES` lists the status
    classes in the record and the three most frequent other values, then
    counts the rest. The record keeps every value when there are 64 or fewer. Under
    `--overview N` with positive N, selection prioritizes error/warn groups
@@ -192,7 +195,7 @@ influences the fold; with the flag off, output is byte-identical.
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--diff LESSENCE` | — | Run `LESSENCE` (another lessence binary) on the same input and print only the groups that fold differently: `joined` (used to stand alone, now folds into another), `split` (the reverse), `resized` (same group, different membership). Ends with `groups: A -> B   moved: N`. Exit 1 if anything moved, like `diff(1)`; exit 2 if the comparison itself failed. Needs a FILE argument (not stdin) and takes no fold flags (`--threshold`, `--min-collapse`, `--disable-patterns`, `--frame-continuations`, `--essence`). |
+| `--diff LESSENCE` | — | Run `LESSENCE` (another lessence binary) on the same input and print only the groups that fold differently: `joined` (used to stand alone, now folds into another), `split` (the reverse), `resized` (same group, different membership). Ends with `groups: A -> B   moved: N`. Exit 1 if anything moved, like `diff(1)`; exit 2 if the comparison itself failed. Accepts only the comparison binary and file paths. Stdin and additional options are usage errors (exit 2). |
 
 Reach for it after any change to `src/normalize.rs` or `src/folder/`, with the
 previous release binary as the argument. It replaces running two binaries by

@@ -120,6 +120,7 @@ Two record types, discriminated by the `type` field:
 | `token_types` | array of strings | Sorted list of token type discriminant names that appeared in the group's first or last line. UPPERCASE convention. Deterministic across runs. |
 | `normalized` | string | The first line's normalized form (variable parts replaced with `<TOKEN>` placeholders). This is the "template" that agents group lines by. A placeholder replaces a field's value and keeps its name (`timeout=<KEY_VALUE>`, `podStartSLOduration=<DURATION_FIELD>`), and a generated name keeps its component (`nginx-<SUFFIX>`); a log level (`[error]`, `level=info`) is never replaced. PII-masked if `--sanitize-pii` is set. |
 | `first.source` | string \| null | Explicit input filename exactly as supplied to lessence, or null for stdin. |
+| `first.source_label` / `last.source_label` | string | Present for multiple inputs. The map uses the basename, the supplied path for colliding basenames, and numbered suffixes such as `#2` for repeated paths. Stdin uses `-` and its `source` remains null. |
 | `first.line` | string | The first input line that created this group, as-is. PII-masked if `--sanitize-pii` is set. |
 | `first.line_no` | integer | Exact 1-indexed line number within `first.source`, or within stdin when `source` is null. |
 | `last.source` | string \| null | Source of the group's last representative, with the same semantics as `first.source`. A group can span input files. |
@@ -576,7 +577,7 @@ both gone; `Briefing` replaces them everywhere.
 
 | Field | Type | Description — what to DO with it |
 |---|---|---|
-| `source` | string \| null | Input filename, or `null` for stdin. |
+| `source` | string \| null | Input basename, or `null` for stdin alone. For multiple inputs, the count and first label, such as `2 files, first first.log` or `2 inputs, first -`. |
 | `lines` | integer | Total input lines. |
 | `span.first` / `span.last` | string \| null | The earliest and the latest stamp, as written, among the compared lines (to the second). `null` when no stamp could be read, or when the compared stamps carry no year and lie more than 182 days apart (they may cross a year end). |
 | `span.first_line` / `span.last_line` | string \| null | The stamp on the first and on the last stamped line, as written, whatever its time. `null` when no line carried a recognised timestamp. |
@@ -593,11 +594,11 @@ both gone; `Briefing` replaces them everywhere.
 | `levels.fatal`/`error`/`warn`/`info`/`debug`/`trace` | integer | Counts by severity. |
 | `levels.lines_with_level` | integer | How many lines carried a recognisable level at all — the denominator for the per-severity percentages, and usually less than `lines`. Compare it to `lines`: a low ratio means most lines are unleveled and a `grep -i error` sweep alone will miss context. |
 | `templates.total_groups` | integer | Total distinct templates found, shown or not. |
-| `templates.shown` | array | Up to 10 templates, by count descending, each with `count`, `pct` (of all lines), `template`, and `span_seconds` (the seconds between its earliest and latest member's stamp; `null` when no member's stamp can be read or its stamps read on two clocks) and `first_epoch`/`last_epoch` (Unix seconds of those two, given only when the stamps state a year and a zone, else `null`). `span_seconds: 0` means every member landed in the same second — read as "in <1s" (an instant, likely one triggering event); a large `span_seconds` means "over &lt;duration&gt;" (routine, recurring). Rank by `span_seconds`, not `count`, to find the one-off among the housekeeping. |
-| `templates.shown_share_pct` | number | Percent of all lines the shown templates account for together. |
+| `templates.shown` | array | Up to 10 templates, by count descending, each with `count`, `pct` (of all accepted records), `template`, and `span_seconds` (the seconds between its earliest and latest member's stamp; `null` when no member's stamp can be read or its stamps read on two clocks) and `first_epoch`/`last_epoch` (Unix seconds of those two, given only when the stamps state a year and a zone, else `null`). `span_seconds: 0` means every member landed in the same second — read as "in <1s" (an instant, likely one triggering event); a large `span_seconds` means "over &lt;duration&gt;" (routine, recurring). Rank by `span_seconds`, not `count`, to find the one-off among the housekeeping. |
+| `templates.shown_share_pct` | number | Percent of all accepted records the shown templates account for together. |
 | `templates.truncated` | boolean | `true` once distinct templates exceeded the internal cap (8192) — `total_groups` undercounts past that point. |
 | `templates.singletons` | integer | Templates occurring exactly once — the tail the top-10 table can't show. Nonzero means there is rare signal worth a second pass even after reading the top templates. |
-| `templates.singleton_pct` | number | Percent of all lines the singletons account for. |
+| `templates.singleton_pct` | number | Percent of all accepted records the singletons account for. |
 | `tokens` | array | One entry per token class with `occurrences > 0`, sorted by occurrences descending. `class` is a lowercase name (`uuids`, `paths`, `ips`, ...). |
 | `tokens[].occurrences` | integer | Total times this class appeared across all lines. |
 | `tokens[].distinct` | integer | Distinct values seen — exact while `distinct_exact` is `true`; an HLL estimate (accurate to a few percent) once the class crosses 2048 distinct values. |
