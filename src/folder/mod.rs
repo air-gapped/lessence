@@ -2251,9 +2251,11 @@ impl PatternFolder {
             {
                 self.candidates.engage(&self.buffer);
             }
-            let candidates = self.candidates.for_line(&normalized_line, threshold, || {
-                arriving.widened_key(&normalized_line)
-            });
+            let candidates =
+                self.candidates
+                    .for_buffer(&self.buffer, &normalized_line, threshold, || {
+                        arriving.widened_key(&normalized_line)
+                    });
             let mut takes = |group: &PatternGroup| {
                 if group.refugee {
                     return false;
@@ -2348,7 +2350,7 @@ impl PatternFolder {
                 group.timeline.record(epoch.seconds, epoch.clock);
             }
             group.sources.add(source);
-            self.candidates.found(group.position, group.first());
+            self.candidates.found_group(&mut group);
             self.buffer.push(group);
             let prev = self.group_index.insert(rep_hash, self.buffer.len() - 1);
             debug_assert!(prev.is_none(), "duplicate representative hash in buffer");
@@ -2407,6 +2409,7 @@ impl PatternFolder {
     /// slot holds enough words and which founder hosts each family; this
     /// applies its answer. `groups` come in founding order.
     fn fold_word_families(&mut self, groups: Vec<PatternGroup>) -> Vec<PatternGroup> {
+        self.candidates = candidates::Candidates::default();
         let families =
             Census::of(groups.iter().map(|g| (!g.refugee).then(|| g.first()))).families();
         if families.is_empty() {

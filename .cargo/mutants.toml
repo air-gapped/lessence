@@ -34,7 +34,7 @@ exclude_re = [
     # lessence-c1p4: one_atom only picks a fast path that returns what the
     # general atoms() path returns for the same words; with its leading !
     # deleted the fast path is never taken and every answer is the same.
-    '^src/folder/words\.rs:694:5: delete ! in one_atom$',
+    '^src/folder/words\.rs:714:5: delete ! in one_atom$',
     # The same proof for one_atom returning false: every caller then takes the
     # general atoms() path, which answers the same for a one-atom word.
     'replace one_atom -> bool with false$',
@@ -72,7 +72,7 @@ exclude_re = [
     'replace match guard \*last == token with false in Candidates::sharing_a_token$',
     # cluster_line_timed: joins_through_slots answers false for a group whose
     # template is not widened, so the widened_units() guard only skips a call.
-    '^src/folder/mod\.rs:2264:25: replace && with \|\| in PatternFolder::cluster_line_timed$',
+    '^src/folder/mod\.rs:2266:25: replace && with \|\| in PatternFolder::cluster_line_timed$',
     # are_similar token-presence bound: an upper bound on the shared tokens,
     # read before the exact multiset bound below; these mutations only make
     # it too loose to reject, and the exact bound then decides as before.

@@ -6,8 +6,10 @@
 //! order, the order of its buffer, and the first that takes the line wins,
 //! as when it read them all.
 
+use super::words::EventWords;
 use super::{ArrivingUnits, PatternGroup, unit_spans};
 use crate::patterns::LogLine;
+use ahash::AHashMap;
 use std::collections::BTreeSet;
 
 /// Below this threshold `are_similar` may pass two lines on their lengths
@@ -27,19 +29,77 @@ const WIDENED_READ_ONE_BY_ONE: usize = 16;
 /// position marks the list as incomplete, so the token index takes over.
 const MAX_ANCHOR_GROUPS: usize = 16;
 
+const DENSE_CANDIDATES: usize = 64;
+
 #[derive(Debug, Default)]
 pub(super) struct Candidates {
-    by_anchor: ahash::AHashMap<u64, Vec<usize>>,
-    by_token: ahash::AHashMap<(usize, u64), Vec<usize>>,
+    by_anchor: AHashMap<u64, Vec<usize>>,
+    by_token: AHashMap<(usize, u64), Holders>,
     founder_sizes: BTreeSet<usize>,
     tokenless: Vec<usize>,
     widened: BTreeSet<usize>,
-    by_units_key: ahash::AHashMap<WidenedKey, Vec<usize>>,
+    by_units_key: AHashMap<WidenedKey, Vec<usize>>,
     engaged: bool,
+    words: Option<Box<WordIndex>>,
+}
+
+#[derive(Debug, Default)]
+struct WordIndex {
+    masks: AHashMap<Vec<bool>, usize>,
+    by_words: AHashMap<(usize, u64), Vec<usize>>,
+}
+
+#[derive(Debug)]
+enum Holders {
+    One(usize, Vec<usize>),
+    Many(usize, Box<AHashMap<usize, Vec<usize>>>),
+}
+
+impl Holders {
+    fn add(&mut self, mask: usize, position: usize) {
+        if let Self::One(id, list) = self {
+            if *id == mask {
+                list.push(position);
+                return;
+            }
+            let len = list.len();
+            let mut buckets = AHashMap::default();
+            buckets.insert(*id, std::mem::take(list));
+            *self = Self::Many(len, Box::new(buckets));
+        }
+        if let Self::Many(len, buckets) = self {
+            buckets.entry(mask).or_default().push(position);
+            *len += 1;
+        }
+    }
+
+    fn count_except(&self, mask: usize) -> usize {
+        match self {
+            Self::One(id, _) if *id == mask => 0,
+            Self::One(_, list) => list.len(),
+            Self::Many(len, buckets) => len - buckets.get(&mask).map_or(0, Vec::len),
+        }
+    }
+
+    fn append_except(&self, mask: usize, out: &mut Vec<usize>) {
+        let mut append = |id, list: &[usize]| {
+            if id != mask && !out.ends_with(list) {
+                out.extend_from_slice(list);
+            }
+        };
+        match self {
+            Self::One(id, list) => append(*id, list),
+            Self::Many(_, buckets) => {
+                for (&id, list) in buckets.iter() {
+                    append(id, list);
+                }
+            }
+        }
+    }
 }
 
 impl Candidates {
-    /// Starts indexing once, from every group founded so far.
+    /// Builds the token and slot indexes from every live group.
     pub(super) fn engage(&mut self, groups: &[PatternGroup]) {
         self.engaged = true;
         for group in groups {
@@ -52,11 +112,30 @@ impl Candidates {
         self.engaged
     }
 
-    /// A group founded at `position` by `founder`.
-    pub(super) fn found(&mut self, position: usize, founder: &LogLine) {
+    /// Index a new founder without retaining its comparison caches when
+    /// word lookups can skip the founder entirely.
+    pub(super) fn found_group(&mut self, group: &mut PatternGroup) {
+        self.found(group.position, group.first());
+        if self.words.is_some() {
+            group.lines[0].discard_comparison_caches();
+        }
+    }
+
+    fn found(&mut self, position: usize, founder: &LogLine) {
         if !self.engaged {
             return;
         }
+        let mask = self.words.as_mut().map_or(0, |words| {
+            let (mask, hash) = EventWords::of(founder).word_key();
+            let next = words.masks.len();
+            let id = *words.masks.entry(mask).or_insert(next);
+            words
+                .by_words
+                .entry((id, hash))
+                .or_insert_with(|| Vec::with_capacity(1))
+                .push(position);
+            id
+        });
         if founder.anchor != 0 {
             let positions = self.by_anchor.entry(founder.anchor).or_default();
             if positions.len() <= MAX_ANCHOR_GROUPS {
@@ -75,8 +154,8 @@ impl Candidates {
             if last != Some(token) {
                 self.by_token
                     .entry((tokens.len(), token))
-                    .or_default()
-                    .push(position);
+                    .or_insert_with(|| Holders::One(mask, Vec::with_capacity(1)))
+                    .add(mask, position);
                 last = Some(token);
             }
         }
@@ -101,9 +180,36 @@ impl Candidates {
         }
     }
 
+    /// Partition token lists when a dense lookup repeats a founder's mask.
+    pub(super) fn for_buffer(
+        &mut self,
+        groups: &[PatternGroup],
+        line: &LogLine,
+        threshold: u8,
+        widened_key: impl FnOnce() -> WidenedKey,
+    ) -> Option<Vec<usize>> {
+        let positions = self.for_line(line, threshold, widened_key)?;
+        if self.words.is_none() && positions.len() >= DENSE_CANDIDATES {
+            let mask = EventWords::of(line).word_key().0;
+            let repeated = positions.iter().take(4).any(|position| {
+                groups
+                    .binary_search_by_key(position, |g| g.position)
+                    .is_ok_and(|at| EventWords::of(groups[at].first()).word_key().0 == mask)
+            });
+            if repeated {
+                *self = Self {
+                    words: Some(Box::default()),
+                    ..Self::default()
+                };
+                self.engage(groups);
+            }
+        }
+        Some(positions)
+    }
+
     /// The founding positions of the groups `line` could join, in order,
     /// some perhaps gone; None when every group must be read.
-    pub(super) fn for_line(
+    fn for_line(
         &self,
         line: &LogLine,
         threshold: u8,
@@ -124,7 +230,21 @@ impl Candidates {
         if tokens.is_empty() {
             return None;
         }
-        let mut positions = self.sharing_a_token(tokens, threshold);
+        let (mask, same) = self
+            .words
+            .as_ref()
+            .and_then(|words| {
+                let (mask, hash) = EventWords::of(line).word_key();
+                let &id = words.masks.get(&mask)?;
+                let same = words.by_words.get(&(id, hash));
+                if same.is_some_and(|list| list.len() >= DENSE_CANDIDATES) {
+                    return None;
+                }
+                Some((id, same))
+            })
+            .unwrap_or((usize::MAX, None));
+        let mut positions = self.sharing_a_token(tokens, threshold, mask);
+        positions.extend(same.into_iter().flatten());
         positions.extend_from_slice(&self.tokenless);
         match widened_key_if_many(self.widened.len(), widened_key) {
             Some(key) => {
@@ -137,11 +257,12 @@ impl Candidates {
         Some(positions)
     }
 
-    /// Every group whose founder holds one token of a set no line similar
+    /// Outside the mask answered by word hash, every group whose founder
+    /// holds one token of a set no line similar
     /// to `tokens` can miss entirely: per founder size, the rarest tokens,
     /// enough of them that missing them all leaves fewer shared tokens than
     /// the threshold needs.
-    fn sharing_a_token(&self, tokens: &[u64], threshold: u8) -> Vec<usize> {
+    fn sharing_a_token(&self, tokens: &[u64], threshold: u8, mask: usize) -> Vec<usize> {
         let mut distinct: Vec<(u64, usize)> = Vec::with_capacity(tokens.len());
         for &token in tokens {
             match distinct.last_mut() {
@@ -158,18 +279,20 @@ impl Candidates {
             rarest.clear();
             for &(token, count) in &distinct {
                 if let Some(holders) = self.by_token.get(&(size, token)) {
-                    rarest.push((holders, count));
-                } else if count > may_miss {
+                    let n = holders.count_except(mask);
+                    if n > 0 {
+                        rarest.push((n, holders, count));
+                        continue;
+                    }
+                }
+                if count > may_miss {
                     continue 'sizes;
-                } else {
-                    may_miss -= count;
                 }
+                may_miss -= count;
             }
-            rarest.sort_by_key(|(holders, _)| holders.len());
-            for &(holders, count) in &rarest {
-                if !positions.ends_with(holders) {
-                    positions.extend_from_slice(holders);
-                }
+            rarest.sort_by_key(|&(n, _, _)| n);
+            for &(_, holders, count) in &rarest {
+                holders.append_except(mask, &mut positions);
                 if count > may_miss {
                     break;
                 }
@@ -270,6 +393,175 @@ mod tests {
         let mut candidates = Candidates::default();
         candidates.engage(&[]);
         candidates
+    }
+
+    fn query(
+        index: &mut Candidates,
+        groups: &[PatternGroup],
+        line: &LogLine,
+        threshold: u8,
+    ) -> Vec<usize> {
+        let mut arriving = ArrivingUnits::default();
+        index
+            .for_buffer(groups, line, threshold, || arriving.widened_key(line))
+            .unwrap_or_else(|| (0..groups.len()).collect())
+    }
+
+    fn mixed(i: usize, kinds: usize) -> LogLine {
+        let text = [
+            "Applying one new custom relay named @ now",
+            "Removing the old custom gadget called @ from this node again today",
+            "Removed 12 old custom gadgets called @ from this node",
+            "Could not find any lamp with the name @ in this room",
+            "The worker called @ has now finished its first round of work",
+        ][i % kinds]
+            .replace('@', &word(i));
+        LogLine::new(text.clone(), text, vec![], i as u64)
+    }
+
+    #[test]
+    fn dense_tokens_with_unique_masks_keep_the_token_index() {
+        let line = |i: usize| {
+            let mut text = "one new custom relay now ".repeat(5);
+            for bit in 0..10 {
+                text.push_str(if i & (1 << bit) == 0 { "oak " } else { "42 " });
+            }
+            LogLine::new(text.clone(), text, vec![], i as u64)
+        };
+        let groups: Vec<_> = (0..512).map(|i| PatternGroup::new(line(i), i)).collect();
+        let mut index = Candidates::default();
+        index.engage(&groups);
+        assert!(query(&mut index, &groups, &line(512), 71).len() >= DENSE_CANDIDATES);
+        assert!(index.words.is_none());
+    }
+
+    #[test]
+    fn dense_mixed_names_read_bounded_founders() {
+        let counts = [1, 2, 5].map(|kinds| {
+            let mut groups: Vec<_> = (0..512)
+                .map(|i| PatternGroup::new(mixed(i, kinds), i))
+                .collect();
+            let mut index = Candidates::default();
+            index.engage(&groups);
+            let mut reads = 0;
+            for i in 512..1024 {
+                let line = mixed(i, kinds);
+                reads += query(&mut index, &groups, &line, 83).len();
+                let mut group = PatternGroup::new(line, i);
+                index.found_group(&mut group);
+                groups.push(group);
+            }
+            assert!(index.words.is_some());
+            assert_eq!(query(&mut index, &groups, &mixed(999, kinds), 83), [999]);
+            let short = line_of(&[1, 2, 3]);
+            index.found(1024, &short);
+            groups.push(PatternGroup::new(short, 1024));
+            assert_eq!(query(&mut index, &groups, &mixed(999, kinds), 83), [999]);
+            assert_eq!(
+                query(&mut index, &groups, &line_of(&[1, 2, 3]), 100),
+                [1024]
+            );
+            reads
+        });
+        assert!(counts.iter().all(|&n| n <= 1024), "{counts:?} founders");
+    }
+
+    #[test]
+    fn dense_word_candidates_keep_every_possible_join_in_order() {
+        use crate::folder::{PatternFolder, same_event_words, test_view::test_config};
+        use crate::patterns::Token;
+        let variants = [
+            "amber one new custom relay named oak now",
+            "Applying one new amber relay named oak now",
+            "Applying one new custom relay named oak amber",
+            "Applying one new amber relay named ash now",
+            "Applying one new custom relay named ash now",
+            "Applying one new custom relay named oak now",
+            "Applying one new custom relay named job=12 now",
+            "Applying one new custom relay named job=13 now",
+            "Applying one new custom relay named /a/oak now",
+            "Applying one new custom relay named key=oak now",
+            r#"Applying one new custom relay named "oak" now"#,
+            "Applying one new custom relay named [oak] now",
+            r#"Applying one new custom relay named {"key":"oak"} now"#,
+            "Applying one new custom relay oak now",
+            "Applying one new custom relay named 42 oak now",
+            "Applying one new custom relay named 42 now",
+            "Applying one new custom relay named oak now !",
+            "Applying one new custom relay named oak now ---",
+            "Applying one new custom relay named 42 now !",
+        ];
+        let make = |i: usize, hash| {
+            let text = variants[i % variants.len()];
+            let tokens = if i / variants.len() % 2 == 1 {
+                vec![Token::Name("oak".into())]
+            } else {
+                vec![]
+            };
+            LogLine::new(text.into(), text.into(), tokens, hash)
+                .anchored([0, 7, 9][i / (2 * variants.len()) % 3])
+        };
+        let groups: Vec<_> = (0..1024)
+            .map(|i| {
+                let mut group = PatternGroup::new(
+                    if i < 768 {
+                        mixed(i, 5)
+                    } else {
+                        make(i, i as u64)
+                    },
+                    i,
+                );
+                if i >= 768 && i % 4 == 0 {
+                    group.template = Template::widened(
+                        "Applying one new custom relay named <VARIES> now".into(),
+                    );
+                }
+                group
+            })
+            .collect();
+        let mut index = Candidates::default();
+        index.engage(&groups);
+        query(&mut index, &groups, &mixed(5000, 5), 71);
+        assert!(index.words.is_some());
+        for threshold in [71, 83, 100] {
+            let mut config = test_config();
+            config.threshold = threshold;
+            let folder = PatternFolder::new(config);
+            for i in 0..6 * variants.len() {
+                let line = make(i, 2000 + i as u64);
+                let accepts = |&at: &usize| {
+                    let group = &groups[at];
+                    (folder.normalizer.are_similar(&line, group.first())
+                        || (group.template.widened_units().is_some()
+                            && group.joins_through_slots(
+                                &line,
+                                &mut ArrivingUnits::default(),
+                                threshold,
+                            )))
+                        && same_event_words(&line, group.first())
+                };
+                let full: Vec<_> = (0..groups.len()).filter(accepts).collect();
+                if threshold == 71 && i == 5 {
+                    let mask = EventWords::of(&line).word_key().0;
+                    let cross_mask_join = |suffix: &str| {
+                        full.iter().any(|&at| {
+                            let founder = groups[at].first();
+                            founder.normalized().ends_with(suffix)
+                                && EventWords::of(founder).word_key().0 != mask
+                        })
+                    };
+                    assert!(cross_mask_join("42 oak now"));
+                    assert!(cross_mask_join("42 now"));
+                    assert!(cross_mask_join("42 now !"));
+                    assert!(!cross_mask_join("oak now !"));
+                }
+                let found: Vec<_> = query(&mut index, &groups, &line, threshold)
+                    .into_iter()
+                    .filter(accepts)
+                    .collect();
+                assert_eq!(found, full, "{threshold} {i}");
+            }
+        }
     }
 
     #[test]
@@ -392,7 +684,7 @@ mod tests {
     }
 
     fn sharing(candidates: &Candidates, line: &LogLine) -> Vec<usize> {
-        let mut found = candidates.sharing_a_token(line.sim().sorted_hashes(), 83);
+        let mut found = candidates.sharing_a_token(line.sim().sorted_hashes(), 83, usize::MAX);
         found.sort_unstable();
         found.dedup();
         found
@@ -405,7 +697,7 @@ mod tests {
         candidates.found(5, &line);
         candidates.found(9, &line);
         assert_eq!(
-            candidates.sharing_a_token(line.sim().sorted_hashes(), 83),
+            candidates.sharing_a_token(line.sim().sorted_hashes(), 83, usize::MAX),
             vec![5, 9]
         );
     }

@@ -17,6 +17,26 @@ pub(super) struct EventWords<'a> {
 }
 
 impl<'a> EventWords<'a> {
+    /// Equal masks and unequal hashes imply a difference in event_words_differ.
+    pub(super) fn word_key(self) -> (Vec<bool>, u64) {
+        use std::hash::{Hash, Hasher};
+        let mut hash = ahash::AHasher::default();
+        let mask = self
+            .spots()
+            .map(|spot| {
+                if one_atom(spot.token)
+                    && let Some(word) = spot.atom_word(spot.token)
+                {
+                    word.hash(&mut hash);
+                    true
+                } else {
+                    false
+                }
+            })
+            .collect();
+        (mask, hash.finish())
+    }
+
     pub(super) fn of(line: &'a LogLine) -> Self {
         Self {
             line,
