@@ -166,7 +166,9 @@ type PerType = BTreeMap<&'static str, TypeValues>;
 struct VariesCounts {
     counts: HashMap<String, usize>,
     capped: bool,
-    ceiling: Option<(u64, String)>,
+    /// The held values by rank, the first to give way on top; filled once
+    /// the cap is reached.
+    by_rank: std::collections::BinaryHeap<(u64, String)>,
 }
 
 type SlotCounts = Vec<VariesCounts>;
@@ -193,23 +195,20 @@ impl VariesCounts {
             return;
         }
         self.capped = true;
-        if self.ceiling.is_none() {
-            self.ceiling = self
-                .counts
-                .keys()
-                .map(|held| (Self::rank(held), held))
-                .max()
-                .map(|(rank, held)| (rank, held.clone()));
+        if self.by_rank.is_empty() {
+            let held = self.counts.keys();
+            self.by_rank = held.map(|v| (Self::rank(v), v.clone())).collect();
         }
-        let Some((rank, held)) = &self.ceiling else {
+        let Some((rank, held)) = self.by_rank.peek() else {
             return;
         };
         if (Self::rank(value), value) >= (*rank, held.as_str()) {
             return;
         }
-        let (_, out) = self.ceiling.take().expect("checked above");
+        let (_, out) = self.by_rank.pop().expect("just peeked");
         self.counts.remove(&out);
         self.counts.insert(value.to_string(), n);
+        self.by_rank.push((Self::rank(value), value.to_string()));
     }
 }
 
@@ -2414,15 +2413,27 @@ impl PatternFolder {
             return groups;
         }
         let mut seated: Vec<Option<PatternGroup>> = groups.into_iter().map(Some).collect();
-        for family in &families {
-            let Some((host, template, mut taken, proof)) =
-                family.hosts(|at| seated[at].is_some()).find_map(|host| {
+        let retry_short = self.config.threshold <= crate::config::DEFAULT_THRESHOLD;
+        let retries = families.iter().take_while(|_| retry_short);
+        for (family, retry) in families
+            .iter()
+            .map(|f| (f, false))
+            .chain(retries.map(|f| (f, true)))
+        {
+            let Some((host, template, mut taken, proof)) = family
+                .hosts(|at| {
+                    seated[at]
+                        .as_ref()
+                        .is_some_and(|g| !retry || !g.word_family)
+                })
+                .find_map(|host| {
                     let host_group = seated[host.0].as_ref().expect("a host is seated");
                     let mut template = host_group.template().to_string();
                     let open = |at: usize| seated[at].as_ref().is_some_and(|g| !g.word_family);
                     let joins = |at: usize| {
                         let guest = seated[at].as_ref().expect("an open guest is seated");
-                        let widened = self.word_family_template(host_group, &template, guest);
+                        let widened =
+                            self.word_family_template(host_group, &template, guest, retry);
                         widened.map(|widened| template = widened).is_some()
                     };
                     let mut proof = self.config.group_sink.is_distilling().then(Vec::new);
@@ -2480,8 +2491,8 @@ impl PatternFolder {
 
     /// `template`, the host's template as the family has widened it so far,
     /// widened further to take every member of `guest`: a group whose
-    /// founder is one plain word from the host's and joins it as a line
-    /// would have on arrival (`MAX_PLAIN_WORD_DIFFS`). Only the members that
+    /// founder joins as on arrival or, after all ordinary folds, shares
+    /// enough message text to identify a short event. Only the members that
     /// pass this count toward the cutoff: a word whose line cannot join is no
     /// word of the slot that folds.
     fn word_family_template(
@@ -2489,10 +2500,15 @@ impl PatternFolder {
         host: &PatternGroup,
         template: &str,
         guest: &PatternGroup,
+        retry: bool,
     ) -> Option<String> {
         let founder = guest.first();
-        let joins = self.normalizer.are_similar(founder, host.first())
-            || host.takes_founder_of(guest, self.config.threshold);
+        let joins = if retry {
+            census::shared_message(host.first(), founder)
+        } else {
+            self.normalizer.are_similar(founder, host.first())
+                || host.takes_founder_of(guest, self.config.threshold)
+        };
         if !joins || !within_plain_word_allowance(founder, host.first()) {
             return None;
         }

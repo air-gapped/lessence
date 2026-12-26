@@ -352,3 +352,110 @@ fn slots_are_the_same_at_every_thread_count() {
         assert_eq!(text(t), t1, "--threads {t}");
     }
 }
+
+fn short_family(shape: &str, n: usize, extra: &[&str]) -> String {
+    let mut input = String::new();
+    for i in 0..n {
+        if !shape.starts_with([' ', '[']) || shape.starts_with("[INFO]") {
+            input.push_str("2031-04-17 08:00:00 ");
+        }
+        let name = untokenised_node_name(i);
+        input.push_str(
+            &shape
+                .replace('@', &name)
+                .replace("INDEX", &(i + 8).to_string())
+                .replace("SECTOR", &(i + 3000).to_string())
+                .replace("MINUTE", &(i + 10).to_string())
+                .replace(
+                    '%',
+                    if i % 2 == 0 {
+                        "tile.service"
+                    } else {
+                        "reed.service"
+                    },
+                )
+                .replace(
+                    '#',
+                    if i % 2 == 0 {
+                        "0000:01:00.0"
+                    } else {
+                        "0000:02:00.0"
+                    },
+                ),
+        );
+        input.push('\n');
+    }
+    let mut args = vec!["-q", "--threads", "1"];
+    args.extend(extra);
+    run(&args, &input)
+}
+
+#[test]
+fn short_family_guards() {
+    let mut failures = Vec::new();
+    for shape in [
+        r#"{"level":"info","logger":"relay.Upgrade","msg":"@"}"#,
+        "level=info msg=@",
+        r#"level=info msg="@""#,
+        "fir sweep[12]: @:",
+        "fir relay[12]:   @: 3",
+        "fir relay[12]:   @=3",
+        "Latest checkpoint's @: 0",
+        "+ @ /srv/tile",
+        "+ @",
+        "systemd[1]: loaded unit % @",
+        "kernel: # loaded unit @",
+        "systemd[1]: @ relay.",
+        "[INFO] Started @",
+        "fir sweep[12]: Started @",
+        "fir sweep: Started @",
+        "Started . @",
+        "loaded unit msg=@",
+        "loaded unit \"@\"",
+        "level=info msg=\"@\" other=ok",
+        "Latest checkpoint's @=3",
+        "+ @ relay now",
+        "loaded unit @ beside @",
+        "[   35.514144] @: assigned ifindex: INDEX",
+        "mapped disk @ SECTOR",
+        "certificate @ expires 2027-03-04 10:MINUTE:00",
+        "stopped worker @ process[SECTOR]",
+        "INFO Started @",
+        "ERROR relay @",
+    ] {
+        let out = short_family(shape, 9, &["--no-report"]);
+        if out.lines().count() != 9 {
+            failures.push(out);
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
+    let shape = "[INFO] Applying CRD @.io";
+    assert_eq!(short_family(shape, 6, &["--no-report"]).lines().count(), 6);
+    assert_eq!(
+        short_family(shape, 9, &["--no-report", "--threshold", "84"])
+            .lines()
+            .count(),
+        9
+    );
+}
+
+#[test]
+fn short_family_over_cutoff() {
+    let mut failures = Vec::new();
+    for shape in [
+        "[INFO] Applying CRD @.io",
+        "[INFO] update relaydriver @",
+        "systemd[1]: Starting @'s slice.",
+        "[   35.514144] @4: assigned ifindex: 8",
+        "   Module libtile-@.so.0 from rpm tile-1.17.0-6.fc43.x86_64",
+        "loaded unit @ now",
+    ] {
+        for n in [7, 9, 20, 80] {
+            let out = short_family(shape, n, &[]);
+            if !out.contains(&format!("[{n}x]")) || !out.contains("VARIES=") {
+                failures.push((shape, n, out));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

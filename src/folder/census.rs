@@ -9,7 +9,7 @@ use std::collections::HashSet;
 
 use super::words::{EventWord, EventWords, key_and_value, line_word_diffs};
 use super::{FNV_OFFSET, fnv1a, fnv1a_fold};
-use crate::patterns::LogLine;
+use crate::patterns::{LogLine, Token};
 
 /// The most different words one slot may hold across the log and still
 /// split into one line per word (docs/decisions/lessence-c1p4.md): a few
@@ -40,6 +40,64 @@ const MAX_PLAIN_WORD_DIFFS: usize = 1;
 /// guest's founder must keep to the host's to join its family.
 pub(super) fn within_plain_word_allowance(a: &LogLine, b: &LogLine) -> bool {
     line_word_diffs(a, b).is_some_and(|diffs| diffs <= MAX_PLAIN_WORD_DIFFS)
+}
+
+/// The values a line holds beside its words. The time, the host and the
+/// process number are left to the caller: they are the header's until the
+/// message has begun.
+fn message_values(line: &LogLine) -> impl Iterator<Item = &Token> {
+    line.tokens.iter().filter(|token| {
+        !matches!(
+            token,
+            Token::Timestamp(_) | Token::SyslogHost(_) | Token::Pid(_)
+        )
+    })
+}
+
+/// One name may vary if two plain words still identify the message. It is
+/// the only thing that varies: with a second value the line says which
+/// value belongs to which name, and a fold would lose that.
+pub(super) fn shared_message(a: &LogLine, b: &LogLine) -> bool {
+    if !message_values(a).eq(message_values(b)) {
+        return false;
+    }
+    let mut left = a.normalized().split_ascii_whitespace();
+    let mut right = b.normalized().split_ascii_whitespace();
+    let mut fixed = 0;
+    let mut changed = false;
+    loop {
+        let (x, y) = match (left.next(), right.next()) {
+            (Some(x), Some(y)) => (x, y),
+            (None, None) => return changed && fixed >= 2,
+            _ => return false,
+        };
+        let field = |w: &str| w.contains(['=', '"']);
+        if field(x) || field(y) {
+            return false;
+        }
+        if x == y {
+            let replaced = ["<TIMESTAMP>", "<HOST>", "<PID>"];
+            let in_message = changed || fixed > 0;
+            if in_message && !x.ends_with(':') && replaced.iter().any(|r| x.contains(r)) {
+                return false;
+            }
+            let word = x.trim_end_matches(['.', ':']);
+            let level = crate::briefing::word_to_level(word.as_bytes()).is_some();
+            if level || (!changed && x.ends_with(':')) {
+                fixed = 0;
+            } else if !word.is_empty() && word.chars().all(char::is_alphabetic) {
+                fixed += 1;
+            }
+        } else {
+            let label = x.ends_with(':') && y.ends_with(':');
+            let setting = label && left.clone().take(2).count() < 2;
+            let action = fixed == 0 && !label;
+            if changed || setting || action {
+                return false;
+            }
+            changed = true;
+        }
+    }
 }
 
 /// (the slot, the word, the founder).
@@ -277,6 +335,16 @@ mod tests {
 
     fn make_line(normalized: &str, tokens: Vec<crate::patterns::Token>) -> LogLine {
         LogLine::new(normalized.to_string(), normalized.to_string(), tokens, 0)
+    }
+
+    #[test]
+    fn a_short_message_requires_exactly_one_changed_name_on_both_sides() {
+        let line = |s| make_line(s, vec![]);
+        let base = line("a b c d");
+        for other in ["a b c d", "a b x", "a b x y", "a b id=x d"] {
+            assert!(!shared_message(&base, &line(other)));
+            assert!(!shared_message(&line(other), &base));
+        }
     }
 
     /// The founders the folder makes of `lines` on arrival.

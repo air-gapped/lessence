@@ -130,7 +130,7 @@ fn the_thread_count_does_not_change_the_records_of_a_wide_log() {
             "gateway heartbeat ok node=edge-01".to_string(),
             400,
         ));
-        lines.extend((0..800).map(|i| format!("filler event {}", distinct_word(round * 800 + i))));
+        lines.extend((0..800).map(|i| distinct_word(round * 800 + i)));
     }
     let run = |thread_count| {
         records_with(
