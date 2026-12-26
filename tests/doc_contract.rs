@@ -285,6 +285,7 @@ fn skill_flags_coverage() {
         ("--release", "cargo"),
         ("--since", "journalctl"),
         ("--previous", "kubectl logs"),
+        ("--user", "curl"),
     ]
     .into_iter()
     .map(|(flag, _other_tool)| flag)

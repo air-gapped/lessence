@@ -426,6 +426,9 @@ impl Cli {
     }
 
     pub fn validate_distill(&self) -> Result<(), String> {
+        if self.sanitize_pii || !self.sanitize.is_empty() {
+            return Err("--distill and --anonymize cannot apply --sanitize or --sanitize-pii. Use --anonymize alone to invent replacements.".into());
+        }
         let conflicts = [
             (
                 self.format != crate::config::DEFAULT_OUTPUT_FORMAT,

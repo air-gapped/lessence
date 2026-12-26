@@ -148,6 +148,15 @@ Example: `--disable-patterns timestamp,uuid` to keep timestamps and UUIDs litera
 | `--max-lines N` | unlimited | Stop processing after N lines. |
 | `--preserve-color` | off | Keep ANSI escape codes (stripped by default). |
 
+Masking can miss these values. Check them before sharing a log.
+
+- Single-word host names in prose or ordinary fields such as `hostname=box`
+- The rest of an unquoted value after a space, as in `"DB_PASSWORD=two words"`
+- Session cookies
+- Signatures
+- Percent-encoded URLs
+- Passwords passed to curl with `-u` or `--user`
+
 ## Record framing
 
 | Flag | Default | Description |

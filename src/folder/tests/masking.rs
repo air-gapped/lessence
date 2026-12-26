@@ -67,7 +67,7 @@ fn credentials_mask_keys_that_end_in_a_credential_word() {
 fn credentials_quoted_value_masked_whole() {
     assert_eq!(
         mask_credentials(r#"password = "two words""#),
-        "password = <SECRET>"
+        r#"password = "<SECRET>""#
     );
 }
 
@@ -101,7 +101,7 @@ fn credential_spans_still_find_a_real_assignment() {
 fn credentials_json_style_key() {
     assert_eq!(
         mask_credentials(r#"{"api_key": "abc123"}"#),
-        r#"{"api_key": <SECRET>}"#
+        r#"{"api_key": "<SECRET>"}"#
     );
 }
 

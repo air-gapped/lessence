@@ -161,7 +161,15 @@ fn dns_spans(text: &str) -> Vec<(usize, usize)> {
     if !text.contains('.') {
         return Vec::new();
     }
-    let required = NetworkDetector::dns_shaped_spans(text);
+    let mut required = NetworkDetector::dns_shaped_spans(text);
+    required.extend(crate::sanitize::url_hosts(text).filter_map(|r| {
+        let (labels, _) = text[r.clone()].rsplit_once('.')?;
+        labels
+            .bytes()
+            .any(|b| b.is_ascii_alphanumeric())
+            .then_some((r.start, r.end))
+    }));
+    required.sort_unstable();
     let mut spans = required.clone();
     spans.extend(NAME.find_iter(text).filter_map(|m| {
         let after = &text[m.end()..];
@@ -362,6 +370,15 @@ impl Anonymizer {
     }
 
     pub(crate) fn learn_text_with_spans(&mut self, text: &str) -> Vec<(usize, usize)> {
+        static MAC: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(
+                r"(?i)\b(?:[a-f0-9]{2}(?:-[a-f0-9]{2}){5}|[a-f0-9]{4}(?:\.[a-f0-9]{4}){2})\b",
+            )
+            .unwrap()
+        });
+        for m in MAC.find_iter(text) {
+            self.reserve_original(m.as_str(), Class::Mac);
+        }
         self.learn(&crate::sanitize::scanned_entities_without_syslog_host(
             text, true, true, false,
         ));
@@ -674,7 +691,12 @@ impl Anonymizer {
         for _ in 1..6 {
             octets.push(format!("{:02x}", self.rng.random::<u8>()));
         }
-        let joined = octets.join(&sep.to_string());
+        let joined = if value.contains('.') {
+            let hex = octets.concat();
+            format!("{}.{}.{}", &hex[..4], &hex[4..8], &hex[8..])
+        } else {
+            octets.join(&sep.to_string())
+        };
         if upper { joined.to_uppercase() } else { joined }
     }
 

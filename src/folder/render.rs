@@ -774,6 +774,9 @@ fn collapse_redacted_samples(rollup: &mut GroupRollup, z: &Sanitizer) {
             && !entry.samples.is_empty()
         {
             entry.samples = vec![format!("<{class}>")];
+            if let Some(counts) = &mut entry.counts {
+                *counts = vec![counts.iter().sum()];
+            }
         }
     }
 }

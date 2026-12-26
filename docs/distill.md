@@ -10,6 +10,7 @@ lessence --anonymize [--anonymize-words FILE] [--seed N] [FILE]
 
 Conflicts (usage error naming both flags): `--distill` with `--format`,
 `--summary`, `--fit`, `--top`, `--explain`, `--diff`, `--preflight`.
+Neither log-writing mode accepts `--sanitize` or `--sanitize-pii`. Use `--anonymize` to invent replacements.
 `--anonymize-words` implies `--anonymize`. Other input controls
 (`--threads`, `--threshold`, `--min-collapse`, `--disable-patterns`) apply.
 

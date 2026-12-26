@@ -61,6 +61,56 @@ const TAG_BITS: usize = 64;
 
 type HmacSha256 = Hmac<Sha256>;
 
+static SGR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\x1b\[[0-9;:]*m").unwrap());
+
+fn closing_quote(text: &str, quote: u8, depth: usize) -> Option<usize> {
+    let mut slashes = 0;
+    for (i, b) in text.bytes().enumerate() {
+        if b == quote && slashes % (2 * (depth + 1)) == depth {
+            return Some(i - depth);
+        }
+        slashes = if b == b'\\' { slashes + 1 } else { 0 };
+    }
+    None
+}
+
+/// Length of a value without quotes.
+fn bare_len(text: &str) -> usize {
+    text.find(|c: char| c.is_whitespace() || ",;&".contains(c))
+        .unwrap_or(text.len())
+}
+
+fn assignment_value(before_key: &str, rest: &str) -> Range<usize> {
+    let tail = rest.trim_start_matches('\\');
+    let depth = rest.len() - tail.len();
+    let mut end = 0;
+    if let Some(&quote @ (b'"' | b'\'')) = tail.as_bytes().first()
+        && let Some(n) = closing_quote(&tail[1..], quote, depth)
+    {
+        let close = depth + 1 + n;
+        end = close + depth + 1;
+        if !rest[end..].starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '$')) {
+            return depth + 1..close;
+        }
+    }
+    end += bare_len(&rest[end..]);
+    let field = rest[..end].trim_end_matches(['}', ']']);
+    if field.ends_with(['"', '\'']) && before_key.contains(['"', '\'']) {
+        return 0..field.trim_end_matches(['}', ']', '"', '\'', '\\']).len();
+    }
+    if let Some(close @ (b'}' | b']')) = rest.as_bytes()[..end].last() {
+        let open = if *close == b'}' { '{' } else { '[' };
+        if before_key
+            .trim_end_matches(['"', '\'', '\\'])
+            .trim_end()
+            .ends_with(open)
+        {
+            end -= 1;
+        }
+    }
+    0..end
+}
+
 pub(crate) static CREDENTIAL_ASSIGNMENT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r#"(?i)([A-Za-z0-9_.-]*(?:password|passwd|secret|token|api[_-]?key|master[_-]?key|access[_-]?key)"?\s*[=:]\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;&]+)"#,
@@ -89,19 +139,34 @@ pub(crate) static PROVIDER_KEY: LazyLock<Regex> = LazyLock::new(|| {
 /// is the scheme word, group 2 the credentials; spaces between parts stay within the line.
 pub(crate) static AUTHORIZATION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"(?i)(?:\b(?:proxy-)?authorization"?[ \t]*[=:][ \t]*[\["]?(?:([a-z][a-z0-9_-]*)[ \t]+)?|\bbearer[ \t]+)([A-Za-z0-9._~+/-]+=*)"#,
+        r#"(?i)(?:\b(?:proxy-)?authorization(?:\\*["'])?[ \t]*[=:][ \t]*\[?(?:\\*["'])?(?:([a-z][a-z0-9_-]*)[ \t]+)?|\bbearer[ \t]+)([A-Za-z0-9._~+/-]+=*)"#,
     )
     .expect("static regex")
 });
 
-/// The password of URL userinfo, `scheme://user:password@host` (RFC 3986
-/// §3.2.1). The scheme, the user and the host stay; the capture runs to the
-/// last `@` of the authority, so an unencoded `@` in the password is inside
-/// it.
-pub(crate) static URL_USERINFO: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"\b[A-Za-z][A-Za-z0-9+.-]*://[^\s/?#@:"'<>]*:([^\s/?#"'<>\\]+)@"#)
-        .expect("static regex")
-});
+static URL_PREFIX: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?:\b[A-Za-z][A-Za-z0-9+.-]*:)?(?:\\?/){2}").unwrap());
+
+/// Return the text up to the last @ in this authority. An apostrophe with
+/// another after it closes a quoted field, so the authority ends there; so
+/// does one after a port.
+fn userinfo<'a>(text: &'a str, prefix: &regex::Match<'_>) -> Option<&'a str> {
+    let authority = text[prefix.end()..]
+        .split(|c: char| c.is_whitespace() || "/?#\"".contains(c))
+        .next()?;
+    let quoted = text[..prefix.start()].ends_with('\'');
+    let close = authority.match_indices('\'').find(|&(i, _)| {
+        let (before, after) = (&authority[..i], &authority[i + 1..]);
+        match before.split_once(':') {
+            Some((_, port)) if port.bytes().all(|b| b.is_ascii_digit()) => true,
+            None => true,
+            _ => !after.starts_with(char::is_alphanumeric) && (quoted || after.contains('\'')),
+        }
+    });
+    let authority = close.map_or(authority, |(i, _)| &authority[..i]);
+    let (info, _) = authority.rsplit_once('@')?;
+    Some(info)
+}
 
 /// When the word after the scheme reads as a `key=value` field, the
 /// header has no scheme and the first word is the credential.
@@ -131,41 +196,139 @@ pub(crate) fn authorization_credential_spans(text: &str) -> Vec<Range<usize>> {
 fn authorization_value_spans(text: &str) -> Vec<Range<usize>> {
     AUTHORIZATION
         .captures_iter(text)
-        .flat_map(|c| {
-            let Some(cred) = c.get(2) else {
-                return Vec::new();
-            };
+        .filter_map(|c| {
+            let cred = c.get(2)?;
             let Some(scheme) = c.get(1) else {
-                return vec![cred.range()];
+                return Some(cred.range());
             };
             let word = scheme.as_str();
+            let after = &text[cred.end()..];
+            if ["bearer", "basic"]
+                .iter()
+                .any(|w| word.eq_ignore_ascii_case(w))
+            {
+                let more = after
+                    .find(|c: char| !c.is_ascii_alphanumeric() && !"._~+/=-".contains(c))
+                    .unwrap_or(after.len());
+                return Some(scheme.start()..cred.end() + more);
+            }
             let key_value = cred.as_str().ends_with('=')
-                && text[cred.end()..]
-                    .chars()
-                    .next()
-                    .is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '"');
+                && after
+                    .strip_prefix('"')
+                    .unwrap_or(after)
+                    .starts_with(|c: char| c.is_ascii_alphanumeric());
             if key_value || (!word.contains('-') && word.bytes().any(|b| b.is_ascii_digit())) {
-                vec![scheme.range()]
-            } else if word.bytes().all(|b| b.is_ascii_alphabetic()) {
-                vec![Range {
-                    start: scheme.start(),
-                    end: cred.end(),
-                }]
+                Some(scheme.range())
             } else {
-                vec![cred.range()]
+                Some(scheme.start()..cred.end())
             }
         })
         .collect()
 }
 
 pub(crate) fn userinfo_password_spans(text: &str) -> Vec<Range<usize>> {
-    capture_spans(&URL_USERINFO, text)
+    if !text.contains('@')
+        || !(text.contains("://")
+            || text.contains('\\')
+                && (text.contains(r":\/\/") || text.contains(r":/\/") || text.contains(r":\//")))
+    {
+        return Vec::new();
+    }
+    URL_PREFIX
+        .find_iter(text)
+        .filter(|prefix| prefix.as_str().contains(':'))
+        .filter_map(|prefix| {
+            let info = userinfo(text, &prefix)?;
+            let (user, password) = info.split_once(':')?;
+            let end = prefix.end() + info.len();
+            (!user.contains('@') && !password.is_empty()).then_some(end - password.len()..end)
+        })
+        .collect()
 }
 
-fn capture_spans(re: &Regex, text: &str) -> Vec<Range<usize>> {
-    re.captures_iter(text)
-        .filter_map(|c| c.get(1).map(|m| m.range()))
-        .collect()
+pub(crate) fn url_hosts(text: &str) -> impl Iterator<Item = Range<usize>> + '_ {
+    static HOST: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r#"\b[A-Za-z][A-Za-z0-9+.-]*:(?:\\?/){2}(?:[^\s/?#",']*@)?((?:[A-Za-z0-9_-]+\.)+[A-Za-z0-9_-]+)"#,
+        ).unwrap()
+    });
+    HOST.captures_iter(text).filter_map(|c| {
+        let host = c.get(1)?;
+        host.as_str()
+            .bytes()
+            .any(|b| b.is_ascii_alphabetic())
+            .then(|| host.range())
+    })
+}
+
+fn mask_destinations(text: &str, host: bool, ip: bool, spans: &mut Vec<Span>) {
+    if !text.contains('/') {
+        return;
+    }
+    static ENDPOINT: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^([\p{L}\p{M}\p{N}._~!$&+=%-]+)(?::[0-9]+)?").unwrap());
+    static NAME_BEFORE_PATH: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?:[\p{L}\p{M}\p{N}_-]+\.)+\p{L}{2,}/").unwrap());
+    if text.contains("//") || text.contains(r"/\/") {
+        for scheme in URL_PREFIX.find_iter(text) {
+            let explicit = scheme.as_str().contains(':');
+            let first = scheme.end() + userinfo(text, &scheme).map_or(0, |info| info.len() + 1);
+            let mut start = first;
+            while let Some(caps) = ENDPOINT.captures(&text[start..]) {
+                let destination = caps.get(1).unwrap();
+                let name = destination.as_str();
+                let end = start + caps.get(0).unwrap().end();
+                if text[end..].starts_with("://") || (start != first && name.contains('=')) {
+                    break;
+                }
+                let ipv4 = name.matches('.').count() == 3
+                    && name.split('.').all(|part| {
+                        part.len() <= 3
+                            && part.bytes().all(|b| b.is_ascii_digit())
+                            && part.parse::<u8>().is_ok()
+                    });
+                if ipv4 && ip {
+                    spans.push(Span::entity(
+                        start + destination.start(),
+                        start + destination.end(),
+                        Kind::Ipv4,
+                    ));
+                } else if !ipv4
+                    && host
+                    && !name.eq_ignore_ascii_case("localhost")
+                    && (explicit
+                        || name.rsplit_once('.').is_some_and(|(_, last)| {
+                            last.chars().count() >= 2 && last.chars().all(char::is_alphabetic)
+                        }) && !crate::patterns::is_source_file_name(name)
+                            && !name.ends_with(".log"))
+                {
+                    spans.push(Span::entity(
+                        start + destination.start(),
+                        start + destination.end(),
+                        Kind::Fqdn,
+                    ));
+                }
+                if !explicit || !text[end..].starts_with(',') {
+                    break;
+                }
+                start = end + 1;
+            }
+        }
+    }
+    if !host || !text.contains('.') {
+        return;
+    }
+    for m in NAME_BEFORE_PATH.find_iter(text) {
+        let name = &text[m.start()..m.end() - 1];
+        if !crate::patterns::is_source_file_name(name)
+            && !name.ends_with(".log")
+            && !name
+                .rsplit_once('.')
+                .is_some_and(|(_, last)| crate::patterns::is_systemd_unit_type(last))
+        {
+            spans.push(Span::entity(m.start(), m.end() - 1, Kind::Fqdn));
+        }
+    }
 }
 
 static EMAILS: LazyLock<EmailPatternDetector> =
@@ -185,7 +348,7 @@ static ENCODED_OR_UNICODE_EMAIL: LazyLock<Regex> = LazyLock::new(|| {
 /// cannot: each holds `%40` or a non-ASCII letter, so a plain ASCII address
 /// is left to `EMAILS` alone and masks as before.
 fn encoded_or_unicode_email_spans(text: &str) -> Vec<Range<usize>> {
-    if !text.contains('@') && !text.contains("%40") {
+    if !text.contains("%40") && (!text.contains('@') || text.is_ascii()) {
         return Vec::new();
     }
     ENCODED_OR_UNICODE_EMAIL
@@ -391,22 +554,61 @@ impl Sanitizer {
     }
 
     fn token_value(&self, region: &Region, value: &str) -> String {
-        match self.action(region.entity) {
-            Some(Action::KeyedPseudonym) => region.tag.clone(),
-            _ => format!("<{}:{}>", region.class, keyed_tag64(&RUN_KEY, value)),
+        if self.action(region.entity) == Some(Action::KeyedPseudonym) {
+            return region.tag.clone();
         }
+        let clean = if value.contains('\x1b') {
+            crate::ingest::strip_terminal_escapes(value)
+        } else {
+            std::borrow::Cow::Borrowed(value)
+        };
+        format!("<{}:{}>", region.class, keyed_tag64(&RUN_KEY, &clean))
     }
 
     fn regions(&self, text: &str, hints: &[Token]) -> Regions {
+        if text.contains('\x1b')
+            && let std::borrow::Cow::Owned(clean) = SGR.replace_all(text, "")
+        {
+            let mut regions = self.plain_regions(&clean, hints);
+            let mut codes = SGR.find_iter(text).peekable();
+            let mut offset = 0;
+            for region in &mut regions.0 {
+                while let Some(code) = codes.next_if(|m| m.start() <= region.start + offset) {
+                    offset += code.len();
+                }
+                region.start += offset;
+                while let Some(code) = codes.next_if(|m| m.start() < region.end + offset) {
+                    offset += code.len();
+                }
+                region.end += offset;
+            }
+            return regions;
+        }
+        self.plain_regions(text, hints)
+    }
+
+    fn plain_regions(&self, text: &str, hints: &[Token]) -> Regions {
         let mut spans: Vec<Span> = Vec::new();
-        self.credential_spans(text, &mut spans);
         self.entity_spans(text, hints, &mut spans);
+        self.credential_spans(text, &mut spans);
         self.merge_spans(text, spans)
     }
 
     fn credential_spans(&self, text: &str, spans: &mut Vec<Span>) {
         if self.action(Entity::Credential).is_none() {
             return;
+        }
+        let passwords = userinfo_password_spans(text);
+        if !passwords.is_empty() {
+            spans.retain(|span| {
+                if span.entity != Entity::Email {
+                    return true;
+                }
+                let i = passwords.partition_point(|pw| pw.end <= span.start);
+                !passwords
+                    .get(i)
+                    .is_some_and(|pw| pw.contains(&span.start) && span.end > pw.end)
+            });
         }
         let mut push = |range: Range<usize>, class: &'static str, rank: ClaimRank| {
             spans.push(Span {
@@ -418,37 +620,104 @@ impl Sanitizer {
                 rank,
             });
         };
-        for c in CREDENTIAL_ASSIGNMENT.captures_iter(text) {
-            if let Some(value) = c.get(2) {
-                push(value.range(), "SECRET", ClaimRank::AssignmentValue);
+        static KEY: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(
+                r#"(?i)(?:password|passwd|secret|token|api[_-]?key|master[_-]?key|access[_-]?key)(?:\\*["'])?\s*[=:]\s*"#,
+            ).unwrap()
+        });
+        let field = text.contains('=') || text.contains(':');
+        if field {
+            let mut from = 0;
+            while let Some(key) = KEY.find_at(text, from) {
+                let value = assignment_value(&text[..key.start()], &text[key.end()..]);
+                from = key.end() + value.end;
+                let shown = &text[key.end() + value.start..from];
+                if shown.ends_with([':', '='])
+                    && let Some(i) = shown.rfind("\\n")
+                {
+                    from = key.end() + value.start + i + 2;
+                }
+                if !value.is_empty() {
+                    push(
+                        key.end() + value.start..from,
+                        "SECRET",
+                        ClaimRank::AssignmentValue,
+                    );
+                }
+            }
+            if text.contains(',') && text.contains("value") && text.contains("name") {
+                static ENV: LazyLock<Regex> = LazyLock::new(|| {
+                    Regex::new(
+                    r#"(?i)["']name\\*["']\s*:\s*\\*["'][\w.-]*(?:password|passwd|secret|token|api[_-]?key|master[_-]?key|access[_-]?key)\\*["']\s*,\s*\\*["']value\\*["']\s*:\s*"#,
+                ).unwrap()
+                });
+                for m in ENV.find_iter(text) {
+                    let value = assignment_value("", &text[m.end()..]);
+                    if !value.is_empty() {
+                        push(
+                            m.end() + value.start..m.end() + value.end,
+                            "SECRET",
+                            ClaimRank::AssignmentValue,
+                        );
+                    }
+                }
             }
         }
-        for m in JWT.find_iter(text) {
-            push(m.range(), "JWT", ClaimRank::Jwt);
+        if text.contains("eyJ") {
+            for m in JWT.find_iter(text) {
+                push(m.range(), "JWT", ClaimRank::Jwt);
+            }
         }
-        for m in PROVIDER_KEY.find_iter(text) {
-            push(m.range(), "KEY", ClaimRank::ProviderKey);
+        if text.contains('-') || text.contains('_') {
+            for m in PROVIDER_KEY.find_iter(text) {
+                push(m.range(), "KEY", ClaimRank::ProviderKey);
+            }
         }
-        for range in authorization_value_spans(text) {
-            push(range, "SECRET", ClaimRank::AuthorizationHeader);
+        let header = field && (text.contains('z') || text.contains('Z'));
+        let bearer = (text.contains('b') || text.contains('B'))
+            && (text.contains('r') || text.contains('R'));
+        if header || bearer {
+            for range in authorization_value_spans(text) {
+                push(range, "SECRET", ClaimRank::AuthorizationHeader);
+            }
         }
-        for range in userinfo_password_spans(text) {
+        for range in passwords {
             push(range, "SECRET", ClaimRank::UrlPassword);
         }
     }
 
     fn entity_spans(&self, text: &str, hints: &[Token], spans: &mut Vec<Span>) {
-        let email = self.action(Entity::Email).is_some();
+        let email =
+            self.action(Entity::Email).is_some() && (text.contains('@') || text.contains('%'));
         let ip = self.action(Entity::Ip).is_some();
         let host = self.action(Entity::Host).is_some();
         if !(email || ip || host) {
             return;
         }
-        let mut detector_tokens = scanned_entities_without_syslog_host(text, email, ip, host);
+        let mut detector_tokens = scanned_entities_without_syslog_host(text, false, ip, host);
         if email {
+            if text.contains('@') {
+                static MAILBOX: LazyLock<Regex> = LazyLock::new(|| {
+                    Regex::new(
+                        r"[a-zA-Z0-9!#$%'*+^_`{}~-][a-zA-Z0-9.!#$%'*+^_`{}~-]{0,63}@[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}\.[a-zA-Z]{2,}\b",
+                    ).unwrap()
+                });
+                for m in MAILBOX.find_iter(text) {
+                    let mut address = m.as_str();
+                    if address.starts_with('\'') && text[m.end()..].starts_with('\'') {
+                        address = &address[1..];
+                    }
+                    if EMAILS.validate_email(address) {
+                        spans.push(Span::entity(m.end() - address.len(), m.end(), Kind::Email));
+                    }
+                }
+            }
             for range in encoded_or_unicode_email_spans(text) {
                 spans.push(Span::entity(range.start, range.end, Kind::Email));
             }
+        }
+        if host || ip {
+            mask_destinations(text, host, ip, spans);
         }
         if host {
             if let Ok(line) = SYSLOG_HOST_PLACER.normalize_line(text.to_string()) {
@@ -577,6 +846,11 @@ fn render_with(text: &str, regions: &Regions, tag: impl Fn(&mut String, &Region)
     for r in regions.in_text_order() {
         out.push_str(&text[copied..r.start]);
         tag(&mut out, r);
+        if text[r.start..r.end].contains('\x1b') {
+            for code in SGR.find_iter(&text[r.start..r.end]) {
+                out.push_str(code.as_str());
+            }
+        }
         copied = r.end;
     }
     out.push_str(&text[copied..]);
@@ -685,6 +959,80 @@ mod tests {
         Sanitizer::parse(&specs, legacy)
             .unwrap()
             .map(|s| s.with_test_key(7))
+    }
+
+    #[test]
+    fn pseudonyms_follow_values_across_delimiters() {
+        let z = s(
+            &["credential:pseudonym,host:pseudonym,email:pseudonym,ip:pseudonym"],
+            false,
+        )
+        .unwrap();
+        let host = z.mask_text("oak.example.org");
+        assert!(host.starts_with("<HOST:"));
+        assert_eq!(
+            z.mask_text("ws://oak.example.org:82/x"),
+            format!("ws://{host}:82/x")
+        );
+        assert_eq!(z.mask_text("'oak.example.org'"), format!("'{host}'"));
+        let ip = z.mask_text("192.0.2.17");
+        assert!(ip.starts_with("<IP:"));
+        assert_eq!(
+            z.mask_text("https://192.0.2.17/x"),
+            format!("https://{ip}/x")
+        );
+        assert_eq!(z.mask_text("'192.0.2.17'"), format!("'{ip}'"));
+        assert_eq!(
+            z.mask_text("192.0.\x1b[31m2.17\x1b[0m"),
+            format!("{ip}\x1b[31m\x1b[0m")
+        );
+        let secret = z.mask_text("token=Pine9");
+        let tag = secret.strip_prefix("token=").unwrap();
+        assert!(tag.starts_with("<SECRET:"));
+        assert_eq!(z.mask_text("token='Pine9'"), format!("token='{tag}'"));
+        let short_host = z.tag(Entity::Host, "HOST", "x");
+        assert_eq!(
+            z.mask_text("redis://x/0"),
+            format!("redis://{short_host}/0")
+        );
+        assert_eq!(
+            z.mask_text("http://u:Pine9@x"),
+            format!("http://u:{tag}@{short_host}")
+        );
+        for prefix in "!#$%&'*+-/=?^_`{|}~".chars() {
+            let address = format!("{prefix}elm@leaf.co");
+            let masked = z.mask_text(&address);
+            if "/&=?|".contains(prefix) {
+                assert_eq!(masked, format!("{prefix}{}", z.mask_text("elm@leaf.co")));
+            } else {
+                assert!(masked.starts_with("<EMAIL:"), "{masked}");
+            }
+            assert_eq!(
+                z.mask_text(&format!("mailto:{address}")),
+                format!("mailto:{masked}")
+            );
+            assert_eq!(
+                z.mask_text(&format!("\"{address}\"")),
+                format!("\"{masked}\"")
+            );
+        }
+    }
+
+    #[test]
+    fn masking_handles_credentials_without_assignment_or_url_delimiters() {
+        let z = Sanitizer::pii_alias();
+        for (input, expected) in [
+            ("Bearer Spruce67", "Bearer <SECRET>"),
+            ("eyJa.eyJb.c1", "<JWT>"),
+            ("sk-forest1234", "<KEY>"),
+            ("ghp_forest1234", "<KEY>"),
+            ("ivy%40leaf.co", "<EMAIL>"),
+            ("jó@leaf.co", "<EMAIL>"),
+            (r"https:\/\/u:Spruce67@box/x", r"https:\/\/u:<SECRET>@box/x"),
+            ("to\u{1b}[0mken=Spruce67", "to\u{1b}[0mken=<SECRET>"),
+        ] {
+            assert_eq!(z.mask_text(input), expected, "{input}");
+        }
     }
 
     #[test]
@@ -984,11 +1332,11 @@ mod tests {
             ),
             (
                 r#"{"level":"info","msg":"login","password":"ab\"cd-Rook9Tail ef-Moss4Tail"}"#,
-                r#"{"level":"info","msg":"login","password":<SECRET>}"#,
+                r#"{"level":"info","msg":"login","password":"<SECRET>"}"#,
             ),
             (
                 r"login password='ab\'cd-Rook9Tail ef' next",
-                "login password=<SECRET> next",
+                "login password='<SECRET>' next",
             ),
             (r#"password="ab\"cd-Rook9Tail"#, r"password=<SECRET>"),
         ] {
