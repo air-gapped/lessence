@@ -223,9 +223,9 @@ mod tests {
 
     #[test]
     fn a_ulid_with_non_hex_letters_is_not_a_hash() {
-        let text = "commit 01K5HWDZG06WAPM00HHKC1MYZ4 merged";
+        let text = "commit 01B7SKNKG49NQDS42RKHE9HTB2 merged";
         let (result, tokens) = HashDetector::detect_and_replace(text);
-        assert_eq!(result, "commit 01K5HWDZG06WAPM00HHKC1MYZ4 merged");
+        assert_eq!(result, "commit 01B7SKNKG49NQDS42RKHE9HTB2 merged");
         assert_eq!(tokens.len(), 0);
     }
 

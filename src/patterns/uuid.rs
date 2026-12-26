@@ -520,7 +520,7 @@ mod shapes_2026_08_29_ids {
     #[test]
     fn an_escaped_uuid_and_an_id_named_json_field_are_ids() {
         let (r, t) = UuidDetector::detect_and_replace(
-            r"var-lib-kubelet-pods-438a97c2\x2d7b77\x2d466d\x2d964d\x2da94c97935530-volumes.mount",
+            r"var-lib-kubelet-pods-377c94c8\x2d0d98\x2d494a\x2d915a\x2df09c49413482-volumes.mount",
         );
         assert_eq!(r, "var-lib-kubelet-pods-<UUID>-volumes.mount");
         assert_eq!(t.len(), 1);

@@ -29,7 +29,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$ROOT"
+# The shared hooks run a copy from outside the checkout, at the top of the checkout.
+[ "${PUBLIC_TEXT_HERE:-}" = 1 ] || cd "$ROOT"
 
 # A user's colour settings would put escape codes into the diffs read here.
 git() { command git -c color.ui=false -c color.diff=false "$@"; }

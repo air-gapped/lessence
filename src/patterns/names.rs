@@ -163,7 +163,7 @@ mod tests {
     #[test]
     fn units_then_generated_names_keep_whole_matches_in_order() {
         let (out, tokens) = NameDetector::detect_and_replace(
-            "job-a1b2c, web-v2-<HASH>-hcwqj; mail-relay@box-3.service api-stable db-9x3y4-io",
+            "job-a1b2c, web-v2-<HASH>-zwqzm; mail-relay@box-3.service api-stable db-9x3y4-io",
         );
         assert_eq!(
             out,
@@ -174,7 +174,7 @@ mod tests {
             vec![
                 Token::Name("mail-relay@box-3.service".into()),
                 Token::Name("job-a1b2c".into()),
-                Token::Name("web-v2-<HASH>-hcwqj".into()),
+                Token::Name("web-v2-<HASH>-zwqzm".into()),
                 Token::Name("db-9x3y4".into()),
             ]
         );
@@ -218,7 +218,7 @@ mod tests {
     fn generated_pod_name_after_placeholder_is_one_name() {
         let cases = [
             (
-                "pod web-v2-<HASH>-hcwqj ready",
+                "pod web-v2-<HASH>-zwqzm ready",
                 "pod web-v2-<SUFFIX> ready",
                 "hex template hash already <HASH>, digit-free suffix",
             ),
@@ -228,7 +228,7 @@ mod tests {
                 "digit-led segment inside the base name",
             ),
             (
-                "pod backup-db-<NUMBER>-tvszq",
+                "pod backup-db-<NUMBER>-zlpvb",
                 "pod backup-db-<SUFFIX>",
                 "CronJob minute already <NUMBER>",
             ),
@@ -238,7 +238,7 @@ mod tests {
                 "non-hex template hash left by the hash detector",
             ),
             (
-                "Pulled Pod/web-<HASH>-hcwqj image",
+                "Pulled Pod/web-<HASH>-zwqzm image",
                 "Pulled Pod/web-<SUFFIX> image",
                 "the whole name is one token, not just its tail",
             ),
@@ -327,7 +327,7 @@ mod tests {
 
     #[test]
     fn a_hash_like_suffix_needs_letters_and_digits() {
-        for suffix in ["9djm4", "52r58", "kh8lj"] {
+        for suffix in ["9btb9", "96g27", "kk2dj"] {
             assert!(NameDetector::is_variable_suffix("", suffix), "{suffix}");
         }
         for (suffix, reason) in [
@@ -345,8 +345,8 @@ mod tests {
 
     #[test]
     fn k8s_rand_suffix_needs_a_variable_segment_before_it() {
-        assert!(NameDetector::is_variable_suffix("<HASH>", "hcwqj"));
-        assert!(NameDetector::is_variable_suffix("<NUMBER>", "tvszq"));
+        assert!(NameDetector::is_variable_suffix("<HASH>", "zwqzm"));
+        assert!(NameDetector::is_variable_suffix("<NUMBER>", "zlpvb"));
         assert!(
             NameDetector::is_variable_suffix("5b8dfd9ck", "bdwdp"),
             "a 9-char template hash"
@@ -355,11 +355,11 @@ mod tests {
             ("proxy", "https", "a word before it"),
             ("<HASH>", "hcwqa", "`a` is not in the alphabet"),
             ("<HASH>", "hcwqjx", "6 chars is no rand suffix"),
-            ("abcdefgh", "hcwqj", "vowels: no template hash"),
-            ("bcdfghj", "hcwqj", "7 chars: too short for a template hash"),
+            ("abcdefgh", "zwqzm", "vowels: no template hash"),
+            ("bcdfghj", "zwqzm", "7 chars: too short for a template hash"),
             (
                 "bcdfghjklmn",
-                "hcwqj",
+                "zwqzm",
                 "11 chars: too long for a template hash",
             ),
         ] {

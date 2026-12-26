@@ -258,6 +258,9 @@ test by accident and `make release-check` always runs all of them.
   on the commits of each push and pull request: it finds an address from a
   commit made without the hooks, after it is public. Private words are
   checked only on a machine that has the list.
+- `scripts/install-hooks.sh`, run once in a clone, makes every checkout and
+  worktree run the check of `origin/main`, whatever branch it stands on, and
+  then that branch's own hook. Without `origin/main` it stops and says so.
 - `pre-push`: `scripts/check-public-text.sh --outgoing` runs the same
   checks on every commit the push would send, then `make ci`.
 

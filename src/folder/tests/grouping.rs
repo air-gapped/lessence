@@ -168,7 +168,7 @@ fn a_token_ending_in_a_small_integer_folds_with_its_siblings() {
     let lines: Vec<String> = [1, 2, 1]
         .iter()
         .map(|slot| format!(
-            "Aug 25 02:29:46 USW16PoE user.info : cfgmtd[939]: cfgmtd.cfgmtd_do_write(): Phase2: Verify OK on slot[{slot}]"
+            "Aug 25 02:29:46 GTT46TuG user.info : cfgmtd[939]: cfgmtd.cfgmtd_do_write(): Phase2: Verify OK on slot[{slot}]"
         ))
         .collect();
     let groups = fold(&lines);

@@ -311,7 +311,7 @@ static DETECTOR_ORDER: &[DetectorEntry] = &[
             ),
             (
                 "uuid",
-                r"var-lib-kubelet-pods-438a97c2\x2d7b77\x2d466d\x2d964d\x2da94c97935530-volumes.mount: Deactivated",
+                r"var-lib-kubelet-pods-377c94c8\x2d0d98\x2d494a\x2d915a\x2df09c49413482-volumes.mount: Deactivated",
             ),
             (
                 "hash",
@@ -4399,14 +4399,14 @@ mod tests {
         assert_ne!(a.anchor, 0);
 
         let mount = normalize(
-            "Sep 14 06:58:42 oryx systemd[1]: var-lib-kubelet-pods-a02dfd1d\\x2d4bc2\\x2d43f0\\x2d9be3\\x2d7a1b2c3d4e5f-volumes-kubernetes.io\\x7eprojected-kube\\x2dapi\\x2daccess\\x2dvmch5.mount: Deactivated successfully.",
+            "Sep 14 06:58:42 oryx systemd[1]: var-lib-kubelet-pods-d90ceb9e\\x2d1ee4\\x2d41e7\\x2d9ad4\\x2d3f9d1d2d1e6e-volumes-kubernetes.io\\x7eprojected-kube\\x2dapi\\x2daccess\\x2dvmch5.mount: Deactivated successfully.",
         );
         assert_eq!(mount.anchor, 0, "mount units are not anchored");
 
         // `\x2d` is systemd's escaped hyphen: a uuid written that way is
         // still one id.
         let esc_a = normalize(
-            "Sep 14 06:58:42 oryx systemd[1]: run-rke2-a02dfd1d\\x2d4bc2\\x2d43f0\\x2d9be3\\x2d7a1b2c3d4e5f.scope: Deactivated successfully.",
+            "Sep 14 06:58:42 oryx systemd[1]: run-rke2-d90ceb9e\\x2d1ee4\\x2d41e7\\x2d9ad4\\x2d3f9d1d2d1e6e.scope: Deactivated successfully.",
         );
         let esc_b = normalize(
             "Sep 14 06:58:43 oryx systemd[1]: run-rke2-92af71c1\\x2d1500\\x2d2dca\\x2d10ee\\x2d490a36e19eae.scope: Deactivated successfully.",

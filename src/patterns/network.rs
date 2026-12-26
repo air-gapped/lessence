@@ -1611,8 +1611,8 @@ mod shapes_2026_08_29 {
     #[test]
     fn the_syslog_facility_level_is_not_a_domain() {
         for line in [
-            "USWProHD24 syslog.info syslogd started",
-            "USW16PoE daemon.err mcad: x",
+            "NGMLgiBT76 syslog.info syslogd started",
+            "GTT46TuG daemon.err mcad: x",
             "x authpriv.notice y",
             "x local7.debug y",
         ] {

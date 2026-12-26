@@ -484,4 +484,51 @@ if PATH="$tc_dir" "$BASH" "$ROOT/scripts/target-cc-missing.sh" aarch64-apple-dar
 fi
 rm -rf "$tc_dir"
 
+# install-hooks.sh: an old branch without the check, and one with an old hook
+# that lets everything through, still meet the check of origin/main.
+sh_dir=$(mktemp -d)
+sh_git() { git -C "$sh_dir/repo" -c commit.gpgsign=false -c user.name=t -c user.email=t@example.invalid "$@"; }
+git init -q -b main "$sh_dir/repo"; git init -q --bare "$sh_dir/far.git"
+printf 'oakhost' > "$sh_dir/words"
+echo old > "$sh_dir/repo/a.txt"; sh_git add a.txt; sh_git commit -qm old; sh_git branch old
+mkdir -p "$sh_dir/repo/scripts"
+cp "$ROOT"/scripts/{check-public-text.sh,private-strings.py,script_limits.py,beads-added-text.py,outgoing-commits.sh,install-hooks.sh} "$sh_dir/repo/scripts/"
+sh_git add scripts; sh_git commit -qm check
+sh_git remote add origin "$sh_dir/far.git"; sh_git push -q origin main
+sh_git worktree add -q "$sh_dir/linked" -b linked old
+(cd "$sh_dir/repo" && SCRUB_FORBID="$sh_dir/words" scripts/install-hooks.sh > /dev/null)
+sh_git checkout -q old
+shared_case() { # name expect(pass|fail) checkout command...
+    local name="$1" expect="$2" at="$3" got=fail; shift 3
+    cases=$((cases + 1))
+    if (cd "$sh_dir/$at" && SCRUB_FORBID="${sh_words:-$sh_dir/words}" git -c commit.gpgsign=false -c user.name=t -c user.email=t@example.invalid "$@") > /dev/null 2>&1; then got=pass; fi
+    if [ "$got" != "$expect" ]; then
+        echo "hooks selftest: FAIL shared hooks should $expect: $name" >&2; exit 1
+    fi
+}
+for at in repo linked; do
+    echo oakhost > "$sh_dir/$at/b.txt"; git -C "$sh_dir/$at" add b.txt
+    shared_case "a listed word on an old branch, $at" fail "$at" commit -qm b
+    echo elm > "$sh_dir/$at/b.txt"; git -C "$sh_dir/$at" add b.txt
+    shared_case "a listed word in the message, $at" fail "$at" commit -qm "on oakhost"
+    sh_words=/nonexistent shared_case "no word list, $at" fail "$at" commit -qm b
+    shared_case "an ordinary commit, $at" pass "$at" commit -qm b
+    echo oakhost > "$sh_dir/$at/c.txt"; git -C "$sh_dir/$at" add c.txt
+    shared_case "a commit without the hooks, $at" pass "$at" commit -q --no-verify -m c
+    shared_case "its push, $at" fail "$at" push -q origin "HEAD:refs/heads/$at"
+    git -C "$sh_dir/$at" reset -q --hard HEAD~1
+    shared_case "an ordinary push, $at" pass "$at" push -q origin "HEAD:refs/heads/$at"
+    mkdir -p "$sh_dir/$at/.githooks"
+    printf '#!/bin/sh\nexit 0\n' > "$sh_dir/$at/.githooks/pre-commit"; chmod +x "$sh_dir/$at/.githooks/pre-commit"
+    echo oakhost > "$sh_dir/$at/d.txt"; git -C "$sh_dir/$at" add d.txt
+    shared_case "an old hook that allows all, $at" fail "$at" commit -qm d
+    printf '#!/bin/sh\nexit 1\n' > "$sh_dir/$at/.githooks/pre-commit"
+    echo elm > "$sh_dir/$at/d.txt"; git -C "$sh_dir/$at" add d.txt
+    shared_case "the branch's own hook still decides, $at" fail "$at" commit -qm d
+    rm "$sh_dir/$at/.githooks/pre-commit"
+done
+sh_git update-ref -d refs/remotes/origin/main
+shared_case "origin/main unknown" fail repo commit -qm d
+rm -rf "$sh_dir"
+
 echo "hooks selftest: $cases cases pass"
